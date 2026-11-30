@@ -262,9 +262,9 @@ stopifnot(
 )
 ```
 
-The deficit slope is `r fmt(slope, 3)` on the logit scale, with a standard
-error of `r fmt(slope_se, 3)` (`r pct(slope_se / abs(slope), 0)` of its
-magnitude). A realisation with a shallow negative slope crosses the
+On the logit scale, the fitted slope is `r fmt(slope, 3)` per unit
+reduction in ΩAr, with a standard error of `r fmt(slope_se, 3)`
+(`r pct(slope_se / abs(slope), 0)` of its magnitude). A realisation with a shallow negative slope crosses the
 reference far from ambient, which widens the interval.
 
 In the decreasing direction, `r n_dec_censored` of `r length(dec_draws)`
