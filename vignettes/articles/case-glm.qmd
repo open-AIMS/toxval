@@ -1,0 +1,301 @@
+---
+title: "An NSEC from a quasibinomial glm"
+knitr:
+  opts_chunk:
+    collapse: true
+    comment: "#>"
+---
+
+```{r}
+#| label: setup
+#| include: false
+library(toxval)
+paper_year <- 2025L
+paper_volume <- 8L
+paper_article <- 1518L
+licence_version <- "3.0"
+download_date <- as.Date("2026-10-23")
+adjacent_ambient_stations <- 9L
+fmt <- function(x, digits = 2) formatC(x, digits = digits, format = "f")
+pct <- function(x, digits = 1) paste0(fmt(100 * x, digits), "%")
+toxval_source <- Sys.getenv("TOXVAL_SOURCE", unset = getwd())
+toxval_commit <- tryCatch(
+  system2("git", c("-C", shQuote(toxval_source), "rev-parse", "HEAD"),
+    stdout = TRUE, stderr = FALSE
+  ),
+  error = function(e) "not recorded",
+  warning = function(w) "not recorded"
+)
+```
+
+## Study and data
+
+Noonan, Birrell, Fisher and Fabricius (`r paper_year`) studied reef communities
+along a natural carbon dioxide gradient at the Upa-Upasina seeps. For each
+station, quadrat photographs provided benthic percent cover (e.g. of
+*Acropora*). Seawater measurements were used to calculate station mean
+aragonite saturation state (ΩAr); for `r adjacent_ambient_stations` ambient
+stations without their own measurements, the authors assigned the average
+chemistry of adjacent ambient stations. Their data are
+available in the [AIMS data record](https://apps.aims.gov.au/metadata/view/76c40b3c-8535-43b6-bf5f-ad26d6e1ad92),
+and the analysis is reported in [*Communications Biology*](https://doi.org/10.1038/s42003-025-08889-w).
+Below we estimate the no-significant-effect concentration (NSEC) for
+*Acropora*: the ΩAr value at which fitted cover first differs significantly
+from cover at ambient ΩAr (3.5). The
+[NSEC definition](https://open-aims.github.io/toxval/articles/nsec-definition.html)
+describes this comparison for other fitted curves.
+
+```{r}
+#| label: data
+seep <- oa_seep_cover
+nrow(seep)
+```
+
+```{r}
+#| label: data-checks
+#| include: false
+stopifnot(
+  nrow(seep) == 37L,
+  all(is.finite(seep$OmAr.mean)),
+  all(seep$ACROPORA >= 0 & seep$ACROPORA <= 100)
+)
+```
+
+The packaged `oa_seep_cover` data contain `r nrow(seep)` station means, with
+ΩAr from `r fmt(min(seep$OmAr.mean))` to `r fmt(max(seep$OmAr.mean))`. The
+`ACROPORA` column gives percent cover of *Acropora* at each station, and
+`OmAr.mean` gives the station mean ΩAr.
+
+## The predictor and ambient control
+
+`nsec()` searches from the control towards higher values of the predictor, so
+the control must be at the low end of the predictor. In these data the
+stressor increases as ΩAr falls, and ambient ΩAr is near the top of the
+observed range. We therefore expressed exposure as the reduction from ambient
+ΩAr, `om_deficit`, for which zero denotes the ambient control.
+
+```{r}
+#| label: predictor
+seep$om_deficit <- 3.5 - seep$OmAr.mean
+range(seep$om_deficit)
+```
+
+```{r}
+#| label: predictor-checks
+#| include: false
+stopifnot(
+  min(seep$om_deficit) < 0,
+  max(seep$om_deficit) > 0
+)
+```
+
+Some stations have ΩAr above ambient, so their deficits are negative (down to
+`r fmt(min(seep$om_deficit))`). The grid used for the NSEC begins at zero and
+ends at the largest observed deficit of `r fmt(max(seep$om_deficit))`.
+
+## Quasibinomial fit
+
+As in Noonan et al. (`r paper_year`), we fitted a quasibinomial model with a
+logit link to cover as a proportion. The dispersion of a quasibinomial fit is
+estimated from the data, which allows the variability among stations to
+differ from the binomial variance.
+
+```{r}
+#| label: fit
+fit <- stats::glm(
+  ACROPORA / 100 ~ om_deficit,
+  data = seep,
+  family = quasibinomial
+)
+```
+
+```{r}
+#| label: fit-checks
+#| include: false
+slope <- coef(summary(fit))["om_deficit", "Estimate"]
+slope_se <- coef(summary(fit))["om_deficit", "Std. Error"]
+dispersion <- summary(fit)$dispersion
+stopifnot(
+  slope < 0,
+  isTRUE(all.equal(
+    stats::vcov(fit), dispersion * summary(fit)$cov.unscaled
+  ))
+)
+```
+
+`nsec()` draws coefficient vectors jointly from a multivariate normal
+distribution with mean `coef(fit)` and covariance `vcov(fit)`. Each vector
+defines a full predicted curve, called a realisation. `vcov(fit)` is scaled
+by the estimated dispersion of `r fmt(dispersion, 3)`, so the spread of the
+realisations includes it.
+
+## The no-significant-effect concentration
+
+```{r}
+#| label: nsec-glm
+ns <- nsec(
+  fit,
+  x_var = "om_deficit", x_control = 0, sig_val = 0.005,
+  n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
+)
+ns[, c("direction", "estimate", "conf.low", "conf.high", "reference", "censored", "excluded")]
+```
+
+```{r}
+#| label: nsec-checks
+#| include: false
+ns_dec <- ns[ns$direction == "decreasing", ]
+ns_inc <- ns[ns$direction == "increasing", ]
+stopifnot(
+  nrow(ns_dec) == 1L,
+  ns_dec$reference < ns_dec$control,
+  ns_dec$conf.low < ns_dec$estimate,
+  ns_dec$estimate < ns_dec$conf.high,
+  ns_dec$conf.high < 3.5,
+  isTRUE(all.equal(ns_dec$conf.low, min(seep$OmAr.mean)))
+)
+```
+
+`x_var` names the predictor, and `x_control = 0` places the control at
+ambient. `sig_val = 0.005` sets the reference for a decrease at the 0.5%
+quantile of the simulated cover at ambient, the lower limit of the 99%
+interval that Noonan et al. (`r paper_year`) used. `xform` converts the
+deficit back to ΩAr, so the estimate and its interval are reported in ΩAr.
+`n_boot` sets the number of realisations, and `seed` makes them reproducible.
+
+The decreasing row gives the NSEC for *Acropora*: ΩAr
+`r fmt(ns_dec$estimate)`, with an interval from at most
+`r fmt(ns_dec$conf.low)` to `r fmt(ns_dec$conf.high)`. The median simulated
+cover at ambient is `r pct(ns_dec$control)`, and the reference is
+`r pct(ns_dec$reference)`. A realisation is **censored** when its curve does
+not cross the reference within the evaluated grid. The `censored` column gives
+the share of realisations censored in each row, and the call warns when a
+reported limit is affected by censoring, as it is here.
+
+```{r}
+#| label: predictions
+#| include: false
+pred <- toxval_predict(
+  fit, x_var = "om_deficit", x_control = 0, n_boot = 4000, seed = 42
+)
+band <- apply(pred$curves[[1]], 2, stats::quantile, probs = c(0.025, 0.975))
+curve <- data.frame(
+  omega = 3.5 - pred$x_vec,
+  fitted = 100 * stats::predict(
+    fit, newdata = data.frame(om_deficit = pred$x_vec), type = "response"
+  ),
+  lower = 100 * band[1, ],
+  upper = 100 * band[2, ]
+)
+fitted_stations <- 100 * stats::fitted(fit)
+largest_residual <- which.max(abs(seep$ACROPORA - fitted_stations))
+n_zero_cover <- sum(seep$ACROPORA == 0)
+stopifnot(
+  identical(pred$x_vec[1], 0),
+  isTRUE(all.equal(max(pred$x_vec), max(seep$om_deficit))),
+  all(diff(curve$fitted) < 0),
+  all(curve$lower < curve$fitted & curve$fitted < curve$upper),
+  n_zero_cover > 0,
+  abs(seep$ACROPORA[largest_residual] - fitted_stations[largest_residual]) > 5
+)
+```
+
+```{r}
+#| label: fig-glm-curve
+#| echo: false
+#| fig-cap: "Station mean *Acropora* cover against ΩAr (points), with the fitted quasibinomial curve (black) and the 2.5% and 97.5% pointwise quantiles of the realisations (blue), drawn from ambient ΩAr (dotted line) to the lowest observed ΩAr. The dashed orange line marks the NSEC."
+#| fig-height: 4
+ggplot2::ggplot(curve, ggplot2::aes(omega)) +
+  ggplot2::geom_ribbon(ggplot2::aes(ymin = lower, ymax = upper),
+    fill = "#0072B2", alpha = 0.25
+  ) +
+  ggplot2::geom_line(ggplot2::aes(y = fitted)) +
+  ggplot2::geom_point(ggplot2::aes(x = OmAr.mean, y = ACROPORA), data = seep) +
+  ggplot2::geom_vline(xintercept = 3.5, linetype = 3) +
+  ggplot2::geom_vline(
+    xintercept = ns_dec$estimate,
+    colour = "#D55E00", linetype = 2
+  ) +
+  ggplot2::labs(
+    x = "ΩAr",
+    y = expression(italic(Acropora) ~ "cover (%)")
+  ) +
+  ggplot2::theme_bw()
+```
+
+Observed *Acropora* cover ranges from `r fmt(min(seep$ACROPORA))` to
+`r fmt(max(seep$ACROPORA))`%, with zero cover at `r n_zero_cover` of
+`r nrow(seep)` stations (@fig-glm-curve). The fitted cover rises from
+`r fmt(tail(curve$fitted, 1))`% at the lowest observed ΩAr to
+`r fmt(curve$fitted[1])`% at ambient. At ambient, the pointwise interval
+from the realisations runs from `r fmt(curve$lower[1])` to
+`r fmt(curve$upper[1])`%; at the lowest ΩAr, it runs from
+`r fmt(tail(curve$lower, 1))` to `r fmt(tail(curve$upper, 1))`%. Individual
+stations differ from the fitted curve; for example, at ΩAr
+`r fmt(seep$OmAr.mean[largest_residual])`, observed cover is
+`r fmt(seep$ACROPORA[largest_residual])`% against fitted cover of
+`r fmt(fitted_stations[largest_residual])`%, which may reflect variation
+among stations beyond mean ΩAr.
+
+## Interval and censoring
+
+```{r}
+#| label: censor-checks
+#| include: false
+stopifnot(
+  slope_se / abs(slope) > 0.4,
+  ns_dec$conf.high - ns_dec$conf.low > 2,
+  ns_dec$censored > 0.025,
+  ns_inc$censored > 0.99,
+  isTRUE(all.equal(c(ns_inc$estimate, ns_inc$conf.high), rep(min(seep$OmAr.mean), 2))),
+  all(ns$excluded == 0)
+)
+```
+
+On the logit scale, the fitted slope is `r fmt(slope, 3)` per unit
+reduction in ΩAr, with a standard error of `r fmt(slope_se, 3)`
+(`r pct(slope_se / abs(slope), 0)` of its magnitude). A realisation with a shallow negative slope crosses the
+reference far from ambient, which widens the interval.
+
+In the decreasing direction, `r pct(ns_dec$censored)` of the realisations are
+censored. This exceeds the `r pct(0.025)` tail used for the lower ΩAr limit,
+so `nsec()` warns that this limit is at the boundary of the evaluated range.
+The interval spans at least `r fmt(ns_dec$conf.high - ns_dec$conf.low)` ΩAr
+units: its reported lower limit is an upper bound at the lowest observed ΩAr.
+The warning's "highest concentration" is the largest deficit, which is the
+lowest ΩAr after `xform`.
+Extending `x_range` could locate further crossings, but would require
+prediction below the observed ΩAr range.
+
+In the increasing direction, `r pct(ns_inc$censored)` of the realisations
+have no crossing, because the fitted cover declines as ΩAr falls, so the
+estimate and both limits of that row are at the lowest observed ΩAr. The
+`excluded` column is zero in both rows, because every realisation has a
+reference.
+
+## Provenance
+
+```{r}
+#| label: provenance
+#| comment: ""
+cat(sprintf("%-10s %s\n", "toxval", as.character(utils::packageVersion("toxval"))))
+cat(sprintf("%-10s %s\n", "commit", toxval_commit))
+for (pkg in c("ggplot2", "knitr")) {
+  cat(sprintf("%-10s %s\n", pkg, as.character(utils::packageVersion(pkg))))
+}
+cat(sprintf("%-10s %s\n", "R", getRversion()))
+```
+
+- Source: Noonan, Birrell, Fisher and Fabricius (`r paper_year`),
+  ["Progressive changes in coral reef communities with increasing ocean acidification"](https://doi.org/10.1038/s42003-025-08889-w),
+  *Communications Biology* `r paper_volume`, `r paper_article`.
+- Data: `oa_seep_cover`, derived from that paper and held in
+  the [AIMS data record](https://apps.aims.gov.au/metadata/view/76c40b3c-8535-43b6-bf5f-ad26d6e1ad92)
+  and downloaded on `r format(download_date, "%Y-%m-%d")` under Creative
+  Commons Attribution `r licence_version` Australia.
+- Fit: `stats::glm()` with a quasibinomial family and a logit link, with
+  station mean cover as the response.
+- Realisations: `r nrow(pred$curves[[1]])` parametric bootstrap curves with seed
+  42; the default grid has `r length(pred$x_vec)` values from ambient to the
+  largest observed deficit.
+- The commit line identifies the toxval checkout used for the render.
