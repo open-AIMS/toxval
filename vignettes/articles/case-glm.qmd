@@ -138,23 +138,16 @@ ns <- nsec(
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
-ns[, c("direction", "estimate", "conf.low", "conf.high", "control", "reference")]
+ns[, c("direction", "estimate", "conf.low", "conf.high", "reference", "censored", "excluded")]
 ```
 
 ```{r}
 #| label: nsec-checks
 #| include: false
-ns_draws <- suppressWarnings(nsec(
-  fit,
-  x_var = "om_deficit", x_control = 0, sig_val = 0.005,
-  n_boot = 4000, seed = 42, xform = function(d) 3.5 - d, draws = TRUE
-))
 ns_dec <- ns[ns$direction == "decreasing", ]
+ns_inc <- ns[ns$direction == "increasing", ]
 stopifnot(
   nrow(ns_dec) == 1L,
-  isTRUE(all.equal(
-    ns_dec$estimate, ns_draws$estimate[ns_draws$direction == "decreasing"]
-  )),
   ns_dec$reference < ns_dec$control,
   ns_dec$conf.low < ns_dec$estimate,
   ns_dec$estimate < ns_dec$conf.high,
@@ -175,8 +168,9 @@ The decreasing row gives the NSEC for *Acropora*: ΩAr
 `r fmt(ns_dec$conf.low)` to `r fmt(ns_dec$conf.high)`. The median simulated
 cover at ambient is `r pct(ns_dec$control)`, and the reference is
 `r pct(ns_dec$reference)`. A realisation is **censored** when its curve does
-not cross the reference within the evaluated grid, and the call prints a
-warning when censoring affects a reported limit, as it does here.
+not cross the reference within the evaluated grid. The `censored` column gives
+the share of realisations censored in each row, and the call warns when a
+reported limit is affected by censoring, as it is here.
 
 ```{r}
 #| label: predictions
@@ -248,17 +242,13 @@ among stations beyond mean ΩAr.
 ```{r}
 #| label: censor-checks
 #| include: false
-dec_draws <- ns_draws$draws[[which(ns_draws$direction == "decreasing")]]$value.draw
-inc_draws <- ns_draws$draws[[which(ns_draws$direction == "increasing")]]$value.draw
-n_dec_censored <- sum(is.infinite(dec_draws))
-n_inc_censored <- sum(is.infinite(inc_draws))
 stopifnot(
   slope_se / abs(slope) > 0.4,
   ns_dec$conf.high - ns_dec$conf.low > 2,
-  n_dec_censored / length(dec_draws) > 0.025,
-  n_inc_censored / length(inc_draws) > 0.99,
-  !anyNA(dec_draws),
-  !anyNA(inc_draws)
+  ns_dec$censored > 0.025,
+  ns_inc$censored > 0.99,
+  isTRUE(all.equal(c(ns_inc$estimate, ns_inc$conf.high), rep(min(seep$OmAr.mean), 2))),
+  all(ns$excluded == 0)
 )
 ```
 
@@ -267,20 +257,21 @@ reduction in ΩAr, with a standard error of `r fmt(slope_se, 3)`
 (`r pct(slope_se / abs(slope), 0)` of its magnitude). A realisation with a shallow negative slope crosses the
 reference far from ambient, which widens the interval.
 
-In the decreasing direction, `r n_dec_censored` of `r length(dec_draws)`
-realisations are censored (`r pct(n_dec_censored / length(dec_draws))`).
-This exceeds the `r pct(0.025)` tail used for the lower ΩAr limit, so
-`nsec()` prints a warning. The interval spans at least
-`r fmt(ns_dec$conf.high - ns_dec$conf.low)` ΩAr units: its reported lower
-limit is an upper bound at the lowest observed ΩAr. The warning's "highest
-concentration" is the largest deficit, or the lowest ΩAr after `xform`.
+In the decreasing direction, `r pct(ns_dec$censored)` of the realisations are
+censored. This exceeds the `r pct(0.025)` tail used for the lower ΩAr limit,
+so `nsec()` warns that this limit is at the boundary of the evaluated range.
+The interval spans at least `r fmt(ns_dec$conf.high - ns_dec$conf.low)` ΩAr
+units: its reported lower limit is an upper bound at the lowest observed ΩAr.
+The warning's "highest concentration" is the largest deficit, which is the
+lowest ΩAr after `xform`.
 Extending `x_range` could locate further crossings, but would require
 prediction below the observed ΩAr range.
 
-In the increasing direction, `r n_inc_censored` of `r length(inc_draws)`
-realisations have no crossing, because the fitted cover declines as ΩAr
-falls. No realisation lacked a reference, although the warning includes that
-possibility.
+In the increasing direction, `r pct(ns_inc$censored)` of the realisations
+have no crossing, because the fitted cover declines as ΩAr falls, so the
+estimate and both limits of that row are at the lowest observed ΩAr. The
+`excluded` column is zero in both rows, because every realisation has a
+reference.
 
 ## Provenance
 
@@ -304,7 +295,7 @@ cat(sprintf("%-10s %s\n", "R", getRversion()))
   Commons Attribution `r licence_version` Australia.
 - Fit: `stats::glm()` with a quasibinomial family and a logit link, with
   station mean cover as the response.
-- Realisations: `r length(dec_draws)` parametric bootstrap curves with seed
+- Realisations: `r nrow(pred$curves[[1]])` parametric bootstrap curves with seed
   42; the default grid has `r length(pred$x_vec)` values from ambient to the
   largest observed deficit.
 - The commit line identifies the toxval checkout used for the render.
