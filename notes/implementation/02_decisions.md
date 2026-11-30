@@ -560,6 +560,20 @@ The `drc` limits are not looked up from `fct$name`, as §3.10 first specified.
 `fct$name` is `"::"` for a fit made with `drc::LL.4()`, and custom `names =`
 change the parameter letters.
 
+Amended 2026-11-27 (RF, #115): when a `drc` function inherits `Weibull-1` or
+`Weibull-2` and supplies neither `lowerAs()` nor `upperAs()`, its `c` and `d`
+limits are read from positions 2 and 3 of the full parameter vector, using
+`fct$fixed` for either fixed limit. Position is used because custom `names =`
+changes the parameter names, while these mean functions still read the limits
+from the same positions.
+
+Amended 2026-11-27 (#115, a defect found in its review): for every `drc`
+function with both limits, the smaller limit is the decreasing asymptote and
+the larger is the increasing asymptote, per realisation and per curve.
+Previously the `lowerAs()` value was always taken as the decreasing
+asymptote, even when it exceeded `upperAs()`, so `MM.3()` on `drc::ryegrass`
+and an increasing `LL.4()` fit gave no relative ECx.
+
 Implemented 2026-10-23 (AP), with two points the ruling did not cover:
 
 - `brms` applies the link to the whole non-linear formula, so a named
@@ -1023,14 +1037,18 @@ without notice.
 Settled 2026-11-27 (RF), option 1 of #94.
 
 `ecx()` and `nsec()` return two columns, `censored` and `excluded`, giving for
-each row the share of realisations that did not cross within the evaluated
-range (T21, T25) and the share excluded for want of a reference (T38). A
-direction in which every realisation is excluded does not warn when the other
-direction of the same curve returns estimates, since the curve then changes in
-one direction only. A partial exclusion warns, and so does a curve whose two
-directions are both wholly excluded. A warning that is raised is one line
-giving the number of rows affected and naming the column to read, in place of
-one line per row.
+each row the share of realisations beyond the evaluated range (T21, T25) and
+the share excluded from the summary (T38). A direction in which every
+realisation is excluded does not warn when the other direction of the same
+curve is not itself wholly excluded. A partial exclusion warns, and so does a
+curve whose two directions are both wholly excluded. A warning that is raised
+is one line giving the number of rows affected and naming the column to read,
+in place of one line per row.
+
+Amended 2026-11-27 (RF, #94): A row in which no realisation crosses still gives
+the share of realisations beyond the range in `censored`, including 1 when all
+are censored. A wholly excluded direction stays silent when the other direction
+is not wholly excluded, even if that direction has no crossing or estimate.
 
 For example, `ecx()` with `type = "relative"` on `LL.4()` fitted to
 `drc::ryegrass` no longer warns that its increasing direction is 100%
