@@ -24,6 +24,7 @@ toxval_predict.list <- function(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
 ) {
@@ -129,7 +130,8 @@ toxval_predict.list <- function(
       counts[order_fractional[seq_len(remainder)]] + 1L
   }
 
-  x_vec <- predict_grid(x_range, first$data[[x_var]], resolution, x_control)
+  base_grid <- predict_grid(x_range, first$data[[x_var]], resolution, x_control)
+  x_vec <- extend_prediction_grid(base_grid, extrapolate)
   draw_one <- function() {
     lapply(seq_along(object), function(i) {
       fit <- object[[i]]
@@ -204,7 +206,7 @@ toxval_predict.list <- function(
   new_toxval_pred(
     curves = curves,
     keys = keys,
-    x_vec = x_vec,
+    x_vec = unmark_prediction_grid(x_vec),
     asymptote = asymptote,
     meta = meta
   )

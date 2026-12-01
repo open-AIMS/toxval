@@ -19,7 +19,8 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 )
 
 \method{toxval_predict}{default}(
@@ -29,7 +30,8 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 )
 
 \method{toxval_predict}{brmsfit}(
@@ -40,6 +42,7 @@ toxval_predict(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   asymptote = NULL
 )
 
@@ -51,6 +54,7 @@ toxval_predict(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
 )
@@ -63,6 +67,7 @@ toxval_predict(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
 )
@@ -74,7 +79,8 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 )
 
 \method{toxval_predict}{bayesmanecfit}(
@@ -84,7 +90,8 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 )
 
 \method{toxval_predict}{bnecfit}(
@@ -94,7 +101,8 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 )
 
 \method{toxval_predict}{list}(
@@ -105,6 +113,7 @@ toxval_predict(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
 )
@@ -139,6 +148,15 @@ first value must equal the control concentration.}
 response is predicted and the grid starts, or \code{NULL} for the control
 recorded at fitting by a \code{bayesnec} fit, if present, and otherwise the
 lowest predictor value in the data. A value outside the data range warns.}
+
+\item{extrapolate}{\code{FALSE} (the default), a finite upper limit, or a finite
+lower and upper pair on the recorded predictor scale. Nodes are appended
+beyond the original grid at its spacing, with the limit as the last node.
+The search starts at the control, so a lower limit below it has no effect.
+A limit below the upper end is refused; one equal to it leaves the grid
+unchanged. For an inline
+transformed \code{bayesnec} predictor, nodes are appended on the fitted scale.
+Supply this only with a fitted model; a \link{toxval_pred} already has a grid.}
 
 \item{asymptote}{The lower and upper asymptotes of a \code{brmsfit}, for
 \code{type = "relative"}, as a vector named \code{decreasing}, \code{increasing} or
@@ -182,6 +200,10 @@ For a \code{bayesnec} fit with an inline predictor transformation in \code{crf()
 the grid is evenly spaced on the fitted scale and has exact recorded-scale
 endpoints. If a transformed endpoint is not finite, the recorded grid is
 used. Other fits also use the recorded grid.
+\code{extrapolate} appends nodes above the original grid without changing its
+spacing or its fitted values inside the original range. The upper limit is
+given on the recorded predictor scale. A lower limit below the control is
+accepted but cannot extend the search below the control.
 }
 \section{Methods (by class)}{
 \itemize{

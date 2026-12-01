@@ -430,9 +430,17 @@ bnec_axis_inverse <- function(axis, values) {
 #' @param object A bayesnec fit.
 #' @param recorded The recorded grid starting at the control.
 #' @param x_var The recorded predictor name.
+#' @param upper The optional recorded extrapolation limit.
+#' @param limits The caller's explicit limits, checked on the fitted scale.
 #' @return A list of recorded values, oriented fitted values and inverse, or `NULL`.
 #' @noRd
-bnec_fitted_grid <- function(object, recorded, x_var) {
+bnec_fitted_grid <- function(
+  object,
+  recorded,
+  x_var,
+  upper = NULL,
+  limits = NULL
+) {
   inline <- bnec_inline_call(object)
   if (is.null(inline)) {
     return(NULL)
@@ -445,6 +453,14 @@ bnec_fitted_grid <- function(object, recorded, x_var) {
       enclos = environment(inline$formula)
     ))
   }
+  if (!is.null(limits)) {
+    transformed <- suppressWarnings(forward(limits))
+    if (length(transformed) != length(limits) || any(!is.finite(transformed))) {
+      chk::abort_chk(
+        "The `extrapolate` limit must be finite on the fitted predictor scale."
+      )
+    }
+  }
   ends <- suppressWarnings(forward(recorded[c(1, length(recorded))]))
   if (length(ends) != 2L || any(!is.finite(ends))) {
     return(NULL)
@@ -454,6 +470,21 @@ bnec_fitted_grid <- function(object, recorded, x_var) {
   }
   direction <- sign(ends[2] - ends[1])
   fitted <- seq(ends[1], ends[2], length.out = length(recorded))
+  fitted_upper <- if (is.null(upper)) {
+    NULL
+  } else {
+    out <- suppressWarnings(forward(upper))
+    if (
+      length(out) != 1L ||
+        !is.finite(out) ||
+        direction * out <= direction * ends[2]
+    ) {
+      chk::abort_chk(
+        "The `extrapolate` upper limit must extend the finite fitted-scale grid."
+      )
+    }
+    direction * out
+  }
   inverse <- bnec_closed_inverse(inline$call, direction)
   probe <- suppressWarnings(forward(recorded))
   if (
@@ -507,9 +538,35 @@ bnec_fitted_grid <- function(object, recorded, x_var) {
     }
     inverse <- list(values = check, recorded = check_x)
   }
-  axis <- list(values = direction * fitted, inverse = inverse)
+  if (!is.null(upper) && is.list(inverse)) {
+    extra_x <- seq(
+      recorded[length(recorded)],
+      upper,
+      length.out = max(1000L, length(recorded))
+    )[-1]
+    extra_values <- direction * suppressWarnings(forward(extra_x))
+    if (
+      any(!is.finite(extra_values)) ||
+        any(diff(c(tail(inverse$values, 1), extra_values)) <= 0)
+    ) {
+      chk::abort_chk(
+        "The inline predictor transformation has no monotone inverse over the extrapolation."
+      )
+    }
+    inverse$values <- c(inverse$values, extra_values)
+    inverse$recorded <- c(inverse$recorded, extra_x)
+  }
+  values <- direction * fitted
+  if (!is.null(fitted_upper)) {
+    values <- append_grid_values(values, fitted_upper)
+  }
+  axis <- list(values = values, inverse = inverse)
   raw <- bnec_axis_inverse(axis, axis$values)
-  raw[c(1, length(raw))] <- recorded[c(1, length(recorded))]
+  raw[1] <- recorded[1]
+  raw[length(recorded)] <- recorded[length(recorded)]
+  if (!is.null(upper)) {
+    raw[length(raw)] <- upper
+  }
   if (any(!is.finite(raw)) || any(diff(raw) <= 0)) {
     chk::abort_chk(
       "The fitted-scale grid cannot be inverted to increasing recorded concentrations."

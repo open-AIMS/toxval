@@ -127,6 +127,12 @@ The following elements are optional, and are checked when they are present.
 A model average records them.
 
 \describe{
+\item{\code{x_original_range}}{The unextended range of the grid when
+\code{extrapolate} appended nodes. \code{type = "range"} takes its response span
+over this range.}
+\item{\code{x_original_resolution}}{The number of nodes in the unextended
+grid. Present with \code{x_original_range} for a numeric \code{extrapolate} that
+widens the range.}
 \item{\code{model_weights}}{Named numeric, the weight of each model in a model
 average, each between 0 and 1 and summing to 1. A model whose weight
 gives it no realisation is still listed.}

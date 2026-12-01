@@ -264,14 +264,57 @@ The interval spans at least `r fmt(ns_dec$conf.high - ns_dec$conf.low)` ΩAr
 units: its reported lower limit is an upper bound at the lowest observed ΩAr.
 The warning's "highest concentration" is the largest deficit, which is the
 lowest ΩAr after `xform`.
-Extending `x_range` could locate further crossings, but would require
-prediction below the observed ΩAr range.
 
 In the increasing direction, `r pct(ns_inc$censored)` of the realisations
 have no crossing, because the fitted cover declines as ΩAr falls, so the
 estimate and both limits of that row are at the lowest observed ΩAr. The
 `excluded` column is zero in both rows, because every realisation has a
 reference.
+
+Below, we repeat the call with an `extrapolate` limit, which continues the
+fitted curve below the observed ΩAr range.
+
+```{r}
+#| label: nsec-extended
+ns_extended <- nsec(
+  fit,
+  x_var = "om_deficit", x_control = 0, sig_val = 0.005,
+  n_boot = 4000, seed = 42, extrapolate = 3,
+  xform = function(d) 3.5 - d
+)
+ns_extended[ns_extended$direction == "decreasing",
+  c("estimate", "conf.low", "conf.high", "censored")]
+```
+
+```{r}
+#| label: nsec-extended-checks
+#| include: false
+ns_extended_dec <- ns_extended[ns_extended$direction == "decreasing", ]
+ns_extended_inc <- ns_extended[ns_extended$direction == "increasing", ]
+stopifnot(
+  nrow(ns_extended_dec) == 1L,
+  nrow(ns_extended_inc) == 1L,
+  isTRUE(all.equal(ns_extended_dec$estimate, ns_dec$estimate)),
+  isTRUE(all.equal(ns_extended_dec$conf.high, ns_dec$conf.high)),
+  is.finite(ns_extended_dec$conf.low),
+  ns_extended_dec$conf.low < min(seep$OmAr.mean),
+  ns_extended_dec$censored < 0.025,
+  ns_extended_dec$censored < ns_dec$censored,
+  ns_extended_inc$censored > 0.99
+)
+```
+
+The limit `extrapolate = 3` is a reduction of 3 from ambient ΩAr 3.5, or ΩAr
+0.5; it is given on the recorded predictor scale, `om_deficit`, while `xform`
+converts the result to ΩAr. Of the 4,000 realisations,
+`r pct(ns_extended_dec$censored)` remain censored, and the interval's lower
+limit is now ΩAr `r fmt(ns_extended_dec$conf.low)`; the estimate and upper
+limit remain `r fmt(ns_extended_dec$estimate)` and
+`r fmt(ns_extended_dec$conf.high)`. The lower limit is below the lowest
+station, ΩAr `r fmt(min(seep$OmAr.mean))`, so it depends on the fitted
+logit-linear curve continuing beyond the data. The warning concerns the
+increasing direction, where `r pct(ns_extended_inc$censored)` of realisations
+remain censored.
 
 ## Provenance
 

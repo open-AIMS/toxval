@@ -56,6 +56,9 @@
 #' even if it has no crossing within the evaluated range.
 #' A row with no reported quantile does not warn for censoring even if its
 #' `censored` share is positive.
+#' `extrapolate` extends a fitted model's search beyond the original grid;
+#' an unresolved realisation remains censored at the supplied upper limit.
+#' For `type = "range"`, the response span is taken over the original grid.
 #'
 #' @section Fits from bayesnec:
 #' `ecx()` also accepts a `bayesnecfit` or `bayesmanecfit` from
@@ -155,6 +158,7 @@ ecx <- function(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975),
   xform = identity,
@@ -172,6 +176,7 @@ ecx <- function(
     resolution = !missing(resolution),
     x_range = !missing(x_range),
     x_control = !missing(x_control),
+    extrapolate = !missing(extrapolate),
     ... = ...length() > 0
   )
 
@@ -263,6 +268,7 @@ ecx <- function(
       resolution = resolution,
       x_range = x_range,
       x_control = x_control,
+      extrapolate = extrapolate,
       ...
     )
   }

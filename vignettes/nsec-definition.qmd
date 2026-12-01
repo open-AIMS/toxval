@@ -575,8 +575,8 @@ $2e^{-1/2} \times `r ctl(controls[n_horm_censored])` = `r fmt(peak * controls[n_
 against `r ctl(r_inc)`). They never cross upward, so they are censored.
 Because they are `r pct(n_horm_censored / length(controls))` of the realisations, the
 upper limit of the increasing NSEC is reported as the highest concentration
-(`r fmt(horm$conf.high[2])`), and the call warns. The warning suggests a wider
-`x_range`. However, a wider range would not resolve the censoring, because
+(`r fmt(horm$conf.high[2])`), and the call warns. Extending the grid would not
+resolve the censoring, because
 these realisations decline beyond $x = 2$. The upper limit would instead be
 reported at the new highest concentration. It indicates that more than 2.5 per
 cent of the realisations show no increase past the reference anywhere in the
@@ -740,9 +740,9 @@ A realisation that has not reached the reference by the highest concentration is
 censored, so the upper limit of the interval can be no higher than the end of
 the grid. The decreasing set was also evaluated over a shorter grid, from 0 to
 0.9, in which the realisations with the highest controls decline too little to
-reach the reference, so they are censored. For a fitted model the range is set
-with `x_range`, whereas for a constructed `toxval_pred` it is the grid supplied,
-and `nsec()` refuses `x_range`.
+reach the reference, so they are censored. For a fitted model `x_range` sets the
+original grid and `extrapolate` extends it at the same spacing. For a constructed
+`toxval_pred`, the supplied grid is final, and `nsec()` refuses either argument.
 
 ```{r}
 #| label: censored

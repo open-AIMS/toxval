@@ -15,6 +15,7 @@ nsec(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975),
   xform = identity,
@@ -71,6 +72,15 @@ first value must equal the control concentration.}
 response is predicted and the grid starts, or \code{NULL} for the control
 recorded at fitting by a \code{bayesnec} fit, if present, and otherwise the
 lowest predictor value in the data. A value outside the data range warns.}
+
+\item{extrapolate}{\code{FALSE} (the default), a finite upper limit, or a finite
+lower and upper pair on the recorded predictor scale. Nodes are appended
+beyond the original grid at its spacing, with the limit as the last node.
+The search starts at the control, so a lower limit below it has no effect.
+A limit below the upper end is refused; one equal to it leaves the grid
+unchanged. For an inline
+transformed \code{bayesnec} predictor, nodes are appended on the fitted scale.
+Supply this only with a fitted model; a \link{toxval_pred} already has a grid.}
 
 \item{draws}{A flag. If \code{TRUE}, a \code{draws} list column holds the
 per-realisation values of each row.}
@@ -177,6 +187,9 @@ the same curve is not wholly excluded, even if it has no crossing within
 the evaluated range.
 A row with no reported quantile does not warn for censoring even if its
 \code{censored} share is positive.
+\code{extrapolate} extends a fitted model's search beyond the original grid;
+an unresolved realisation remains censored at the supplied upper limit.
+For \code{type = "range"}, the response span is taken over the original grid.
 
 \code{ecnsec} is each realisation's effect at its own NSEC, as a proportion of
 the span named by \code{type}. A realisation assigned to the control concentration
