@@ -135,6 +135,55 @@ test_that("a crf(log(x)) fit reports ECx on the recorded scale", {
   expect_equal(exp(fitted_nsec), bnec_nsec, tolerance = 1e-12)
 })
 
+test_that("an xform on a crf(log(x)) fit acts on the recorded scale in both", {
+  fit <- load_fixture("bayesnec_logx")
+  paired <- paired_ecx(fit)
+  to_ug <- function(x) 1000 * x
+
+  toxval_ecx <- ecx(
+    fit,
+    proportion = 0.1,
+    resolution = resolution,
+    xform = to_ug,
+    draws = TRUE
+  )
+  toxval_draws <- toxval_ecx$draws[[
+    which(toxval_ecx$direction == "decreasing")
+  ]]$value.draw
+  # bayesnec warns that xform acts on the recorded concentration
+  bnec_draws <- as.numeric(suppressWarnings(suppressMessages(bayesnec::ecx(
+    fit,
+    ecx_val = 10,
+    resolution = resolution,
+    posterior = TRUE,
+    xform = to_ug
+  ))))
+  expect_same_crossing(
+    toxval_draws[paired$crossed],
+    bnec_draws[paired$crossed],
+    1000 * paired$step
+  )
+  expect_equal(
+    bnec_draws[paired$crossed],
+    to_ug(paired$bayesnec[paired$crossed]),
+    tolerance = 1e-12
+  )
+
+  toxval_nsec <- nsec(
+    fit,
+    resolution = resolution,
+    xform = to_ug,
+    draws = TRUE
+  )$draws[[1]]$value.draw
+  bnec_nsec <- as.numeric(suppressWarnings(bayesnec::nsec(
+    fit,
+    resolution = resolution,
+    posterior = TRUE,
+    xform = to_ug
+  )))
+  expect_same_crossing(toxval_nsec, bnec_nsec, 1000 * paired$step)
+})
+
 test_that("the component NSEC on manec_example equals bayesnec's", {
   fit <- load_fixture("bayesnec_manec_example")
   pred <- toxval_predict(fit, resolution = resolution)
