@@ -17,6 +17,14 @@ predictor. Each method states whether it accepts \code{NULL}.}
 \item{group_var}{A string naming the grouping variable in \code{object}, or \code{NULL}
 for a single curve.}
 
+\item{pool}{One of \code{"none"} (the default), \code{"mixture"}, \code{"mean_estimate"}
+or \code{"mean_curve"}. A method other than \code{"none"} requires \code{group_var}.
+Supported grouped inputs are a \code{brmsfit}, \code{drc} or \code{glm} fit, a list of
+\code{drc} fits, or a \link{toxval_pred}. Groups are weighted by their number of
+fitted observations. A prediction object made by \code{\link[=toxval_predict]{toxval_predict()}}
+includes these counts; a custom \code{toxval_pred} needs named counts in
+\code{meta$group_counts}. See \code{\link[=ecx]{ecx()}} and \code{\link[=nsec]{nsec()}} for the estimands.}
+
 \item{resolution}{A whole number giving the number of predictor values to
 evaluate the curve at. Larger values estimate a metric more precisely. For
 a \code{bayesnec} fit with an inline transformation in \code{crf()}, these values are

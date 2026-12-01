@@ -295,3 +295,36 @@ test_that("invalid thresholds and unsupported estimates are refused", {
   expect_error(exceedance(pred, 5, estimate = "ec50"), "arg")
   expect_error(exceedance(pred, 5, draws = FALSE), "draws")
 })
+
+test_that("exceedance passes pool to the estimator", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(
+    DryMatter ~ Dose,
+    Herbicide,
+    data = drc::S.alba,
+    fct = drc::LL.4()
+  )
+  pred <- toxval_predict(fit, group_var = "Herbicide", n_boot = 50, seed = 1)
+  for (method in c("mixture", "mean_estimate", "mean_curve")) {
+    result <- suppressWarnings(exceedance(
+      pred,
+      threshold = 50,
+      estimate = "ecx",
+      proportion = 0.5,
+      pool = method
+    ))
+    estimates <- suppressWarnings(ecx(
+      pred,
+      proportion = 0.5,
+      pool = method,
+      draws = TRUE
+    ))
+    decreasing <- estimates$direction == "decreasing"
+    draws <- estimates$draws[[which(decreasing)]]$value.draw
+    expect_equal(
+      result$prob[result$direction == "decreasing"],
+      mean(draws > 50, na.rm = TRUE),
+      info = method
+    )
+  }
+})

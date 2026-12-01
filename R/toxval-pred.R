@@ -89,6 +89,9 @@
 #'     the average, so its length can differ from `n_realisation`. It requires
 #'     `draw_model`, and every model named there has a vector. Under
 #'     `anchor = "component"`, [nsec()] takes each model's reference from it.}
+#'   \item{`group_counts`}{Optional named non-negative whole-number observation counts for
+#'     grouped predictions passed directly to [ecx()] or [nsec()] with
+#'     `pool` other than `"none"`. Names match the levels of `keys$group`.}
 #' }
 #'
 #' @aliases toxval_pred
@@ -180,6 +183,9 @@ validate_toxval_pred <- function(x) {
 
   chk_meta(x$meta)
   chk_keys(x$keys, x$meta)
+  if (!is.null(x$meta$group_counts)) {
+    chk_group_counts(x$meta$group_counts, x$keys)
+  }
   chk_x_vec(x$x_vec)
   chk_settings(x$x_vec, x$meta)
   chk_curves(x$curves, x$keys, x$x_vec, x$meta)
@@ -313,6 +319,34 @@ chk_meta <- function(meta) {
     chk_draw_model(meta$draw_model, meta)
   }
   invisible(meta)
+}
+
+#' Check observation counts against the grouped prediction keys
+#' @param counts Named counts of fitted observations.
+#' @param keys The prediction keys.
+#' @return `counts`, invisibly if valid.
+#' @noRd
+chk_group_counts <- function(counts, keys) {
+  if (!"group" %in% names(keys)) {
+    chk::abort_chk("`meta$group_counts` requires grouped `keys`.")
+  }
+  chk::chk_numeric(counts, x_name = "`meta$group_counts`")
+  chk::chk_not_any_na(counts, x_name = "`meta$group_counts`")
+  chk::chk_named(counts, x_name = "`meta$group_counts`")
+  chk::chk_unique(names(counts), x_name = "names of `meta$group_counts`")
+  groups <- unique(as.character(keys$group))
+  if (
+    length(counts) != length(groups) ||
+      !setequal(names(counts), groups) ||
+      any(!is.finite(counts)) ||
+      any(counts < 0) ||
+      any(counts != floor(counts))
+  ) {
+    chk::abort_chk(
+      "`meta$group_counts` must give one non-negative whole-number count for each group in `keys`."
+    )
+  }
+  invisible(counts)
 }
 
 #' @noRd

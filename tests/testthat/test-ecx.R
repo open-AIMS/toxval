@@ -42,11 +42,11 @@ test_that("check ecx_val must be a numeric scalar and gives deprecation warning"
 
   expect_length(
     suppressWarnings(ecx(brms_model_1, x_var = "x", ecx_val = 50L)),
-    12
+    13
   )
   expect_length(
     suppressWarnings(ecx(brms_model_1, x_var = "x", ecx_val = 50)),
-    12
+    13
   )
   expect_error(
     suppressWarnings(ecx(brms_model_1, x_var = "x", ecx_val = c(50, 10, 2))),
@@ -631,7 +631,7 @@ test_that("by_group = TRUE and group_var supplied it groups the data based on th
     "a reported interval limit at the evaluated range boundary"
   )
 
-  expect_equal(dim(output), c(4, 13))
+  expect_equal(dim(output), c(4, 14))
   expect_true("group" %in% colnames(output))
   expect_equal(output$group, factor(c("1", "1", "2", "2")))
 })
@@ -682,7 +682,7 @@ test_that("when by_group = TRUE, group_var is provided and draws = TRUE, you get
     draws = TRUE
   ))
 
-  expect_equal(dim(output), c(4, 14))
+  expect_equal(dim(output), c(4, 15))
   expect_true("group" %in% colnames(output))
   expect_true("draws" %in% colnames(output))
 })

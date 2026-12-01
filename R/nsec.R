@@ -14,6 +14,25 @@
 #' recorded scale before `xform` is applied.
 #' A list of `drc` fits to the same data gives a model average whose
 #' bootstrap realisations are allocated by AIC weight; see [toxval_predict()].
+#' With `group_var`, `pool = "none"` keeps one row per fitted group.
+#' `"mixture"` selects one fitted group's NSEC and its effect at each
+#' posterior draw or bootstrap replicate, using the same draw number across
+#' all group curves. The selection follows each group's observation count.
+#' It estimates the NSEC of a group drawn from those fitted and includes
+#' variation between groups. For a single fit, this combines its groups, not
+#' model equations. A list of `drc` fits is model averaged before its groups
+#' are pooled.
+#' `"mean_estimate"` takes the observation-weighted mean of the groups' NSECs
+#' within each realisation, after `xform`. Its `ecnsec` is the weighted mean of
+#' their effects at their own NSECs. If any group is censored, the pooled
+#' concentration is censored; an excluded group excludes that realisation.
+#' `"mean_curve"` averages the group curves on the response scale, including their controls, before
+#' finding the NSEC. Its reference is the `sig_val` quantile of the averaged
+#' control realisations, and its `ecnsec` is the effect on that averaged curve.
+#' The NSEC of the average curve is not the average NSEC: averaging controls
+#' reduces their variation and changes the reference quantile, and hence the
+#' concentration where the averaged curve crosses it. Each method uses the
+#' original grid for a `"range"` span and searches to `extrapolate` when supplied.
 #'
 #' The reference for the decreasing direction is the `sig_val` quantile of the
 #' control realisations, the predicted response at the control concentration
@@ -90,11 +109,13 @@
 #'
 #'   - `metric`: `"nsec"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
-#'   - `group`: the level of `group_var`, where it is supplied.
+#'   - `group`: the level of `group_var`, or `"pooled"` when several groups
+#'     are pooled. A pooled one-level group retains its level.
 #'   - `response`: the response of a multivariate fit.
 #'   - `estimate`, `conf.low`, `conf.high`: the NSEC, as the `prob_vals`
 #'     quantiles of the realisations, after `xform`.
 #'   - `sig_val`, `type`, `anchor`: the arguments of the call.
+#'   - `pool`: the selected method, including `"none"` by default.
 #'   - `control`: the predicted response at the control concentration.
 #'   - `reference`: the `sig_val` (decreasing) or `1 - sig_val` (increasing)
 #'     quantile of the control realisations, whose crossing is the NSEC.
@@ -158,6 +179,7 @@ nsec <- function(
   anchor = NULL,
   x_var = NULL,
   group_var = NULL,
+  pool = "none",
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
@@ -172,6 +194,7 @@ nsec <- function(
   curveid = lifecycle::deprecated()
 ) {
   chk_type(type)
+  pool <- chk_pool(pool)
   # recorded before any argument is reassigned, which `missing()` would miss
   predict_args <- c(
     x_var = !missing(x_var),
@@ -236,6 +259,11 @@ nsec <- function(
   if (is_missing_value(group_var)) {
     group_var <- NULL
   }
+  if (
+    pool != "none" && is.null(group_var) && !inherits(object, "toxval_pred")
+  ) {
+    chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
+  }
   if (is_missing_value(x_range)) {
     x_range <- NULL
   }
@@ -264,6 +292,16 @@ nsec <- function(
     check_nsec_extension_size(pred, object, extrapolate, resolution)
   }
 
+  if (pool != "none") {
+    if (is.null(pred$meta$group_var)) {
+      chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
+    }
+    counts <- pool_group_counts(object, pred)
+    if (pool == "mean_curve") {
+      pred <- pool_mean_curve(pred, counts)
+    }
+  }
+
   if (is.null(anchor)) {
     anchor <- if (identical(pred$meta$source_class, "bayesmanecfit")) {
       "component"
@@ -273,6 +311,10 @@ nsec <- function(
   }
 
   rows <- compute_nsec(pred, sig_val = sig_val, type = type, anchor = anchor)
+  rows$pool <- pool
+  if (pool %in% c("mixture", "mean_estimate")) {
+    rows <- pool_metric_rows(rows, pred, counts, pool, xform)
+  }
   summarise_metric(
     rows,
     pred,
