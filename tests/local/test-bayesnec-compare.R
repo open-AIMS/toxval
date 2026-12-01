@@ -24,7 +24,7 @@ load_fixture <- function(name) {
 }
 
 # The decreasing absolute EC10 of every realisation from each package, whether
-# both found a crossing within the grid, and the grid step
+# both found a crossing within the grid, and an upper bound on one search step
 paired_ecx <- function(fit) {
   pred <- toxval_predict(fit, resolution = resolution)
   toxval_draws <- toxval:::compute_ecx(pred, proportion = 0.1)$draws[[1]]
@@ -40,21 +40,35 @@ paired_ecx <- function(fit) {
   if (!is.null(censored)) {
     crossed <- crossed & !censored$above & !censored$below
   }
+  axis <- attr(pred$x_vec, "fitted_axis")
+  step <- if (is.null(axis)) {
+    max(diff(pred$x_vec))
+  } else {
+    inverse <- axis$inverse
+    derivative <- if (is.function(inverse)) {
+      body <- stats::D(body(inverse), "x")
+      eval(call("function", as.pairlist(alist(x = )), body), baseenv())
+    } else {
+      function(x) diff(inverse$recorded) / diff(inverse$values)
+    }
+    max(diff(axis$values)) * max(abs(derivative(axis$values)))
+  }
   list(
     toxval = toxval_draws,
     bayesnec = as.numeric(bnec_draws),
     crossed = crossed,
-    step = diff(pred$x_vec)[1]
+    step = step
   )
 }
 
 # toxval interpolates the crossing exactly. bayesnec finds the root of the same
-# interpolant with modelbased's .uniroot.all(), whose tolerance is
-# .Machine$double.eps^0.2 in grid steps, so the two agree only to that.
+# interpolant with its own zero_crossings(), whose tolerance is
+# .Machine$double.eps^0.25 in fitted grid steps. Convert to the recorded scale
+# with the largest derivative of the inverse over that grid.
 expect_same_crossing <- function(toxval, bayesnec, step, info = NULL) {
   expect_lte(
     max(abs(toxval - bayesnec)),
-    .Machine$double.eps^0.2 * step,
+    .Machine$double.eps^0.25 * step,
     label = paste("largest difference", info)
   )
 }
@@ -95,13 +109,30 @@ test_that("a crf(log(x)) fit reports ECx on the recorded scale", {
     ecx_val = 10,
     resolution = resolution,
     posterior = TRUE,
-    xform = identity
+    x_scale = "fitted"
   )))
   expect_equal(
     exp(as.numeric(fitted_scale)[paired$crossed]),
     paired$bayesnec[paired$crossed],
     tolerance = 1e-12
   )
+
+  toxval_nsec <- nsec(fit, resolution = resolution, draws = TRUE)$draws[[
+    1
+  ]]$value.draw
+  bnec_nsec <- as.numeric(bayesnec::nsec(
+    fit,
+    resolution = resolution,
+    posterior = TRUE
+  ))
+  fitted_nsec <- as.numeric(bayesnec::nsec(
+    fit,
+    resolution = resolution,
+    posterior = TRUE,
+    x_scale = "fitted"
+  ))
+  expect_same_crossing(toxval_nsec, bnec_nsec, paired$step)
+  expect_equal(exp(fitted_nsec), bnec_nsec, tolerance = 1e-12)
 })
 
 test_that("the component NSEC on manec_example equals bayesnec's", {
@@ -130,7 +161,7 @@ test_that("the component NSEC on manec_example equals bayesnec's", {
   expect_same_crossing(
     toxval_draws[crossed],
     bnec_draws[crossed],
-    diff(pred$x_vec)[1]
+    max(diff(pred$x_vec))
   )
 
   expect_same_crossing(
@@ -140,7 +171,7 @@ test_that("the component NSEC on manec_example equals bayesnec's", {
       sig_val = 0.01,
       resolution = resolution
     )))),
-    diff(pred$x_vec)[1]
+    max(diff(pred$x_vec))
   )
 })
 

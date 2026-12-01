@@ -967,6 +967,43 @@ test_that("new_toxval_pred errors when x_vec has a single value", {
   )
 })
 
+test_that("new_toxval_pred validates a fitted search axis", {
+  x_vec <- c(0, 1, 2, 3)
+  axis <- list(values = c(0, 1, 2, 3), inverse = identity)
+  attr(x_vec, "fitted_axis") <- axis
+  make_pred <- function(grid) {
+    new_toxval_pred(
+      curves = list(pred_curve()),
+      keys = pred_keys(),
+      x_vec = grid,
+      meta = pred_meta(x_axis = "fitted")
+    )
+  }
+
+  expect_s3_class(make_pred(x_vec), "toxval_pred")
+  axis$values[3] <- axis$values[2]
+  attr(x_vec, "fitted_axis") <- axis
+  expect_error(make_pred(x_vec), "finite, increasing and aligned")
+  axis$values <- c(0, 1, 2, 3)
+  axis$inverse <- function(x) x + 1
+  attr(x_vec, "fitted_axis") <- axis
+  expect_error(make_pred(x_vec), "reproduce `x_vec` within relative tolerance")
+  attr(x_vec, "fitted_axis") <- NULL
+  expect_error(make_pred(x_vec), "requires the `fitted_axis` attribute")
+
+  attr(x_vec, "fitted_axis") <- list(
+    values = c(0, 1, 2),
+    inverse = identity
+  )
+  expect_error(make_pred(x_vec), "finite, increasing and aligned")
+
+  attr(x_vec, "fitted_axis") <- list(
+    values = c(0, 1, 2, 3),
+    inverse = function(x) c(0, 1, 1.5, 3)
+  )
+  expect_error(make_pred(x_vec), "reproduce `x_vec` within relative tolerance")
+})
+
 test_that("new_toxval_pred errors when threshold is named", {
   expect_error(
     new_toxval_pred(

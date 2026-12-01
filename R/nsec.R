@@ -9,6 +9,9 @@
 #' The model is evaluated over a grid of concentrations once per realisation,
 #' by [toxval_predict()]: once per posterior draw for a Bayesian fit, and once
 #' per parametric bootstrap replicate for a frequentist one.
+#' For an inline-transformed `bayesnec` predictor, the grid is even on the
+#' fitted scale and each crossing is interpolated there, then returned on the
+#' recorded scale before `xform` is applied.
 #' A list of `drc` fits to the same data gives a model average whose
 #' bootstrap realisations are allocated by AIC weight; see [toxval_predict()].
 #'
@@ -47,9 +50,10 @@
 #' `nsec()`, and when both packages are loaded with `library()`, the one loaded
 #' last is used. Call `toxval::nsec()` to make sure this function runs.
 #'
-#' The two functions can give different estimates for the same fit, because
-#' they evaluate the curve at different concentrations and handle realisations
-#' that never reach the reference differently.
+#' Under matching options, both functions search the same fitted-scale grid
+#' for an inline-transformed predictor. Their numerical root calculations may
+#' differ within the root-finding tolerance, and their handling of
+#' realisations that never reach the reference can differ.
 #'
 #' @section Multivariate fits:
 #' A multivariate fit gives rows for each response, named in the `response`

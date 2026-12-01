@@ -62,8 +62,10 @@ have it installed.
 The estimates are on the scale of the predictor named in `crf()`. For
 `crf(log(x), ...)`, both `toxval` and current bayesnec `predev` return `ecx()`
 and `nsec()` in units of the recorded `x` by default. An explicit
-`xform = identity` asks `bayesnec` for the fitted `log(x)` scale; in `toxval`,
-`xform` acts after the crossing has been found on the recorded grid. A user
+`x_scale = "fitted"` asks `bayesnec` for the fitted `log(x)` scale;
+`xform = identity` now gives the recorded default. Both packages search an inline
+predictor on a grid even on the fitted scale, then return the crossing on the
+recorded scale. In `toxval`, `xform` acts on that recorded crossing. A user
 should therefore not supply `xform = exp` to `toxval` for an inline `log()`.
 `bayesnec::nec()` also defaults to the recorded scale, although `toxval` has no
 `nec()`. A predictor transformed into its own column before fitting is reported
@@ -85,11 +87,13 @@ function of the same name instead (section 3.6).
 
 ### 3.1 Sources of the grid and the curves
 
-`bayesnec` supplies the prediction grid. `toxval` computes the curves itself
+`bayesnec` supplies the prediction data. `toxval` chooses the search grid and computes the curves
 from the `brmsfit` objects stored inside the fit (`BAYESNEC-claude.md` §3.1).
 
-The grid comes from `bayesnec::bnec_newdata()`, which is exported and is in the
-CRAN release. It sets the number of trials to 1 for a binomial fit, and an
+The prediction data come from `bayesnec::bnec_newdata()`, which is exported and is in the
+CRAN release. For an inline transformation, `toxval` replaces its predictor
+column with concentrations evenly spaced on the fitted scale. `bnec_newdata()`
+sets the number of trials to 1 for a binomial fit, and an
 exposure denominator to 1 for a rate, so that the curve is a proportion or a
 rate. Copying those rules into `toxval` would mean keeping two copies in step.
 

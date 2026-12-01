@@ -297,6 +297,230 @@ bnec_grid <- function(object, x_vec) {
   )
 }
 
+#' Read an inline transformation from a bayesnec crf term
+#'
+#' @param object A single fit or model average.
+#' @return The transformation call, or `NULL` for a bare predictor.
+#' @noRd
+bnec_inline_call <- function(object) {
+  if (inherits(object, "bayesmanecfit")) {
+    object <- object$mod_fits[[1]]
+  }
+  find_crf <- function(expr) {
+    if (!is.call(expr)) {
+      return(NULL)
+    }
+    if (identical(expr[[1]], as.name("crf"))) {
+      return(expr)
+    }
+    for (part in as.list(expr)[-1]) {
+      found <- find_crf(part)
+      if (!is.null(found)) return(found)
+    }
+    NULL
+  }
+  term <- find_crf(object$bayesnecformula[[3]])
+  if (is.null(term)) {
+    return(NULL)
+  }
+  arguments <- as.list(term)[-1]
+  arg_names <- names(arguments)
+  if (is.null(arg_names)) {
+    arg_names <- rep("", length(arguments))
+  }
+  named_x <- which(arg_names == "x")
+  if (length(named_x)) {
+    x_call <- arguments[[named_x[1]]]
+  } else {
+    unnamed <- which(is.na(arg_names) | arg_names == "")
+    if (!length(unnamed)) {
+      return(NULL)
+    }
+    x_call <- arguments[[unnamed[1]]]
+  }
+  reading <- as.list(attr(
+    stats::terms(stats::as.formula(call("~", x_call))),
+    "variables"
+  ))[-1]
+  if (length(reading) == 1L) {
+    x_call <- reading[[1]]
+  }
+  if (
+    is.name(x_call) ||
+      (is.call(x_call) &&
+        identical(x_call[[1]], as.name("I")) &&
+        length(x_call) == 2L &&
+        is.name(x_call[[2]]))
+  ) {
+    return(NULL)
+  }
+  list(call = x_call, formula = object$bayesnecformula)
+}
+
+#' The literal shift inside a simple inline transformation
+#' @noRd
+bnec_literal_shift <- function(arg) {
+  if (!is.call(arg) || length(arg) != 3L) {
+    return(NULL)
+  }
+  op <- as.character(arg[[1]])
+  left <- arg[[2]]
+  right <- arg[[3]]
+  constant <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
+  if (op == "+" && is.name(left) && constant(right)) {
+    return(right)
+  }
+  if (op == "+" && constant(left) && is.name(right)) {
+    return(left)
+  }
+  if (op == "-" && is.name(left) && constant(right)) {
+    return(-right)
+  }
+  NULL
+}
+
+#' Closed inverse of the inline forms supported by bayesnec
+#' @noRd
+bnec_closed_inverse <- function(expr, direction = 1) {
+  if (!is.call(expr) || length(expr) != 2L || !is.name(expr[[1]])) {
+    return(NULL)
+  }
+  if (identical(expr[[1]], as.name("I"))) {
+    return(bnec_closed_inverse(expr[[2]], direction))
+  }
+  fun <- as.character(expr[[1]])
+  input <- if (direction == 1) as.name("x") else call("-", as.name("x"))
+  body <- switch(
+    fun,
+    log = call("exp", input),
+    log10 = call("^", 10, input),
+    log2 = call("^", 2, input),
+    log1p = call("expm1", input),
+    sqrt = call("^", input, 2),
+    exp = call("log", input),
+    NULL
+  )
+  if (is.null(body)) {
+    return(NULL)
+  }
+  arg <- expr[[2]]
+  if (!is.name(arg)) {
+    shift <- bnec_literal_shift(arg)
+    if (is.null(shift)) {
+      return(NULL)
+    }
+    body <- call("-", body, shift)
+  }
+  eval(call("function", as.pairlist(alist(x = )), body), envir = baseenv())
+}
+
+#' Invert fitted search coordinates without retaining a fitted object
+#' @noRd
+bnec_axis_inverse <- function(axis, values) {
+  inverse <- axis$inverse
+  if (is.function(inverse)) {
+    return(as.numeric(inverse(values)))
+  }
+  stats::approx(inverse$values, inverse$recorded, xout = values, rule = 1)$y
+}
+
+#' Give an inline predictor an even fitted-scale search grid
+#'
+#' A non-finite transformed endpoint leaves the recorded grid in use.
+#' @param object A bayesnec fit.
+#' @param recorded The recorded grid starting at the control.
+#' @param x_var The recorded predictor name.
+#' @return A list of recorded values, oriented fitted values and inverse, or `NULL`.
+#' @noRd
+bnec_fitted_grid <- function(object, recorded, x_var) {
+  inline <- bnec_inline_call(object)
+  if (is.null(inline)) {
+    return(NULL)
+  }
+  forward <- function(x) {
+    data <- stats::setNames(list(x), x_var)
+    as.numeric(eval(
+      inline$call,
+      envir = data,
+      enclos = environment(inline$formula)
+    ))
+  }
+  ends <- suppressWarnings(forward(recorded[c(1, length(recorded))]))
+  if (length(ends) != 2L || any(!is.finite(ends))) {
+    return(NULL)
+  }
+  if (ends[1] == ends[2]) {
+    chk::abort_chk("The predictor range has no interval on the fitted scale.")
+  }
+  direction <- sign(ends[2] - ends[1])
+  fitted <- seq(ends[1], ends[2], length.out = length(recorded))
+  inverse <- bnec_closed_inverse(inline$call, direction)
+  probe <- suppressWarnings(forward(recorded))
+  if (
+    !is.null(inverse) &&
+      !isTRUE(all.equal(
+        inverse(direction * probe),
+        recorded,
+        tolerance = 1e-8
+      ))
+  ) {
+    inverse <- NULL
+  }
+  if (is.null(inverse)) {
+    # Numeric inversion needs a strictly monotone transformation on the range.
+    check_x <- seq(
+      recorded[1],
+      recorded[length(recorded)],
+      length.out = max(1000L, length(recorded))
+    )
+    check_x <- sort(unique(c(check_x, recorded)))
+    check <- direction * suppressWarnings(forward(check_x))
+    if (
+      any(!is.finite(check)) ||
+        !all(diff(check) > 0)
+    ) {
+      chk::abort_chk(
+        "The inline predictor transformation has no monotone inverse over the grid."
+      )
+    }
+    target <- stats::median(diff(check))
+    for (pass in seq_len(20)) {
+      wide <- which(diff(check) > target)
+      if (!length(wide) || length(check_x) >= 20000L) {
+        break
+      }
+      extra <- unlist(lapply(wide, function(k) {
+        n <- min(ceiling((check[k + 1] - check[k]) / target), 100)
+        seq(check_x[k], check_x[k + 1], length.out = n + 1)[-c(1, n + 1)]
+      }))
+      extra <- setdiff(unique(extra), check_x)
+      if (!length(extra)) {
+        break
+      }
+      check_x <- sort(c(check_x, extra))
+      check <- direction * suppressWarnings(forward(check_x))
+      if (any(!is.finite(check)) || !all(diff(check) > 0)) {
+        chk::abort_chk(
+          "The inline predictor transformation has no monotone inverse over the grid."
+        )
+      }
+    }
+    inverse <- list(values = check, recorded = check_x)
+  }
+  axis <- list(values = direction * fitted, inverse = inverse)
+  raw <- bnec_axis_inverse(axis, axis$values)
+  raw[c(1, length(raw))] <- recorded[c(1, length(recorded))]
+  if (any(!is.finite(raw)) || any(diff(raw) <= 0)) {
+    chk::abort_chk(
+      "The fitted-scale grid cannot be inverted to increasing recorded concentrations."
+    )
+  }
+  list(
+    recorded = raw,
+    axis = axis
+  )
+}
+
 #' Check that every model of a model set has one family
 #'
 #' The family decides whether the averaged curve is a proportion.
