@@ -468,8 +468,9 @@ gene total as the number of trials*.
 
 ## Fitted curves and estimates
 
-The curves in @fig-curves are drawn from `toxval_predict(fit, x_var = "log_x")`,
-which returns the predicted curves that `nsec()` and `ecx()` evaluate above.
+The curves in @fig-curves are drawn with `plot()` from
+`toxval_predict(fit, x_var = "log_x")`, the same predictions that `nsec()` and
+`ecx()` evaluate above.
 
 ```{r}
 #| label: fig-curves
@@ -477,82 +478,27 @@ which returns the predicted curves that `nsec()` and `ecx()` evaluate above.
 #| fig-cap: !expr paste0("Each gene's share of its total count in each sample (grey points), the posterior median curve at one trial (black line) and its 95% credible band (grey). Solid vertical lines mark the medians of the decreasing NSEC (vermillion), the increasing NSEC (orange) and the decreasing EC10 (blue). A 95% interval is shaded in the colour of its estimate, or bounded by dashed lines where it reaches the highest concentration, ", fmt(x_max), " µg/L; a line at that concentration is an estimate whose median draw does not cross its reference within the tested range. The increasing EC10 of each gene, and the increasing NSEC of ", other_na, ", are NA and are not drawn. The concentration axis is logarithmic; the controls are plotted at ", fmt(x_control, 1), " µg/L.")
 #| fig-width: 8
 #| fig-height: 6.2
-x_plot <- exp(pred$x_vec)
-ticks <- c(x_control, 1, 10, 100, x_max)
-est_cols <- c(nsec_dec = "#D55E00", nsec_inc = "#E69F00", ec10_dec = "#0072B2")
-# An interval whose upper limit is the highest concentration is censored there.
-# A band reaching the axis edge would cover most of the panel, so such an
-# interval is drawn as two dashed lines instead. An NA row draws nothing.
-mark <- function(row, col) {
-  if (is.na(row$estimate)) {
-    return(invisible())
-  }
-  if (row$conf.high >= x_max * (1 - 1e-8)) {
-    abline(v = c(row$conf.low, row$conf.high), col = col, lty = 2)
-  } else {
-    usr <- par("usr")
-    rect(
-      row$conf.low,
-      usr[3],
-      row$conf.high,
-      usr[4],
-      col = grDevices::adjustcolor(col, 0.15),
-      border = NA
-    )
-  }
-  abline(v = row$estimate, col = col, lwd = 1.5)
-}
-op <- par(
-  mfrow = c(2, 3),
-  mar = c(4, 4.2, 2, 0.5),
-  mgp = c(2.4, 0.7, 0),
-  oma = c(2, 0, 0, 0)
-)
-for (k in seq_along(genes)) {
-  g <- genes[k]
-  curve <- pred$curves[[match(response_of(g), pred$keys$response)]]
-  band <- apply(curve, 2, quantile, c(0.5, 0.025, 0.975))
-  share <- fit$data[[paste0("gene_", g)]] / fit$data[[paste0("n_", g)]]
-  plot(
-    exp(fit$data$log_x),
-    share,
-    log = "x",
-    xaxt = "n",
-    ylim = range(share, band),
-    pch = 16,
-    cex = 0.7,
-    col = "grey45",
-    xlab = expression("1-MN (" * mu * "g/L)"),
-    ylab = "Share of total count",
-    main = paste0(g, ", ", gene_direction[k]),
-    cex.main = 0.95
-  )
-  mark(nsec_row(nsec_genes, g, "decreasing"), est_cols[["nsec_dec"]])
-  mark(nsec_row(nsec_genes, g, "increasing"), est_cols[["nsec_inc"]])
-  mark(ec_row(g, "decreasing"), est_cols[["ec10_dec"]])
-  polygon(
-    c(x_plot, rev(x_plot)),
-    c(band[2, ], rev(band[3, ])),
-    col = grDevices::adjustcolor("grey60", 0.4),
-    border = NA
-  )
-  lines(x_plot, band[1, ], lwd = 1.5)
-  axis(1, at = ticks, labels = signif(ticks, 3))
-}
-par(op)
-# the key to the estimates, shared by all panels, in the outer margin
-op <- par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
+est_cols <- unname(toxval_plot_colours()[c(
+  "NSEC decreasing", "NSEC increasing", "EC10 decreasing"
+)])
+plot_observations <- do.call(rbind, lapply(genes, function(g) {
+  data.frame(x = exp(fit$data$log_x),
+             y = fit$data[[paste0("gene_", g)]] / fit$data[[paste0("n_", g)]],
+             response = response_of(g))
+}))
+op <- par(oma = c(2, 0, 0, 0), mar = c(4, 4.2, 2, 0.5),
+          mgp = c(2.4, 0.7, 0))
+plot(pred, estimates = list(nsec_genes, ec10), xform = exp,
+     data = plot_observations, log = "x", reference = "none", ncol = 3,
+     panel_labels = paste0(genes, ", ", gene_direction),
+     x_breaks = c(x_control, 1, 10, 100, x_max),
+     xlab = "1-MN (µg/L)", ylab = "Share of total count",
+     cex.main = 0.95, cex = 0.7)
+par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
 plot.new()
-legend(
-  "bottom",
-  ncol = 3,
-  bty = "n",
-  lwd = 1.5,
-  col = est_cols,
-  text.width = 0.2,
-  cex = 0.85,
-  legend = c("NSEC, decreasing", "NSEC, increasing", "EC10, decreasing")
-)
+legend("bottom", ncol = 3, bty = "n", lwd = 1.5, col = est_cols,
+       cex = 0.85,
+       legend = c("NSEC, decreasing", "NSEC, increasing", "EC10, decreasing"))
 par(op)
 ```
 
