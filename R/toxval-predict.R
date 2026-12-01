@@ -177,7 +177,11 @@ toxval_predict.brmsfit <- function(
         group_var = group_var,
         multi_var = responses$names,
         realisation = "draws",
-        family = responses$family
+        family = responses$family,
+        group_counts = fitted_group_counts(
+          if (is.null(group_var)) NULL else object$data[[group_var]],
+          curve_set$keys
+        )
       ),
       list(trials_var = responses$trials_var)
     )
@@ -255,7 +259,11 @@ toxval_predict.drc <- function(
       # `type` names the response distribution of a `drc` fit, and
       # `"binomial"` marks a response on the proportion scale
       family = object$type,
-      seed = seed
+      seed = seed,
+      group_counts = fitted_group_counts(
+        object$dataList$curveid,
+        curve_set$keys
+      )
     )
   )
 }
@@ -319,7 +327,11 @@ toxval_predict.glm <- function(
       group_var = group_var,
       realisation = "bootstrap",
       family = object$family$family,
-      seed = seed
+      seed = seed,
+      group_counts = fitted_group_counts(
+        if (is.null(group_var)) NULL else data[[group_var]],
+        curve_set$keys
+      )
     )
   )
 }
@@ -800,6 +812,7 @@ build_meta <- function(
   realisation,
   family = NULL,
   seed = NULL,
+  group_counts = NULL,
   ...
 ) {
   required <- list(
@@ -826,6 +839,7 @@ build_meta <- function(
         x_original_resolution = sum(x_vec <= original_range[2])
       )
     },
+    if (!is.null(group_counts)) list(group_counts = group_counts),
     list(...)
   )
 }

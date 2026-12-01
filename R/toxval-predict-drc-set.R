@@ -197,6 +197,7 @@ toxval_predict.list <- function(
     realisation = "bootstrap",
     family = first$type,
     seed = seed,
+    group_counts = fitted_group_counts(first$dataList$curveid, keys),
     model_weights = weights,
     draw_model = rep(drawn_names, counts[counts > 0]),
     model_control = model_control

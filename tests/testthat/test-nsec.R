@@ -696,6 +696,7 @@ test_that("nsec drc model has expected structure and shape", {
       "sig_val",
       "type",
       "anchor",
+      "pool",
       "control",
       "reference",
       "asymptote",

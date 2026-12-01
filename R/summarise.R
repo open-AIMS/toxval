@@ -86,7 +86,7 @@ summarise_metric <- function(
   keys <- rows[key_cols]
   estimates <- dplyr::bind_rows(lapply(summaries, function(s) s$estimates))
   arguments <- rows[intersect(
-    c("proportion", "sig_val", "type", "anchor"),
+    c("proportion", "sig_val", "type", "anchor", "pool"),
     names(rows)
   )]
   descriptors <- dplyr::bind_rows(lapply(summaries, function(s) s$descriptors))
@@ -176,12 +176,24 @@ summarise_row <- function(
 
   placed <- values
   placed[beyond] <- x_control
-  placed <- xform(placed)
+  if ("pool_state" %in% names(row)) {
+    state <- row$pool_state[[1]]
+    excluded <- state$excluded
+    censored <- state$censored
+    beyond <- rep(FALSE, length(placed))
+  } else {
+    placed <- xform(placed)
+  }
   placed[censored] <- censored_at
 
   quantiles <- rep(NA_real_, 3)
   quantile_censored <- FALSE
-  if (any(!no_crossing)) {
+  has_crossing <- if ("pool_state" %in% names(row)) {
+    state$has_crossing
+  } else {
+    any(!no_crossing)
+  }
+  if (has_crossing) {
     quantiles <- stats::quantile(
       placed[!excluded],
       prob_vals,
@@ -248,7 +260,13 @@ summarise_row <- function(
     n = length(values),
     n_censored = sum(censored),
     n_excluded = sum(excluded),
-    censored = quantile_censored
+    censored = quantile_censored,
+    classified = list(
+      excluded = excluded,
+      censored = censored,
+      crossed = !no_crossing,
+      ecnsec = if ("ecnsec" %in% names(row)) ecnsec else NULL
+    )
   )
 }
 

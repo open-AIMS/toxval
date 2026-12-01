@@ -145,6 +145,9 @@ of one model in every draw of its own fit, including draws left out of
 the average, so its length can differ from \code{n_realisation}. It requires
 \code{draw_model}, and every model named there has a vector. Under
 \code{anchor = "component"}, \code{\link[=nsec]{nsec()}} takes each model's reference from it.}
+\item{\code{group_counts}}{Optional named non-negative whole-number observation counts for
+grouped predictions passed directly to \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}} with
+\code{pool} other than \code{"none"}. Names match the levels of \code{keys$group}.}
 }
 }
 
