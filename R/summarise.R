@@ -99,7 +99,12 @@ summarise_metric <- function(
     out$draws <- lapply(summaries, function(s) s$draws)
   }
 
-  warn_censored(out, c(key_cols, names(arguments)), summaries)
+  warn_censored(
+    out,
+    c(key_cols, names(arguments)),
+    summaries,
+    extrapolated = !is.null(pred$meta$x_original_range)
+  )
   new_toxval(out, pred$meta)
 }
 
@@ -286,9 +291,10 @@ xform_decreasing <- function(xform, x_vec) {
 #' @param result The result rows, before their toxval class is assigned.
 #' @param pair_cols Columns identifying the curve, type and proportion.
 #' @param summaries The output of `summarise_row()` for each row.
+#' @param extrapolated Whether the grid was extended to a limit.
 #'
 #' @noRd
-warn_censored <- function(result, pair_cols, summaries) {
+warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
   censored <- vapply(summaries, function(s) s$censored, logical(1))
   excluded <- result$excluded > 0 & result$excluded < 1
   groups <- vctrs::vec_group_loc(result[pair_cols])$loc
@@ -305,10 +311,17 @@ warn_censored <- function(result, pair_cols, summaries) {
       paste0(
         n,
         if (n == 1) " row has" else " rows have",
-        " a reported interval limit at the evaluated range boundary ",
+        " a reported interval limit at the ",
+        if (extrapolated) "extrapolation" else "evaluated",
+        " range boundary ",
         "(the highest concentration, after `xform`) because some ",
         "realisations did not cross within that range; see the ",
-        "`censored` column. Consider a wider `x_range`."
+        "`censored` column. Consider ",
+        if (extrapolated) {
+          "a higher `extrapolate` limit."
+        } else {
+          "a wider `x_range`."
+        }
       )
     )
   }

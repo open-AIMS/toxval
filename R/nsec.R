@@ -40,6 +40,9 @@
 #' the evaluated range.
 #' A row with no reported quantile does not warn for censoring even if its
 #' `censored` share is positive.
+#' `extrapolate` extends a fitted model's search beyond the original grid;
+#' an unresolved realisation remains censored at the supplied upper limit.
+#' For `type = "range"`, the response span is taken over the original grid.
 #'
 #' `ecnsec` is each realisation's effect at its own NSEC, as a proportion of
 #' the span named by `type`. A realisation assigned to the control concentration
@@ -158,6 +161,7 @@ nsec <- function(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975),
   xform = identity,
@@ -175,6 +179,7 @@ nsec <- function(
     resolution = !missing(resolution),
     x_range = !missing(x_range),
     x_control = !missing(x_control),
+    extrapolate = !missing(extrapolate),
     ... = ...length() > 0
   )
 
@@ -253,8 +258,10 @@ nsec <- function(
       resolution = resolution,
       x_range = x_range,
       x_control = x_control,
+      extrapolate = extrapolate,
       ...
     )
+    check_nsec_extension_size(pred, object, extrapolate, resolution)
   }
 
   if (is.null(anchor)) {

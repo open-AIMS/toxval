@@ -22,6 +22,14 @@
 #' @param x_range A numeric vector of length 2 giving the range of predictor
 #'   values to evaluate over, or `NULL` to use the range in the model data. The
 #'   first value must equal the control concentration.
+#' @param extrapolate `FALSE` (the default), a finite upper limit, or a finite
+#'   lower and upper pair on the recorded predictor scale. Nodes are appended
+#'   beyond the original grid at its spacing, with the limit as the last node.
+#'   The search starts at the control, so a lower limit below it has no effect.
+#'   A limit below the upper end is refused; one equal to it leaves the grid
+#'   unchanged. For an inline
+#'   transformed `bayesnec` predictor, nodes are appended on the fitted scale.
+#'   Supply this only with a fitted model; a [toxval_pred] already has a grid.
 #' @param x_control A number, the control concentration, at which the control
 #'   response is predicted and the grid starts, or `NULL` for the control
 #'   recorded at fitting by a `bayesnec` fit, if present, and otherwise the

@@ -71,6 +71,12 @@
 #' A model average records them.
 #'
 #' \describe{
+#'   \item{`x_original_range`}{The unextended range of the grid when
+#'     `extrapolate` appended nodes. `type = "range"` takes its response span
+#'     over this range.}
+#'   \item{`x_original_resolution`}{The number of nodes in the unextended
+#'     grid. Present with `x_original_range` for a numeric `extrapolate` that
+#'     widens the range.}
 #'   \item{`model_weights`}{Named numeric, the weight of each model in a model
 #'     average, each between 0 and 1 and summing to 1. A model whose weight
 #'     gives it no realisation is still listed.}
@@ -235,6 +241,33 @@ chk_meta <- function(meta) {
   chk::chk_length(meta$x_range, 2L, x_name = "`meta$x_range`")
   chk::chk_not_any_na(meta$x_range, x_name = "`meta$x_range`")
   chk::chk_sorted(meta$x_range, x_name = "`meta$x_range`")
+  if (!is.null(meta$x_original_range)) {
+    chk::chk_numeric(meta$x_original_range, x_name = "`meta$x_original_range`")
+    chk::chk_length(
+      meta$x_original_range,
+      2L,
+      x_name = "`meta$x_original_range`"
+    )
+    if (
+      any(!is.finite(meta$x_original_range)) ||
+        meta$x_original_range[1] >= meta$x_original_range[2]
+    ) {
+      chk::abort_chk("`meta$x_original_range` must be finite and increasing.")
+    }
+    chk::chk_whole_number(
+      meta$x_original_resolution,
+      x_name = "`meta$x_original_resolution`"
+    )
+    chk::chk_gt(
+      meta$x_original_resolution,
+      1,
+      x_name = "`meta$x_original_resolution`"
+    )
+  } else if (!is.null(meta$x_original_resolution)) {
+    chk::abort_chk(
+      "`meta$x_original_resolution` requires `meta$x_original_range`."
+    )
+  }
 
   if (!is.null(meta$x_axis)) {
     chk::chk_string(meta$x_axis, x_name = "`meta$x_axis`")
@@ -574,6 +607,17 @@ chk_settings <- function(x_vec, meta) {
       " to ",
       format(meta$x_range[2]),
       "."
+    )
+  }
+  if (
+    !is.null(meta$x_original_range) &&
+      (!isTRUE(all.equal(meta$x_original_range[1], x_vec[1])) ||
+        meta$x_original_range[2] >= max(x_vec) ||
+        !any(x_vec == meta$x_original_range[2]) ||
+        meta$x_original_resolution != sum(x_vec <= meta$x_original_range[2]))
+  ) {
+    chk::abort_chk(
+      "`meta$x_original_range` must start at the control and end at a grid node below the extended limit."
     )
   }
   if (meta$resolution != length(x_vec)) {

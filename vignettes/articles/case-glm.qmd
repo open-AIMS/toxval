@@ -190,11 +190,44 @@ curve <- data.frame(
 fitted_stations <- 100 * stats::fitted(fit)
 largest_residual <- which.max(abs(seep$ACROPORA - fitted_stations))
 n_zero_cover <- sum(seep$ACROPORA == 0)
+# the figure draws the curve to the extrapolate limit used later, ΩAr 0.5,
+# and marks the NSEC interval from that call
+pred_extended <- toxval_predict(
+  fit, x_var = "om_deficit", x_control = 0, n_boot = 4000, seed = 42,
+  extrapolate = 3
+)
+curves_extended <- pred_extended$curves[[1]]
+band_extended <- apply(curves_extended, 2, stats::quantile,
+  probs = c(0.025, 0.975)
+)
+curve_extended <- data.frame(
+  omega = 3.5 - pred_extended$x_vec,
+  fitted = 100 * stats::predict(
+    fit, newdata = data.frame(om_deficit = pred_extended$x_vec),
+    type = "response"
+  ),
+  lower = 100 * band_extended[1, ],
+  upper = 100 * band_extended[2, ]
+)
+curve_extended$part <- ifelse(
+  curve_extended$omega >= min(seep$OmAr.mean), "stations", "extrapolated"
+)
+ns_figure <- nsec(
+  fit,
+  x_var = "om_deficit", x_control = 0, sig_val = 0.005,
+  n_boot = 4000, seed = 42, extrapolate = 3,
+  xform = function(d) 3.5 - d
+)
+ns_figure <- ns_figure[ns_figure$direction == "decreasing", ]
+in_range <- seq_along(pred$x_vec)
 stopifnot(
   identical(pred$x_vec[1], 0),
   isTRUE(all.equal(max(pred$x_vec), max(seep$om_deficit))),
   all(diff(curve$fitted) < 0),
   all(curve$lower < curve$fitted & curve$fitted < curve$upper),
+  isTRUE(all.equal(pred_extended$x_vec[in_range], pred$x_vec)),
+  isTRUE(all.equal(curves_extended[, in_range], pred$curves[[1]])),
+  isTRUE(all.equal(min(curve_extended$omega), 0.5)),
   n_zero_cover > 0,
   abs(seep$ACROPORA[largest_residual] - fitted_stations[largest_residual]) > 5
 )
@@ -203,24 +236,52 @@ stopifnot(
 ```{r}
 #| label: fig-glm-curve
 #| echo: false
-#| fig-cap: "Station mean *Acropora* cover against ΩAr (points), with the fitted quasibinomial curve (black) and the 2.5% and 97.5% pointwise quantiles of the realisations (blue), drawn from ambient ΩAr (dotted line) to the lowest observed ΩAr. The dashed orange line marks the NSEC."
-#| fig-height: 4
-ggplot2::ggplot(curve, ggplot2::aes(omega)) +
-  ggplot2::geom_ribbon(ggplot2::aes(ymin = lower, ymax = upper),
-    fill = "#0072B2", alpha = 0.25
+#| fig-cap: "Station mean *Acropora* cover against ΩAr (points), with the fitted quasibinomial curve (solid) and the 2.5% and 97.5% pointwise quantiles of the realisations (dashed), from ambient ΩAr (dotted line) to ΩAr 0.5, the `extrapolate` limit used below. The curve and its quantiles are grey below the lowest observed ΩAr. The vertical lines mark the NSEC, its 95% interval from the call with `extrapolate = 3`, and the lower limit from the call without it, which is censored at the lowest observed ΩAr."
+#| fig-height: 4.5
+nsec_lines <- data.frame(
+  x = c(
+    ns_figure$estimate, ns_figure$conf.low, ns_figure$conf.high,
+    ns_dec$conf.low
+  ),
+  what = c(
+    "NSEC", "95% interval, extrapolate = 3", "95% interval, extrapolate = 3",
+    "Lower limit without extrapolate (censored)"
+  )
+)
+nsec_lines$what <- factor(nsec_lines$what, levels = unique(nsec_lines$what))
+stations_part <- curve_extended[curve_extended$part == "stations", ]
+extrapolated_part <- curve_extended[curve_extended$part == "extrapolated", ]
+ggplot2::ggplot(mapping = ggplot2::aes(omega)) +
+  ggplot2::geom_line(ggplot2::aes(y = lower), data = stations_part, linetype = 2) +
+  ggplot2::geom_line(ggplot2::aes(y = upper), data = stations_part, linetype = 2) +
+  ggplot2::geom_line(ggplot2::aes(y = fitted), data = stations_part) +
+  ggplot2::geom_line(ggplot2::aes(y = lower),
+    data = extrapolated_part, linetype = 2, colour = "grey65"
   ) +
-  ggplot2::geom_line(ggplot2::aes(y = fitted)) +
+  ggplot2::geom_line(ggplot2::aes(y = upper),
+    data = extrapolated_part, linetype = 2, colour = "grey65"
+  ) +
+  ggplot2::geom_line(ggplot2::aes(y = fitted),
+    data = extrapolated_part, colour = "grey65"
+  ) +
   ggplot2::geom_point(ggplot2::aes(x = OmAr.mean, y = ACROPORA), data = seep) +
   ggplot2::geom_vline(xintercept = 3.5, linetype = 3) +
   ggplot2::geom_vline(
-    xintercept = ns_dec$estimate,
-    colour = "#D55E00", linetype = 2
+    ggplot2::aes(xintercept = x, colour = what, linetype = what),
+    data = nsec_lines
+  ) +
+  ggplot2::scale_colour_manual(
+    name = NULL, values = c("#D55E00", "#D55E00", "#0072B2")
+  ) +
+  ggplot2::scale_linetype_manual(
+    name = NULL, values = c("solid", "dashed", "dashed")
   ) +
   ggplot2::labs(
     x = "ΩAr",
     y = expression(italic(Acropora) ~ "cover (%)")
   ) +
-  ggplot2::theme_bw()
+  ggplot2::theme_bw() +
+  ggplot2::theme(legend.position = "bottom")
 ```
 
 Observed *Acropora* cover ranges from `r fmt(min(seep$ACROPORA))` to
@@ -264,14 +325,78 @@ The interval spans at least `r fmt(ns_dec$conf.high - ns_dec$conf.low)` ΩAr
 units: its reported lower limit is an upper bound at the lowest observed ΩAr.
 The warning's "highest concentration" is the largest deficit, which is the
 lowest ΩAr after `xform`.
-Extending `x_range` could locate further crossings, but would require
-prediction below the observed ΩAr range.
 
 In the increasing direction, `r pct(ns_inc$censored)` of the realisations
 have no crossing, because the fitted cover declines as ΩAr falls, so the
 estimate and both limits of that row are at the lowest observed ΩAr. The
 `excluded` column is zero in both rows, because every realisation has a
 reference.
+
+Below, we repeat the call with an `extrapolate` limit, which continues the
+fitted curve below the observed ΩAr range.
+
+```{r}
+#| label: nsec-extended
+ns_extended <- nsec(
+  fit,
+  x_var = "om_deficit", x_control = 0, sig_val = 0.005,
+  n_boot = 4000, seed = 42, extrapolate = 3,
+  xform = function(d) 3.5 - d
+)
+ns_extended[ns_extended$direction == "decreasing",
+  c("estimate", "conf.low", "conf.high", "censored")]
+```
+
+```{r}
+#| label: nsec-extended-checks
+#| include: false
+ns_extended_dec <- ns_extended[ns_extended$direction == "decreasing", ]
+ns_extended_inc <- ns_extended[ns_extended$direction == "increasing", ]
+stopifnot(
+  nrow(ns_extended_dec) == 1L,
+  nrow(ns_extended_inc) == 1L,
+  isTRUE(all.equal(ns_extended_dec$estimate, ns_dec$estimate)),
+  isTRUE(all.equal(ns_extended_dec$conf.high, ns_dec$conf.high)),
+  is.finite(ns_extended_dec$conf.low),
+  ns_extended_dec$conf.low < min(seep$OmAr.mean),
+  ns_extended_dec$censored < 0.025,
+  ns_extended_dec$censored < ns_dec$censored,
+  ns_extended_inc$censored > 0.99
+)
+```
+
+The limit `extrapolate = 3` is a reduction of 3 from ambient ΩAr 3.5, or ΩAr
+0.5; it is given on the recorded predictor scale, `om_deficit`, while `xform`
+converts the result to ΩAr. Of the 4,000 realisations,
+`r pct(ns_extended_dec$censored)` remain censored, and the interval's lower
+limit is now ΩAr `r fmt(ns_extended_dec$conf.low)`; the estimate and upper
+limit remain `r fmt(ns_extended_dec$estimate)` and
+`r fmt(ns_extended_dec$conf.high)`. The lower limit is below the lowest
+station, ΩAr `r fmt(min(seep$OmAr.mean))`, so it depends on the fitted
+logit-linear curve continuing beyond the data (@fig-glm-curve). The
+warning concerns the increasing direction, where
+`r pct(ns_extended_inc$censored)` of realisations remain censored.
+
+```{r}
+#| label: extended-checks
+#| include: false
+# a realisation whose cover does not fall between ambient and the limit has
+# no crossing at any limit
+not_falling <- mean(
+  curves_extended[, ncol(curves_extended)] >= curves_extended[, 1]
+)
+stopifnot(
+  isTRUE(all.equal(ns_figure, ns_extended_dec, check.attributes = FALSE)),
+  not_falling > 0,
+  not_falling < ns_extended_dec$censored
+)
+```
+
+No limit removes the remaining censoring. In `r pct(not_falling)` of the
+realisations the simulated slope is zero or positive, so their cover does not
+fall as ΩAr falls and their curve crosses the reference at no ΩAr. A higher
+limit also leaves the interval unchanged, because fewer than 2.5% of the
+realisations are censored at ΩAr 0.5.
 
 ## Provenance
 

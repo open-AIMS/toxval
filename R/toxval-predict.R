@@ -26,6 +26,10 @@
 #' the grid is evenly spaced on the fitted scale and has exact recorded-scale
 #' endpoints. If a transformed endpoint is not finite, the recorded grid is
 #' used. Other fits also use the recorded grid.
+#' `extrapolate` appends nodes above the original grid without changing its
+#' spacing or its fitted values inside the original range. The upper limit is
+#' given on the recorded predictor scale. A lower limit below the control is
+#' accepted but cannot extend the search below the control.
 #'
 #' @inheritParams toxval_params
 #' @param object A model fitted with brms, drc, glm or bayesnec, or a list of
@@ -54,7 +58,8 @@ toxval_predict <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 ) {
   chk_x_var(x_var)
   chk::chk_null_or(group_var, vld = chk::vld_string)
@@ -62,6 +67,7 @@ toxval_predict <- function(
   chk::chk_gt(resolution, 1)
   chk_x_range(x_range)
   chk_x_control(x_control)
+  chk_extrapolate(extrapolate)
   # Grouping by the predictor would set the grid column to one level per curve,
   # giving a constant curve for each (#15). Checked here rather than in each
   # method, since both methods would otherwise return without error.
@@ -87,7 +93,8 @@ toxval_predict.default <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 ) {
   chk::abort_chk(
     "`object` must be a fitted model with a `toxval_predict()` method; ",
@@ -129,6 +136,7 @@ toxval_predict.brmsfit <- function(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   asymptote = NULL
 ) {
   chk_dots_unused(..., source = "`brmsfit`")
@@ -141,7 +149,8 @@ toxval_predict.brmsfit <- function(
   responses <- brms_responses(object)
   chk_brms_asymptote(asymptote, object, responses)
 
-  x_vec <- predict_grid(x_range, data[[x_var]], resolution, x_control)
+  base_grid <- predict_grid(x_range, data[[x_var]], resolution, x_control)
+  x_vec <- extend_prediction_grid(base_grid, extrapolate)
   curve_set <- brms_curves(object, x_vec, x_var, group_var, responses)
   chk_defined_grid(curve_set$curves, x_vec)
   chk_population_level(curve_set$curves, max(1L, length(responses$names)))
@@ -149,7 +158,7 @@ toxval_predict.brmsfit <- function(
   new_toxval_pred(
     curves = curve_set$curves,
     keys = curve_set$keys,
-    x_vec = x_vec,
+    x_vec = unmark_prediction_grid(x_vec),
     asymptote = brms_asymptote(
       object,
       asymptote,
@@ -200,6 +209,7 @@ toxval_predict.drc <- function(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
 ) {
@@ -225,14 +235,15 @@ toxval_predict.drc <- function(
     chk_var_in_data(group_var, data, "group_var")
   }
 
-  x_vec <- predict_grid(x_range, data[[x_var]], resolution, x_control)
+  base_grid <- predict_grid(x_range, data[[x_var]], resolution, x_control)
+  x_vec <- extend_prediction_grid(base_grid, extrapolate)
   curve_set <- drc_curves(object, x_vec, group_var, n_boot, seed)
   chk_defined_grid(curve_set$curves, x_vec)
 
   new_toxval_pred(
     curves = curve_set$curves,
     keys = curve_set$keys,
-    x_vec = x_vec,
+    x_vec = unmark_prediction_grid(x_vec),
     asymptote = curve_set$asymptote,
     meta = build_meta(
       object = object,
@@ -271,6 +282,7 @@ toxval_predict.glm <- function(
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
+  extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
 ) {
@@ -290,14 +302,15 @@ toxval_predict.glm <- function(
   chk_glm_terms(object, x_var, group_var, recovered$constants)
   chk_glm_data_match(object, data)
 
-  x_vec <- predict_grid(x_range, data[[x_var]], resolution, x_control)
+  base_grid <- predict_grid(x_range, data[[x_var]], resolution, x_control)
+  x_vec <- extend_prediction_grid(base_grid, extrapolate)
   curve_set <- glm_curves(object, data, x_vec, x_var, group_var, n_boot, seed)
   chk_defined_grid(curve_set$curves, x_vec)
 
   new_toxval_pred(
     curves = curve_set$curves,
     keys = curve_set$keys,
-    x_vec = x_vec,
+    x_vec = unmark_prediction_grid(x_vec),
     meta = build_meta(
       object = object,
       x_vec = x_vec,
@@ -534,7 +547,8 @@ toxval_predict.bayesnecfit <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 ) {
   chk_dots_unused(..., source = "`bayesnecfit`")
   check_bayesnec_installed(object)
@@ -551,12 +565,31 @@ toxval_predict.bayesnecfit <- function(
     control$value,
     control_from_fit = control$recorded
   )
+  upper <- extrapolation_upper(extrapolate, recorded, report_lower = FALSE)
+  extending <- !is.null(upper) && upper > tail(recorded, 1)
   newdata <- bnec_grid(object, recorded)
-  fitted_grid <- bnec_fitted_grid(object, recorded, x_var)
-  if (!is.null(fitted_grid)) {
-    newdata[[x_var]] <- fitted_grid$recorded
+  fitted_grid <- bnec_fitted_grid(
+    object,
+    recorded,
+    x_var,
+    upper = if (extending) upper else NULL,
+    limits = if (identical(extrapolate, FALSE)) NULL else extrapolate
+  )
+  if (!identical(extrapolate, FALSE)) {
+    report_ignored_lower(extrapolate, recorded)
   }
-  x_vec <- newdata[[x_var]]
+  x_vec <- if (!is.null(fitted_grid)) {
+    fitted_grid$recorded
+  } else if (extending) {
+    extend_prediction_grid(recorded, upper)
+  } else {
+    newdata[[x_var]]
+  }
+  if (extending) {
+    attr(x_vec, "original_range") <- range(recorded)
+    newdata <- bnec_grid(object, x_vec)
+  }
+  newdata[[x_var]] <- as.numeric(x_vec)
   if (!is.null(fitted_grid)) {
     attr(x_vec, "fitted_axis") <- fitted_grid$axis
   }
@@ -573,7 +606,7 @@ toxval_predict.bayesnecfit <- function(
   new_toxval_pred(
     curves = list(curve),
     keys = group_keys(),
-    x_vec = x_vec,
+    x_vec = unmark_prediction_grid(x_vec),
     asymptote = list(bnec_asymptote(object$fit)),
     meta = build_meta(
       object = object,
@@ -604,7 +637,8 @@ toxval_predict.bayesmanecfit <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 ) {
   chk_dots_unused(..., source = "`bayesmanecfit`")
   check_bayesnec_installed(object)
@@ -628,12 +662,31 @@ toxval_predict.bayesmanecfit <- function(
     control$value,
     control_from_fit = control$recorded
   )
+  upper <- extrapolation_upper(extrapolate, recorded, report_lower = FALSE)
+  extending <- !is.null(upper) && upper > tail(recorded, 1)
   newdata <- bnec_grid(object, recorded)
-  fitted_grid <- bnec_fitted_grid(object, recorded, x_var)
-  if (!is.null(fitted_grid)) {
-    newdata[[x_var]] <- fitted_grid$recorded
+  fitted_grid <- bnec_fitted_grid(
+    object,
+    recorded,
+    x_var,
+    upper = if (extending) upper else NULL,
+    limits = if (identical(extrapolate, FALSE)) NULL else extrapolate
+  )
+  if (!identical(extrapolate, FALSE)) {
+    report_ignored_lower(extrapolate, recorded)
   }
-  x_vec <- newdata[[x_var]]
+  x_vec <- if (!is.null(fitted_grid)) {
+    fitted_grid$recorded
+  } else if (extending) {
+    extend_prediction_grid(recorded, upper)
+  } else {
+    newdata[[x_var]]
+  }
+  if (extending) {
+    attr(x_vec, "original_range") <- range(recorded)
+    newdata <- bnec_grid(object, x_vec)
+  }
+  newdata[[x_var]] <- as.numeric(x_vec)
   if (!is.null(fitted_grid)) {
     attr(x_vec, "fitted_axis") <- fitted_grid$axis
   }
@@ -669,7 +722,7 @@ toxval_predict.bayesmanecfit <- function(
   new_toxval_pred(
     curves = list(curve),
     keys = group_keys(),
-    x_vec = x_vec,
+    x_vec = unmark_prediction_grid(x_vec),
     asymptote = list(asymptote),
     meta = build_meta(
       object = object,
@@ -703,7 +756,8 @@ toxval_predict.bnecfit <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL
+  x_control = NULL,
+  extrapolate = FALSE
 ) {
   chk::abort_chk(
     "`object` must be a ",
@@ -763,7 +817,17 @@ build_meta <- function(
     n_realisation = nrow(curves[[1]]),
     seed = seed
   )
-  c(required, list(...))
+  original_range <- attr(x_vec, "original_range")
+  c(
+    required,
+    if (!is.null(original_range)) {
+      list(
+        x_original_range = original_range,
+        x_original_resolution = sum(x_vec <= original_range[2])
+      )
+    },
+    list(...)
+  )
 }
 
 #' The responses of a brmsfit, read from its formula

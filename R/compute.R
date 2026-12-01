@@ -81,6 +81,11 @@ compute_ecx <- function(
     upper <- response_upper_bound(pred$meta, pred$keys, i)
     # row names would carry through to every per-realisation vector
     curve <- unname(pred$curves[[i]])
+    range_curve <- if (is.null(pred$meta$x_original_range)) {
+      curve
+    } else {
+      curve[, pred$x_vec <= pred$meta$x_original_range[2], drop = FALSE]
+    }
     control <- curve[, 1]
     by_type <- lapply(type, function(one_type) {
       asymptote <- curve_asymptote(pred, one_type, i)
@@ -88,7 +93,7 @@ compute_ecx <- function(
         warn_models_without_asymptote(asymptote, pred$meta$draw_model)
       }
       no_span <- if (one_type == "range") {
-        no_span_by_direction(curve, one_type, upper)
+        no_span_by_direction(range_curve, one_type, upper)
       } else {
         list(
           decreasing = rep(FALSE, nrow(curve)),
@@ -97,7 +102,7 @@ compute_ecx <- function(
       }
       by_proportion <- lapply(proportion, function(p) {
         references <- ecx_reference(
-          curve,
+          if (one_type == "range") range_curve else curve,
           p,
           one_type,
           upper,
@@ -195,6 +200,11 @@ compute_nsec <- function(
     }
     # row names would carry through to every per-realisation vector
     curve <- unname(pred$curves[[i]])
+    range_curve <- if (is.null(pred$meta$x_original_range)) {
+      curve
+    } else {
+      curve[, pred$x_vec <= pred$meta$x_original_range[2], drop = FALSE]
+    }
     control <- curve[, 1]
     # a realisation with no finite control, such as a bootstrap draw outside
     # the parameter space, has no place in the reference; it is excluded in
@@ -228,7 +238,13 @@ compute_nsec <- function(
     on_no_effect_side <- lapply(directions(), function(direction) {
       on_no_effect_side_by_row(curve, reference_by_row[[direction]], direction)
     })
-    ecnsec <- ecnsec_value(curve, reference_by_row, type, upper, asymptote)
+    ecnsec <- ecnsec_value(
+      if (type == "range") range_curve else curve,
+      reference_by_row,
+      type,
+      upper,
+      asymptote
+    )
     if (by_component) {
       reference <- reference_by_row
     }
