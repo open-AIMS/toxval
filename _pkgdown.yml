@@ -5,6 +5,23 @@ template:
 development:
   mode: auto
 
+reference:
+- title: Estimates
+  contents:
+  - ecx
+  - nsec
+  - exceedance
+  - nsec_multi
+- title: Predictions and results
+  contents:
+  - toxval_predict
+  - new_toxval_pred
+  - toxval_params
+- title: Data and package
+  contents:
+  - oa_seep_cover
+  - toxval-package
+
 articles:
 - title: Definitions
   navbar: Definitions
