@@ -7,7 +7,8 @@ from the review of PR #62, 2026-10-18/19 with T21-T33, the rulings phases
 4 and 5 need, and 2026-10-22 to 2026-10-26 with T34 and T36-T39, from the
 review of PR #66, 2026-10-27 with T40, and 2026-11-27 with T43-T46, the
 rulings for the backlog run into `predev` (`03_backlog_run.md`), and 2026-12-01
-with T47 and T48. A session implements these rather than re-opening them.
+with T47 and T48, and T49 for grouped-fit pooling. A session implements these
+rather than re-opening them.
 
 **Scope.** This file records decisions about the **package** — what the code
 does and why. Workflow is not recorded here: branching, remotes and review live
@@ -1123,6 +1124,37 @@ transformation keep their existing grid and values. T31's measurements on
 `drc` fits are unchanged.
 
 ---
+
+## T49 Grouped-fit pooling
+
+Settled 2026-11-02 (RF) on #96: `ecx()` and `nsec()` take `pool = "none"`,
+`"mixture"`, `"mean_estimate"` or `"mean_curve"`. The default `"none"` keeps
+one row per group. A method other than `"none"` requires `group_var`, and each
+group's weight is its number of observations in the fit. Settled 2026-11-06
+(RF): a mixture assigns each realisation position to one group and keeps that
+group's value from the same position, retaining alignment across the groups.
+
+Implementation choices, recorded 2026-12-01; not rulings: a pooled result
+uses the `"pooled"` group label, while a one-level group keeps its own label.
+Every result has a `pool` column, including `"none"`, following the issue's
+result contract. Under `"mean_estimate"`, `xform` is applied before the
+weighted mean, reproducing RF's example of 2.07; averaging before `exp`
+would give a geometric mean of 2.03. An excluded group takes precedence over
+censoring because its estimate is undefined. The `meta$group_counts` field
+passes fitted observation counts from `toxval_predict()` to a later pooling
+call on its `toxval_pred`. Custom prediction objects must supply that field.
+Grouped `glm` fits and lists of grouped `drc` fits are included because their
+realisations are aligned across groups.
+
+For `"mixture"`, largest-remainder counts and a shuffle with seed 216 and
+`sample.kind = "Rejection"` reproduce `bayesnec`'s assignment while preserving
+the caller's random number state. For `"mean_estimate"`, `ecnsec` is the
+weighted mean of the groups' effects at their own NSECs after T47's
+zero-at-control and `range` censoring rules. For `"mean_curve"`, each draw's
+response curves, controls and, under `relative`, asymptotes are averaged before
+the estimate is found. Its NSEC reference is the quantile of the averaged
+controls. All three methods use T41's common grid; `range` keeps the original
+span and `extrapolate` extends the crossing search.
 
 ## Still to decide
 

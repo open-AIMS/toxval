@@ -12,6 +12,7 @@ ecx(
   reference = NULL,
   x_var = NULL,
   group_var = NULL,
+  pool = "none",
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
@@ -50,6 +51,14 @@ predictor. Each method states whether it accepts \code{NULL}.}
 
 \item{group_var}{A string naming the grouping variable in \code{object}, or \code{NULL}
 for a single curve.}
+
+\item{pool}{One of \code{"none"} (the default), \code{"mixture"}, \code{"mean_estimate"}
+or \code{"mean_curve"}. A method other than \code{"none"} requires \code{group_var}.
+Supported grouped inputs are a \code{brmsfit}, \code{drc} or \code{glm} fit, a list of
+\code{drc} fits, or a \link{toxval_pred}. Groups are weighted by their number of
+fitted observations. A prediction object made by \code{\link[=toxval_predict]{toxval_predict()}}
+includes these counts; a custom \code{toxval_pred} needs named counts in
+\code{meta$group_counts}. See \code{\link[=ecx]{ecx()}} and \code{\link[=nsec]{nsec()}} for the estimands.}
 
 \item{resolution}{A whole number giving the number of predictor values to
 evaluate the curve at. Larger values estimate a metric more precisely. For
@@ -105,12 +114,14 @@ direction, and the columns:
 \itemize{
 \item \code{metric}: \code{"ecx"}.
 \item \code{direction}: \code{"decreasing"} or \code{"increasing"}.
-\item \code{group}: the level of \code{group_var}, where it is supplied.
+\item \code{group}: the level of \code{group_var}, or \code{"pooled"} when several groups
+are pooled. A pooled one-level group retains its level.
 \item \code{response}: the response of a multivariate fit.
 \item \code{estimate}, \code{conf.low}, \code{conf.high}: the ECx, as the \code{prob_vals}
 quantiles of the realisations, after \code{xform}.
 \item \code{proportion}, \code{type}: the arguments of the call. \code{proportion} is \code{NA}
 under \code{type = "direct"}.
+\item \code{pool}: the selected method, including \code{"none"} by default.
 \item \code{control}: the predicted response at the control concentration, or
 \code{NA} under \code{type = "direct"}.
 \item \code{reference}: the response whose crossing is the ECx.
@@ -148,6 +159,20 @@ fitted scale and each crossing is interpolated there, then returned on the
 recorded scale before \code{xform} is applied.
 A list of \code{drc} fits to the same data gives a model average whose
 bootstrap realisations are allocated by AIC weight; see \code{\link[=toxval_predict]{toxval_predict()}}.
+With \code{group_var}, \code{pool = "none"} keeps one row per fitted group.
+\code{"mixture"} selects one fitted group's ECx at each posterior draw or
+bootstrap replicate, using the same draw number across all group curves.
+The selection follows each group's observation count. It estimates the ECx
+of a group drawn from those fitted and includes variation between groups.
+For a single fit, this combines its groups, not model equations. A list of
+\code{drc} fits is model averaged before its groups are pooled.
+\code{"mean_estimate"} takes the observation-weighted mean of the groups' ECx
+values within each realisation, after \code{xform}, and estimates the average
+ECx. If any group is censored, that realisation is censored.
+\code{"mean_curve"} averages the group curves on the response scale, including their controls
+and, for \code{type = "relative"}, their asymptotes, before finding the ECx.
+It estimates the ECx of the average curve. Each method uses the original
+grid for a \code{"range"} span and searches to \code{extrapolate} when supplied.
 
 Each realisation is searched for both a decreasing and an increasing
 crossing, and each direction is a row of the result. A direction in which no

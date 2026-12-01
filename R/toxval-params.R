@@ -13,6 +13,13 @@
 #'   predictor. Each method states whether it accepts `NULL`.
 #' @param group_var A string naming the grouping variable in `object`, or `NULL`
 #'   for a single curve.
+#' @param pool One of `"none"` (the default), `"mixture"`, `"mean_estimate"`
+#'   or `"mean_curve"`. A method other than `"none"` requires `group_var`.
+#'   Supported grouped inputs are a `brmsfit`, `drc` or `glm` fit, a list of
+#'   `drc` fits, or a [toxval_pred]. Groups are weighted by their number of
+#'   fitted observations. A prediction object made by [toxval_predict()]
+#'   includes these counts; a custom `toxval_pred` needs named counts in
+#'   `meta$group_counts`. See [ecx()] and [nsec()] for the estimands.
 #' @param resolution A whole number giving the number of predictor values to
 #'   evaluate the curve at. Larger values estimate a metric more precisely. For
 #'   a `bayesnec` fit with an inline transformation in `crf()`, these values are

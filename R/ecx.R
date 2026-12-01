@@ -14,6 +14,20 @@
 #' recorded scale before `xform` is applied.
 #' A list of `drc` fits to the same data gives a model average whose
 #' bootstrap realisations are allocated by AIC weight; see [toxval_predict()].
+#' With `group_var`, `pool = "none"` keeps one row per fitted group.
+#' `"mixture"` selects one fitted group's ECx at each posterior draw or
+#' bootstrap replicate, using the same draw number across all group curves.
+#' The selection follows each group's observation count. It estimates the ECx
+#' of a group drawn from those fitted and includes variation between groups.
+#' For a single fit, this combines its groups, not model equations. A list of
+#' `drc` fits is model averaged before its groups are pooled.
+#' `"mean_estimate"` takes the observation-weighted mean of the groups' ECx
+#' values within each realisation, after `xform`, and estimates the average
+#' ECx. If any group is censored, that realisation is censored.
+#' `"mean_curve"` averages the group curves on the response scale, including their controls
+#' and, for `type = "relative"`, their asymptotes, before finding the ECx.
+#' It estimates the ECx of the average curve. Each method uses the original
+#' grid for a `"range"` span and searches to `extrapolate` when supplied.
 #'
 #' Each realisation is searched for both a decreasing and an increasing
 #' crossing, and each direction is a row of the result. A direction in which no
@@ -86,12 +100,14 @@
 #'
 #'   - `metric`: `"ecx"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
-#'   - `group`: the level of `group_var`, where it is supplied.
+#'   - `group`: the level of `group_var`, or `"pooled"` when several groups
+#'     are pooled. A pooled one-level group retains its level.
 #'   - `response`: the response of a multivariate fit.
 #'   - `estimate`, `conf.low`, `conf.high`: the ECx, as the `prob_vals`
 #'     quantiles of the realisations, after `xform`.
 #'   - `proportion`, `type`: the arguments of the call. `proportion` is `NA`
 #'     under `type = "direct"`.
+#'   - `pool`: the selected method, including `"none"` by default.
 #'   - `control`: the predicted response at the control concentration, or
 #'     `NA` under `type = "direct"`.
 #'   - `reference`: the response whose crossing is the ECx.
@@ -155,6 +171,7 @@ ecx <- function(
   reference = NULL,
   x_var = NULL,
   group_var = NULL,
+  pool = "none",
   resolution = 500,
   x_range = NULL,
   x_control = NULL,
@@ -169,6 +186,7 @@ ecx <- function(
   by_group = lifecycle::deprecated()
 ) {
   chk_ecx_types(type)
+  pool <- chk_pool(pool)
   # recorded before any argument is reassigned, which `missing()` would miss
   predict_args <- c(
     x_var = !missing(x_var),
@@ -246,6 +264,11 @@ ecx <- function(
   if (is_missing_value(group_var)) {
     group_var <- NULL
   }
+  if (
+    pool != "none" && is.null(group_var) && !inherits(object, "toxval_pred")
+  ) {
+    chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
+  }
   if (is_missing_value(x_range)) {
     x_range <- NULL
   }
@@ -273,12 +296,26 @@ ecx <- function(
     )
   }
 
+  if (pool != "none") {
+    if (is.null(pred$meta$group_var)) {
+      chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
+    }
+    counts <- pool_group_counts(object, pred)
+    if (pool == "mean_curve") {
+      pred <- pool_mean_curve(pred, counts)
+    }
+  }
+
   rows <- compute_ecx(
     pred,
     proportion = proportion,
     type = type,
     reference = reference
   )
+  rows$pool <- pool
+  if (pool %in% c("mixture", "mean_estimate")) {
+    rows <- pool_metric_rows(rows, pred, counts, pool, xform)
+  }
   summarise_metric(
     rows,
     pred,

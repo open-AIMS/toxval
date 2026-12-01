@@ -620,16 +620,21 @@ nsec(fit_grouped, x_var = "log_x")
 
 ## Pooling the plates
 
-The toxval package does not pool estimates across the levels of a
-population-level effect. However, the user can pool the decreasing NSEC
-realisations of the plates (returned with `draws = TRUE`) to obtain one value
-across plates:
+We pooled the decreasing NSEC across the four fitted plates with the mixture
+method, which selects one plate at each posterior draw in proportion to its
+number of observations:
 
 ```{r}
 #| label: pooled
-pooled <- unlist(lapply(dec_nsec$draws, function(d) d$value.draw))
-pooled_q <- quantile(pooled, c(0.5, 0.025, 0.975))
-pooled_q
+pooled_nsec <- nsec(
+  fit_grouped,
+  x_var = "log_x", group_var = "plateRep", pool = "mixture",
+  xform = exp, draws = TRUE
+)
+pooled_dec <- pooled_nsec[pooled_nsec$direction == "decreasing", ]
+pooled <- pooled_dec$draws[[1]]$value.draw
+pooled_q <- unlist(pooled_dec[1, c("estimate", "conf.low", "conf.high")], use.names = FALSE)
+pooled_nsec[, c("direction", "group", "estimate", "conf.low", "conf.high", "pool")]
 ```
 
 ```{r}
@@ -661,11 +666,19 @@ par(op)
 #| label: pooled-read
 #| echo: false
 stopifnot(
+  nrow(pooled_dec) == 1L,
+  length(pooled) == 10000L,
   all(is.finite(pooled)),
+  abs(pooled_q[1] - 2.16) < 0.03,
+  abs(pooled_q[2] - 1.31) < 0.04,
+  abs(pooled_q[3] - 2.78) < 0.03,
   diff(pooled_q[2:3]) > max(dec_nsec$conf.high - dec_nsec$conf.low),
   pooled_q[2] < min(dec_nsec$estimate), pooled_q[3] > max(dec_nsec$estimate)
 )
 ```
+
+The warning refers to the increasing row's upper interval at the maximum
+evaluated concentration; the figure uses only the decreasing row.
 
 The pooled decreasing NSEC is `r fmt(pooled_q[1])` (`r fmt(pooled_q[2])` to
 `r fmt(pooled_q[3])`). Its interval includes the decreasing NSEC of each plate
