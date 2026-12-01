@@ -5,6 +5,21 @@ template:
 development:
   mode: auto
 
+reference:
+- title: Toxicity metrics
+  contents:
+  - ecx
+  - nsec
+  - group_contrast
+- title: Predictions and compatibility
+  contents:
+  - toxval_predict
+  - new_toxval_pred
+  - nsec_multi
+- title: Data
+  contents:
+  - oa_seep_cover
+
 articles:
 - title: Definitions
   navbar: Definitions
