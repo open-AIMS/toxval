@@ -788,7 +788,7 @@ test_that("anchor is model or component and is recorded in the result", {
   )
 })
 
-test_that("nsec gives NA ecnsec when no realisation has a span", {
+test_that("nsec censors range effects when no realisation has a span", {
   x_vec <- 0:10
   # rising curves have no decreasing span under range
   pred <- compute_pred(list(rbind(10 + x_vec, 11 + x_vec)), x_vec)
@@ -800,7 +800,7 @@ test_that("nsec gives NA ecnsec when no realisation has a span", {
       output[1, c("ecnsec", "ecnsec.low", "ecnsec.high")],
       use.names = FALSE
     ),
-    c(NA_real_, NA_real_, NA_real_)
+    c(1, 1, 1)
   )
 })
 

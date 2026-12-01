@@ -343,6 +343,6 @@
       2 nsec   increasing    NA     NA          NA       0.05 absolute model    0.897
         reference asymptote ecnsec ecnsec.low ecnsec.high censored excluded
             <dbl>     <dbl>  <dbl>      <dbl>       <dbl>    <dbl>    <dbl>
-      1     0.887        NA 0.0109   -0.00243      0.0245        0        0
+      1     0.887        NA 0.0109    0            0.0245        0        0
       2     0.908        NA 0.0115   -0.00241      0.0252        1        0
 

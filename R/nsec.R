@@ -38,8 +38,13 @@
 #' A row with no reported quantile does not warn for censoring even if its
 #' `censored` share is positive.
 #'
-#' `ecnsec` is the effect at the NSEC, as a proportion of the span named by
-#' `type`: the inverse of the [ecx()] reference under the same `type`.
+#' `ecnsec` is each realisation's effect at its own NSEC, as a proportion of
+#' the span named by `type`. A realisation assigned to the control concentration
+#' has zero effect. Otherwise the signed difference from that realisation's
+#' control to the reference is divided by its span. The effect can be negative
+#' at a later crossing or when a realisation is censored under `"absolute"` or
+#' `"relative"`. Under `"range"`, a censored effect is `Inf` per realisation;
+#' a summary quantile there is reported at the bound, 1.
 #'
 #' @section Fits from bayesnec:
 #' `nsec()` also accepts a `bayesnecfit` or `bayesmanecfit` from
@@ -88,8 +93,12 @@
 #'     quantile of the control realisations, whose crossing is the NSEC.
 #'   - `asymptote`: the asymptote `ecnsec` is measured to, or `NA` unless `type`
 #'     is `"relative"`.
-#'   - `ecnsec`, `ecnsec.low`, `ecnsec.high`: the effect at the NSEC, as a
-#'     proportion of the span named by `type`, summarised by `prob_vals`.
+#'   - `ecnsec`, `ecnsec.low`, `ecnsec.high`: the effect at each realisation's
+#'     own NSEC, as a proportion of the span named by `type`, summarised by
+#'     `prob_vals`. The effect is zero for a realisation assigned to the control
+#'     concentration and may be negative at a later crossing or under censoring
+#'     for `"absolute"` and `"relative"`. Under `"range"`, a censored quantile
+#'     is reported as 1.
 #'   - `censored`: the share of realisations assigned `Inf` (or `-Inf` after a
 #'     decreasing `xform`) because they do not reach the reference in the
 #'     evaluated range or show no effect there. A realisation placed at
@@ -98,9 +107,12 @@
 #'     control is non-finite.
 #'   - `draws`: where `draws = TRUE`, a tibble per row of `.draw`,
 #'     `value.draw`, the NSEC of each realisation after `xform`, and
-#'     `ecnsec.draw`. A realisation that does not reach the reference is `Inf`
-#'     in `value.draw`, or `-Inf` where `xform` is decreasing, and one excluded
-#'     from the summary is `NA`.
+#'     `ecnsec.draw`, its effect at that NSEC. A control-assigned realisation
+#'     has an effect of exactly zero. A later crossing or a censored realisation
+#'     under `"absolute"` or `"relative"` keeps the signed formula value.
+#'     Under `"range"`, a censored effect or one above 1 is `Inf`. A realisation
+#'     that does not reach the reference is `Inf` in `value.draw`, or `-Inf`
+#'     where `xform` is decreasing, and one excluded from the summary is `NA`.
 #'
 #'   `control`, `reference` and `asymptote` are on the response scale, as the
 #'   central `prob_vals` quantile of the realisations. The tibble prints the
