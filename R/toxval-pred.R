@@ -49,6 +49,9 @@
 #'     when `keys` has a `response` column, and `NULL` otherwise.}
 #'   \item{`resolution`}{Whole number, the number of values in `x_vec`.}
 #'   \item{`x_range`}{Numeric of length 2, the range of `x_vec`.}
+#'   \item{`x_axis`}{`"fitted"` when an inline-transformed `bayesnec` grid
+#'     carries a `fitted_axis` attribute; `"recorded"` otherwise. Optional
+#'     for objects made before this field was introduced.}
 #'   \item{`x_control`}{Number, the control concentration, at which the
 #'     control response is predicted: the lowest predictor value in the data,
 #'     unless the caller names another. It must be the first value of `x_vec`.}
@@ -90,7 +93,11 @@
 #' @param keys A data frame identifying the curves, one row per element of
 #'   `curves`. See Identifying curves.
 #' @param x_vec A numeric vector of at least two finite, strictly increasing
-#'   predictor values.
+#'   predictor values. For an inline-transformed `bayesnec` predictor, its
+#'   `fitted_axis` attribute is a list of increasing fitted-scale coordinates
+#'   (`values`) and an `inverse` mapping them to recorded concentration. The
+#'   inverse is a function for a closed form or a numeric lookup table for
+#'   another monotone transformation. Crossings are interpolated on that axis.
 #' @param meta A named list of metadata. See Metadata.
 #' @param threshold An unnamed list of numeric vectors of per-realisation
 #'   values of a threshold parameter such as an NEC, one element per row of
@@ -228,6 +235,15 @@ chk_meta <- function(meta) {
   chk::chk_length(meta$x_range, 2L, x_name = "`meta$x_range`")
   chk::chk_not_any_na(meta$x_range, x_name = "`meta$x_range`")
   chk::chk_sorted(meta$x_range, x_name = "`meta$x_range`")
+
+  if (!is.null(meta$x_axis)) {
+    chk::chk_string(meta$x_axis, x_name = "`meta$x_axis`")
+    chk::chk_subset(
+      meta$x_axis,
+      c("recorded", "fitted"),
+      x_name = "`meta$x_axis`"
+    )
+  }
 
   chk::chk_number(meta$x_control, x_name = "`meta$x_control`")
   if (!is.finite(meta$x_control)) {
@@ -466,11 +482,73 @@ chk_x_vec <- function(x_vec) {
   # rather than an error
   chk::chk_sorted(x_vec, x_name = "`x_vec`")
   chk::chk_unique(x_vec, x_name = "`x_vec`")
+  axis <- attr(x_vec, "fitted_axis")
+  if (!is.null(axis)) {
+    if (
+      !is.list(axis) || !identical(sort(names(axis)), c("inverse", "values"))
+    ) {
+      chk::abort_chk(
+        "The `fitted_axis` attribute of `x_vec` must have `values` and `inverse`."
+      )
+    }
+    values <- axis$values
+    if (
+      !is.numeric(values) ||
+        length(values) != length(x_vec) ||
+        any(!is.finite(values)) ||
+        any(diff(values) <= 0)
+    ) {
+      chk::abort_chk(
+        "`fitted_axis$values` must be finite, increasing and aligned with `x_vec`."
+      )
+    }
+    inverse <- axis$inverse
+    if (!is.function(inverse)) {
+      if (
+        !is.list(inverse) ||
+          !identical(sort(names(inverse)), c("recorded", "values")) ||
+          !is.numeric(inverse$values) ||
+          !is.numeric(inverse$recorded) ||
+          length(inverse$values) != length(inverse$recorded) ||
+          length(inverse$values) < 2L ||
+          any(!is.finite(inverse$values)) ||
+          any(!is.finite(inverse$recorded)) ||
+          any(diff(inverse$values) <= 0) ||
+          any(diff(inverse$recorded) <= 0)
+      ) {
+        chk::abort_chk(
+          "`fitted_axis$inverse` must be a function or an increasing numeric lookup table."
+        )
+      }
+    }
+    mapped <- bnec_axis_inverse(axis, values)
+    tolerance <- 1e-8 * pmax(abs(x_vec), 1e-4 * max(abs(x_vec)))
+    if (
+      length(mapped) != length(x_vec) ||
+        any(!is.finite(mapped)) ||
+        any(abs(mapped - as.numeric(x_vec)) > tolerance)
+    ) {
+      chk::abort_chk(
+        "`fitted_axis$inverse` must reproduce `x_vec` within relative tolerance."
+      )
+    }
+  }
   invisible(x_vec)
 }
 
 #' @noRd
 chk_settings <- function(x_vec, meta) {
+  axis <- attr(x_vec, "fitted_axis")
+  if (identical(meta$x_axis, "fitted") && is.null(axis)) {
+    chk::abort_chk(
+      "`meta$x_axis = 'fitted'` requires the `fitted_axis` attribute of `x_vec`."
+    )
+  }
+  if (!is.null(axis) && !identical(meta$x_axis, "fitted")) {
+    chk::abort_chk(
+      "A `fitted_axis` attribute requires `meta$x_axis = 'fitted'`."
+    )
+  }
   # `resolution` and `x_range` are the settings the grid was built from and are
   # reported as such, so an object where they disagree with `x_vec` describes
   # itself wrongly. The compute functions read the control from the first grid

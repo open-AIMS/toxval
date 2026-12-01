@@ -1,5 +1,24 @@
 # find_crossings -----------------------------------------------------------
 
+test_that("a fitted axis interpolates both crossing directions", {
+  x_vec <- c(0, 1, 3)
+  fitted <- log(x_vec + 0.1)
+  attr(x_vec, "fitted_axis") <- list(
+    values = fitted,
+    inverse = function(x) exp(x) - 0.1
+  )
+  expected <- exp(mean(fitted[1:2])) - 0.1
+
+  decreasing <- toxval:::find_crossings(c(1, 0, -1), x_vec, 0.5)
+  increasing <- toxval:::find_crossings(c(-1, 0, 1), x_vec, -0.5)
+  expect_equal(decreasing$decreasing, expected)
+  expect_equal(increasing$increasing, expected)
+
+  snapped <- toxval:::find_crossings(c(0, -1, -2), x_vec, 0)
+  expect_identical(snapped$decreasing, 0)
+  expect_identical(log(snapped$decreasing), -Inf)
+})
+
 test_that("find_crossings returns a list with two values", {
   x_vec <- 0:2
   y <- 2:0

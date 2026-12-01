@@ -97,8 +97,9 @@ for `bayesnec` fits waits on CRAN publication of `toxval`.
 
 `toxval` reports estimates on the scale of the variable named inside `crf()`.
 For `crf(log(x), ...)` that is `x`. Current bayesnec `predev` also returns
-`ecx()` and `nsec()` on this recorded scale by default (`xform = NULL`). An
-explicit `xform = identity` returns the fitted `log(x)` scale instead.
+`ecx()`, `nsec()` and `nec()` on this recorded scale by default. An explicit
+`x_scale = "fitted"` returns the fitted `log(x)` scale; `xform = identity`
+retains the recorded default.
 
 The mechanism:
 
@@ -107,20 +108,19 @@ The mechanism:
 - The transformed term is substituted into the `brms` nonlinear formula
   (`bayesnecformula.R:843-845`, `:868-872`), so Stan applies `log()` and the
   `brmsfit` data hold raw `x`.
-- `prediction_grid()` builds the grid over raw `x` (`expand_classes.R:319-326`;
-  the comment at `helpers.R:2380-2386`).
-- `bayesnec::ecx()` and `bayesnec::nsec()` find the crossing on that grid and
-  return it directly under `xform = NULL`. When a function is supplied as
-  `xform`, they first apply the `crf()` transformation with
-  `sub_x_transformation()` and then apply the function (`ecx.R`, `nsec.R` and
-  `fitted_scale.R`). Thus `xform = identity` gives `log(x)`, and `xform = exp`
-  gives the recorded `x` again.
+- `prediction_grid()` builds an initial grid over recorded `x`, then
+  `fitted_curve_grid()` replaces the interior points with values even on the
+  fitted scale. Its recorded endpoints remain exact (`fitted_scale.R`).
+- `bayesnec::ecx()` and `bayesnec::nsec()` interpolate a crossing on the fitted
+  scale and apply the inverse transformation for the recorded default. The
+  same applies to `ecnsec()` where it searches for a crossing. `x_scale =
+  "fitted"` returns the fitted coordinate (`ecx.R`, `nsec.R`, `fitted_scale.R`).
 - `bayesnec::nec()` reads a parameter on the fitted scale and applies the
-  inverse `crf()` transformation under its default `xform = NULL` (`nec.R` and
+  inverse `crf()` transformation for the recorded default (`nec.R` and
   `fitted_scale.R`). `toxval` has no `nec()`.
 
-`toxval` takes `x_vec` from the same grid column and applies no transformation,
-so its estimates are on the raw scale. `xform` is applied afterwards (T6), so a
+`toxval` makes the same fitted-scale grid for an inline transformation and
+returns its crossings on the recorded scale. `xform` is applied afterwards (T6), so a
 user who supplies `xform = exp` for an inline `log()` gets `exp(x)`. The method
 documentation says so. A predictor transformed into its own column before
 fitting, such as `x = log(concentration)` in the data, is unaffected: the grid
@@ -129,7 +129,7 @@ is then over that column.
 Test (task 5, `tests/local/`): on the `crf(log(x))` fixture, each `toxval` ECx
 realisation equals the matching default `bayesnec::ecx(posterior = TRUE)`
 realisation within root-finding tolerance. Applying `exp()` to a matching
-`bayesnec::ecx(posterior = TRUE, xform = identity)` realisation recovers the
+`bayesnec::ecx(posterior = TRUE, x_scale = "fitted")` realisation recovers the
 default result.
 
 ### 2.2 Differences from bayesnec's numbers
@@ -148,8 +148,10 @@ with `x_range` and `x_control` unset, the decreasing ECx of every realisation
 that crosses within the grid should equal `bayesnec`'s up to the accuracy of
 `bayesnec`'s root-finding. `toxval` interpolates the crossing exactly.
 `bayesnec`'s `crossing_x()` instead finds the root of the same piecewise-linear
-interpolant with `modelbased`'s `.uniroot.all()`, at a tolerance of
-`.Machine$double.eps^0.2` in grid steps. On `bayesnec_nec4param` at
+interpolant with its own `zero_crossings()` and `stats::uniroot()`, at a tolerance of
+`.Machine$double.eps^0.25` in fitted grid steps, multiplied by the largest
+derivative of the inverse transformation over the grid to bound the difference
+on the recorded scale. On `bayesnec_nec4param` at
 `resolution = 200` (2026-10-29, `bayesnec` 2.1.3.43), the interpolant at
 `toxval`'s crossing differed from the reference by at most 8.9e-16, and at
 `bayesnec`'s by up to 2.8e-6. The two crossings differed by at most 3.2e-7
@@ -194,11 +196,12 @@ check_bayesnec_installed()
 chk_bayesnec_supported(object)
 chk_no_group_var(group_var, "`bayesnecfit`")
 x_var <- bnec_x_var(object$bayesnecformula, object$fit$data, x_var)
-newdata <- bnec_grid(
-  object,
-  predict_grid(x_range, object$fit$data[[x_var]], resolution, x_control)
-)
+recorded <- predict_grid(x_range, object$fit$data[[x_var]], resolution, x_control)
+newdata <- bnec_grid(object, recorded)
+fitted_grid <- bnec_fitted_grid(object, recorded, x_var)
+if (!is.null(fitted_grid)) newdata[[x_var]] <- fitted_grid$recorded
 x_vec <- newdata[[x_var]]
+if (!is.null(fitted_grid)) attr(x_vec, "fitted_axis") <- fitted_grid$axis
 curve <- posterior_epred(object$fit, newdata = newdata, re_formula = NA)
 chk_defined_grid(list(curve), x_vec)
 
@@ -253,11 +256,15 @@ bayesnec::bnec_newdata(
 )
 ```
 
-`predict_grid()` chooses the concentrations, so the refusals and warnings of
-T41 apply to a `bnec()` fit as to a `brmsfit`. `bnec_newdata()` builds its grid
-with `seq(min(x_range), max(x_range), length = resolution)`
-(`prediction_grid()`), as `predict_grid()` does, so its predictor column is
-identical to `x_vec`.
+`predict_grid()` chooses the recorded endpoints, so the refusals and warnings
+of T41 apply to a `bnec()` fit as to a `brmsfit`. Without an inline
+transformation, `bnec_newdata()` builds the same evenly spaced recorded grid.
+For an inline transformation with finite fitted endpoints,
+`bnec_fitted_grid()` replaces its predictor column with concentrations whose
+fitted coordinates are evenly spaced. It preserves the exact recorded ends.
+The `fitted_axis` attribute gives `find_crossings()` the coordinates and inverse
+needed to interpolate on the fitted scale. A non-finite transformed endpoint
+keeps the recorded grid.
 
 `bnec_newdata()` is exported in both the CRAN and the development release. It
 sets the trials column to 1 for `binomial` and `beta_binomial`
@@ -933,7 +940,8 @@ and for task 4. `ecx()` has called it since `6bdd99c`.
     realisations crossing within the grid, to the tolerance of `bayesnec`'s
     root-finding (§2.2);
   - on `bayesnec_logx`, both defaults return the recorded scale, while an
-    explicit `bayesnec` `xform = identity` returns the fitted scale (§2.1);
+    explicit `bayesnec` `x_scale = "fitted"` returns the fitted scale (§2.1),
+    while `xform = identity` gives the recorded default;
   - the default component NSEC against `bayesnec::nsec()` on
     `manec_example` at `sig_val = 0.01`, with paired draws and quantiles
     asserted (§3.2).

@@ -9,6 +9,9 @@
 #' by [toxval_predict()]: once per posterior draw for a Bayesian fit, and once
 #' per parametric bootstrap replicate for a frequentist one. The ECx is found
 #' for each realisation and the realisations are summarised by `prob_vals`.
+#' For an inline-transformed `bayesnec` predictor, the grid is even on the
+#' fitted scale and each crossing is interpolated there, then returned on the
+#' recorded scale before `xform` is applied.
 #' A list of `drc` fits to the same data gives a model average whose
 #' bootstrap realisations are allocated by AIC weight; see [toxval_predict()].
 #'
@@ -59,8 +62,9 @@
 #' `bayesnec::bnec()` when `bayesnec` is installed. `bayesnec` has its own
 #' `ecx()`, and when both packages are loaded with `library()`, the one loaded
 #' last is used. Call `toxval::ecx()` to make sure this function runs.
-#' The two functions can give different estimates for the same fit, because
-#' they evaluate the curve at different concentrations.
+#' Under matching options, both functions search the same grid for an
+#' inline-transformed predictor, although their numerical root calculations
+#' may differ within the root-finding tolerance.
 #'
 #' @inheritParams toxval_params
 #' @param proportion A numeric vector of effects, as proportions of the span

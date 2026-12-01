@@ -57,7 +57,11 @@ predictor. Each method states whether it accepts \code{NULL}.}
 for a single curve.}
 
 \item{resolution}{A whole number giving the number of predictor values to
-evaluate the curve at. Larger values estimate a metric more precisely.}
+evaluate the curve at. Larger values estimate a metric more precisely. For
+a \code{bayesnec} fit with an inline transformation in \code{crf()}, these values are
+evenly spaced on the fitted predictor scale and inverted to recorded
+concentrations when both transformed endpoints are finite; otherwise
+they are evenly spaced on the recorded scale.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
@@ -142,6 +146,9 @@ model.
 The model is evaluated over a grid of concentrations once per realisation,
 by \code{\link[=toxval_predict]{toxval_predict()}}: once per posterior draw for a Bayesian fit, and once
 per parametric bootstrap replicate for a frequentist one.
+For an inline-transformed \code{bayesnec} predictor, the grid is even on the
+fitted scale and each crossing is interpolated there, then returned on the
+recorded scale before \code{xform} is applied.
 A list of \code{drc} fits to the same data gives a model average whose
 bootstrap realisations are allocated by AIC weight; see \code{\link[=toxval_predict]{toxval_predict()}}.
 
@@ -186,9 +193,10 @@ a summary quantile there is reported at the bound, 1.
 \code{nsec()}, and when both packages are loaded with \code{library()}, the one loaded
 last is used. Call \code{toxval::nsec()} to make sure this function runs.
 
-The two functions can give different estimates for the same fit, because
-they evaluate the curve at different concentrations and handle realisations
-that never reach the reference differently.
+Under matching options, both functions search the same fitted-scale grid
+for an inline-transformed predictor. Their numerical root calculations may
+differ within the root-finding tolerance, and their handling of
+realisations that never reach the reference can differ.
 }
 
 \section{Multivariate fits}{

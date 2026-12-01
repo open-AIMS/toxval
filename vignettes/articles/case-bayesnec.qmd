@@ -68,12 +68,11 @@ log_seq <- function(from, to, n = 600) {
   x
 }
 # the median and 95 per cent band of realisations (rows) over a grid, read at x
-# by linear interpolation between grid points, which is how the estimates read
-# the curve; lines() on the grid itself would join the points straight on a log
-# axis
+# by linear interpolation on log concentration, as the estimates search the
+# fitted scale; lines() on the grid would join points straight on a log axis
 curve_band <- function(x_vec, curves, x) {
   q <- apply(curves, 2, stats::quantile, c(0.5, 0.025, 0.975))
-  apply(q, 1, function(b) stats::approx(x_vec, b, x)$y)
+  apply(q, 1, function(b) stats::approx(log(x_vec), b, log(x))$y)
 }
 draw_axes <- function(xlim, ylim = c(0, 0.75),
                       ylab = "Maximum effective quantum yield", ...) {
@@ -106,10 +105,6 @@ draw_band <- function(x_vec, curves, xlim) {
     border = NA
   )
   lines(x, b[, 1], lwd = 2)
-}
-draw_median <- function(x_vec, curves, xlim, ...) {
-  x <- log_seq(max(xlim[1], min(x_vec)), min(xlim[2], max(x_vec)))
-  lines(x, stats::approx(x_vec, apply(curves, 2, stats::median), x)$y, ...)
 }
 # an interval as a shaded band, drawn before the curve so the curve stays on top
 mark_band <- function(low, high, col) {
@@ -326,8 +321,8 @@ legend(
 control_mean <- mean(ametryn$fvfm[ametryn$concentration == min(concentrations)])
 top_mean <- mean(ametryn$fvfm[ametryn$concentration == max(concentrations)])
 obs_mean <- tapply(ametryn$fvfm, ametryn$concentration, mean)
-# the median curve as the estimates read it, by linear interpolation on the grid
-on_grid <- stats::approx(pred_set$x_vec, band[1, ], as.numeric(names(obs_mean)))$y
+# the median curve as the estimates read it, interpolated on log concentration
+on_grid <- stats::approx(log(pred_set$x_vec), band[1, ], log(as.numeric(names(obs_mean))))$y
 departure <- abs(on_grid - obs_mean)
 worst <- names(obs_mean)[which.max(departure)]
 # the share of the fall in the observed mean that lies between 0.3 and 10
@@ -607,8 +602,9 @@ measured to the fitted lower asymptote rather than to zero.
 
 Under `type = "absolute"`, toxval and `bayesnec` both take the control from the
 curve at the lowest concentration and interpolate linearly between the
-concentrations at which the curve is evaluated. At their defaults, the two
-packages also evaluate the curve at the same concentrations and return
+concentrations at which the curve is evaluated, on the fitted log scale. Both
+packages use a grid of 500 points evenly spaced between the log-transformed
+control and upper concentration, with the recorded endpoints exact, and return
 estimates on the scale of the variable named inside `crf()` (here
 `concentration`). `bayesnec` returns the decreasing direction only. The
 decreasing ECx and NSEC of each realisation should therefore agree between the
@@ -655,13 +651,11 @@ data.frame(
 ```{r}
 #| label: realisations-values
 #| include: false
-# bayesnec finds a crossing with modelbased::zero_crossings(), which calls
-# stats::uniroot() on stats::approxfun() of the curve against the index of the
-# evaluation points, at uniroot()'s default tolerance; toxval solves the linear
-# interpolation exactly, so the two differ by at most the tolerance times the
-# spacing of the points
+# bayesnec's own zero_crossings() uses stats::uniroot() on the linear
+# interpolant indexed by the fitted-scale grid. The bound is its tolerance
+# times the fitted step times the largest inverse derivative, here max(x).
 uniroot_tol <- .Machine$double.eps^0.25
-point_step <- diff(pred_set$x_vec[1:2])
+point_step <- max(diff(attr(pred_set$x_vec, "fitted_axis")$values)) * max(pred_set$x_vec)
 largest <- max(vapply(differences, max, 1))
 stopifnot(
   all(vapply(pairs, function(p) length(p$tv) == length(p$bn), TRUE)),
@@ -672,7 +666,7 @@ stopifnot(
 For every estimate and realisation, the two packages differ by at most
 `r sci(largest)` µg/L, and many realisations show no difference at all. Any
 difference arises because `bayesnec` locates each crossing numerically with
-`stats::uniroot()` (through `modelbased::zero_crossings()`), at its default
+`stats::uniroot()` (through its own `zero_crossings()`), at its default
 tolerance, whereas toxval computes the crossing exactly. The agreement also
 shows that both packages use identical draws in identical order and, for the
 model set, take the NSEC reference of each equation from identical control
@@ -720,8 +714,7 @@ knitr::kable(comparison)
 ```{r}
 #| label: comparison-values
 #| include: false
-# realisations whose control is at or below the NSEC reference, given the
-# lowest concentration by both packages
+# Check the realisations assigned to the control after the NSEC search.
 tv_nsec <- pairs[["NSEC, ecx4param"]]$tv
 bn_nsec <- as.numeric(pairs[["NSEC, ecx4param"]]$bn)
 at_control <- which(tv_nsec == min(concentrations))
@@ -741,12 +734,11 @@ stopifnot(
 ```
 
 The medians and intervals from `bayesnec` agree with those from toxval, as
-expected from the realisation-by-realisation comparison. Both packages also
-give a
-realisation whose control is already at or below the NSEC reference the lowest
-concentration (`r min(concentrations)` µg/L) as its NSEC. For example, toxval
-assigns this value to `r length(at_control)` realisations of `ecx4param`, and
-`bayesnec` gives each of them this value as well.
+expected from the realisation-by-realisation comparison. In this `ecx4param`
+fit, both packages assign `r length(at_control)` realisations to the control
+concentration (`r min(concentrations)` µg/L): their controls are already at or
+below the NSEC reference and they have no later decreasing crossing. A
+realisation with a later decreasing crossing takes that crossing instead.
 
 ```{r}
 #| label: nec-values

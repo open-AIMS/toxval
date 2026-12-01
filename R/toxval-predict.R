@@ -22,6 +22,10 @@
 #' ambient level.
 #' A value outside the range of the data warns. A grouped fit has one control
 #' concentration for every curve.
+#' For a `bayesnec` fit with an inline predictor transformation in `crf()`,
+#' the grid is evenly spaced on the fitted scale and has exact recorded-scale
+#' endpoints. If a transformed endpoint is not finite, the recorded grid is
+#' used. Other fits also use the recorded grid.
 #'
 #' @inheritParams toxval_params
 #' @param object A model fitted with brms, drc, glm or bayesnec, or a list of
@@ -540,17 +544,22 @@ toxval_predict.bayesnecfit <- function(
   data <- object$fit$data
   x_var <- bnec_x_var(object$bayesnecformula, data, x_var)
   control <- resolve_bnec_x_control(object, x_control)
-  newdata <- bnec_grid(
-    object,
-    predict_grid(
-      x_range,
-      data[[x_var]],
-      resolution,
-      control$value,
-      control_from_fit = control$recorded
-    )
+  recorded <- predict_grid(
+    x_range,
+    data[[x_var]],
+    resolution,
+    control$value,
+    control_from_fit = control$recorded
   )
+  newdata <- bnec_grid(object, recorded)
+  fitted_grid <- bnec_fitted_grid(object, recorded, x_var)
+  if (!is.null(fitted_grid)) {
+    newdata[[x_var]] <- fitted_grid$recorded
+  }
   x_vec <- newdata[[x_var]]
+  if (!is.null(fitted_grid)) {
+    attr(x_vec, "fitted_axis") <- fitted_grid$axis
+  }
   # Read from the stored brmsfit rather than through bayesnec's own
   # posterior_epred() methods, which have none for the components of a model
   # set, so that one call serves both bayesnec classes
@@ -612,17 +621,22 @@ toxval_predict.bayesmanecfit <- function(
   data <- mod_fits[[1]]$fit$data
   x_var <- bnec_x_var(mod_fits[[1]]$bayesnecformula, data, x_var)
   control <- resolve_bnec_x_control(object, x_control)
-  newdata <- bnec_grid(
-    object,
-    predict_grid(
-      x_range,
-      data[[x_var]],
-      resolution,
-      control$value,
-      control_from_fit = control$recorded
-    )
+  recorded <- predict_grid(
+    x_range,
+    data[[x_var]],
+    resolution,
+    control$value,
+    control_from_fit = control$recorded
   )
+  newdata <- bnec_grid(object, recorded)
+  fitted_grid <- bnec_fitted_grid(object, recorded, x_var)
+  if (!is.null(fitted_grid)) {
+    newdata[[x_var]] <- fitted_grid$recorded
+  }
   x_vec <- newdata[[x_var]]
+  if (!is.null(fitted_grid)) {
+    attr(x_vec, "fitted_axis") <- fitted_grid$axis
+  }
 
   per_model <- lapply(mod_fits, function(component) {
     posterior_epred(component$fit, newdata = newdata, re_formula = NA)
@@ -741,6 +755,7 @@ build_meta <- function(
     multi_var = multi_var,
     resolution = length(x_vec),
     x_range = range(x_vec),
+    x_axis = if (is.null(attr(x_vec, "fitted_axis"))) "recorded" else "fitted",
     # predict_grid() starts the grid at the control concentration
     x_control = x_vec[1],
     family = family,

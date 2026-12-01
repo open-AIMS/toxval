@@ -7,7 +7,7 @@ from the review of PR #62, 2026-10-18/19 with T21-T33, the rulings phases
 4 and 5 need, and 2026-10-22 to 2026-10-26 with T34 and T36-T39, from the
 review of PR #66, 2026-10-27 with T40, and 2026-11-27 with T43-T46, the
 rulings for the backlog run into `predev` (`03_backlog_run.md`), and 2026-12-01
-with T47. A session implements these rather than re-opening them.
+with T47 and T48. A session implements these rather than re-opening them.
 
 **Scope.** This file records decisions about the **package** — what the code
 does and why. Workflow is not recorded here: branching, remotes and review live
@@ -719,9 +719,10 @@ as an example.
 Settled 2026-10-19 (RF).
 
 Every entry point defaults to `resolution = 500`. `nsec_multi()` uses 50 today,
-and the other entry points 100 or 1000. The grid is evenly spaced in
+and the other entry points 100 or 1000. ~~The grid is evenly spaced in
 concentration, while dilution series are geometric, so it is coarsest where an
-EC10 or NSEC lies. On a simulated `LL.4()` fit to doses from 0 to 100 (1000
+EC10 or NSEC lies.~~ For an inline-transformed `bayesnec` predictor this was
+amended by T48. On a simulated `LL.4()` fit to doses from 0 to 100 (1000
 bootstrap realisations, against a 10000-point grid), the largest error in a
 reported quantile was 21 per cent of the interval width at 50, 8 at 100, 2 at
 200, 0.34 at 400 and 0.33 at 1000. On each of the seven fits tested whose
@@ -1008,8 +1009,8 @@ Settled 2026-10-30 (RF), with `bayesnec` decision D46, which closed bayesnec
 `bayesnecfit` or `bayesmanecfit`, and for `nsec()` on a `brmsfit` or `drc` fit,
 they are to return the same estimates under matching options. Where a default or
 the shape of the output differs, the difference is recorded: `ecx()` and `nsec()`
-here return the increasing direction as a separate row (T10), and the predictor
-scale is open on #82. On 2026-10-31 RF limited the comparison to a change that
+here return the increasing direction as a separate row (T10).
+~~The predictor scale is open on #82.~~ Amended by T48. On 2026-10-31 RF limited the comparison to a change that
 edits `ecx()` or `nsec()` in either package, `nec()` or `ecnsec()` in
 `bayesnec`, or a function they call, and that changes a value they return for
 the same fitted object. Such a change is compared with the other package before
@@ -1103,6 +1104,23 @@ realisation with no span has a zero effect; a censored one with no span has an
 This follows `bayesnec` #606, merged into its `predev` under T46, and amends
 the unqualified inverse relation in T8 and the statements marked above in
 T21 and T38.
+
+## T48 — the fitted-scale grid for an inline `bayesnec` predictor (#104)
+
+Recorded 2026-12-01, after RF merged `bayesnec` #602 and #604 into `predev`
+under T46. This records the matching rule, not a new ruling.
+
+For a `bayesnecfit` or `bayesmanecfit` whose `crf()` term transforms the
+predictor inline, `toxval` and `bayesnec` search `resolution` points evenly
+spaced between the transformed control and upper concentration. The recorded
+endpoints remain exact. Crossings are interpolated on the fitted scale and
+returned on the recorded scale; `toxval` then applies `xform` to the recorded
+value. `bayesnec` returns the recorded scale by default and with
+`xform = identity`; `x_scale = "fitted"` requests the fitted scale. Its `nec()`
+also returns the recorded scale by default. If a transformed endpoint is not
+finite, the recorded grid remains in use. Fits without an inline
+transformation keep their existing grid and values. T31's measurements on
+`drc` fits are unchanged.
 
 ---
 

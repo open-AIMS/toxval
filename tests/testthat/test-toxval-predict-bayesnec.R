@@ -21,13 +21,228 @@ test_that("toxval_predict on a bayesnecfit gives the curves bayesnec predicts", 
   for (nm in names(fits)) {
     fit <- fits[[nm]]
     pred <- toxval_predict(fit, resolution = 50)
-    # bayesnec's own posterior_epred() method, over bayesnec's own grid
+    # bayesnec's own posterior_epred() method, over the same grid
+    newdata <- bayesnec::bnec_newdata(fit, resolution = 50)
+    newdata[[pred$meta$x_var]] <- as.numeric(pred$x_vec)
     expected <- brms::posterior_epred(
       fit,
-      newdata = bayesnec::bnec_newdata(fit, resolution = 50)
+      newdata = newdata
     )
     expect_identical(unname(pred$curves[[1]]), unname(expected), info = nm)
   }
+})
+
+test_that("an inline log predictor has an even fitted grid with exact recorded ends", {
+  fit <- bayesnec_logx
+  pred <- toxval_predict(fit, resolution = 50)
+  ends <- range(fit$fit$data$x)
+
+  expect_length(pred$x_vec, 50)
+  expect_identical(unname(pred$x_vec[c(1, 50)]), unname(ends))
+  expect_identical(pred$meta$x_control, ends[1])
+  expect_identical(pred$meta$x_axis, "fitted")
+  expect_equal(
+    diff(log(pred$x_vec)),
+    rep(diff(log(ends)) / 49, 49),
+    tolerance = 1e-12
+  )
+
+  controlled <- suppressWarnings(toxval_predict(
+    fit,
+    resolution = 50,
+    x_control = 0.01
+  ))
+  expect_identical(unname(controlled$x_vec[1]), 0.01)
+  expect_equal(
+    diff(log(controlled$x_vec)),
+    rep(diff(log(c(0.01, ends[2]))) / 49, 49),
+    tolerance = 1e-12
+  )
+})
+
+test_that("inline predictions do not retain their fitted objects", {
+  fit <- bayesnec_logx
+  pred <- toxval_predict(fit, resolution = 50)
+  expect_identical(pred, toxval_predict(fit, resolution = 50))
+  expect_identical(
+    environment(attr(pred$x_vec, "fitted_axis")$inverse),
+    baseenv()
+  )
+
+  padded <- fit
+  padded$padding <- raw(5e6)
+  padded_pred <- toxval_predict(padded, resolution = 50)
+  expect_identical(
+    length(serialize(pred, NULL)),
+    length(serialize(padded_pred, NULL))
+  )
+})
+
+test_that("named crf arguments and bare predictors keep the correct grid", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(model = "ecx4param", x = log(x)))
+  pred <- toxval_predict(fit, resolution = 50)
+  expect_identical(pred$meta$x_axis, "fitted")
+  expect_equal(
+    diff(log(as.numeric(pred$x_vec))),
+    rep(diff(log(range(fit$fit$data$x))) / 49, 49)
+  )
+
+  bare <- fit
+  bare$bayesnecformula[[3]] <- quote(crf(x, model = "ecx4param"))
+  bare_ecx <- ecx(bare, resolution = 50, draws = TRUE)$draws[[1]]$value.draw
+  bare_nsec <- nsec(bare, resolution = 50, draws = TRUE)$draws[[1]]$value.draw
+
+  for (term in list(
+    quote(crf(I(x), model = "ecx4param")),
+    quote(crf((x), model = "ecx4param"))
+  )) {
+    fit$bayesnecformula[[3]] <- term
+    pred <- toxval_predict(fit, resolution = 50)
+    expect_identical(pred$meta$x_axis, "recorded")
+    expect_null(attr(pred$x_vec, "fitted_axis"))
+    expect_identical(
+      pred$x_vec,
+      seq(min(fit$fit$data$x), max(fit$fit$data$x), length.out = 50)
+    )
+    expect_identical(
+      ecx(fit, resolution = 50, draws = TRUE)$draws[[1]]$value.draw,
+      bare_ecx
+    )
+    expect_identical(
+      nsec(fit, resolution = 50, draws = TRUE)$draws[[1]]$value.draw,
+      bare_nsec
+    )
+  }
+  # bayesnec refuses these at fitting, but reads their formula operators as x.
+  for (term in list(
+    quote(crf(+x, model = "ecx4param")),
+    quote(crf(x - 1, model = "ecx4param")),
+    quote(crf(x^2, model = "ecx4param")),
+    quote(crf(-x, model = "ecx4param"))
+  )) {
+    fit$bayesnecformula[[3]] <- term
+    expect_null(toxval:::bnec_inline_call(fit))
+  }
+})
+
+test_that("an inline shifted log predictor inverts the fitted grid", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(log(x + 0.1), model = "ecx4param"))
+  pred <- toxval_predict(fit, resolution = 50)
+
+  expect_identical(unname(pred$x_vec[c(1, 50)]), range(fit$fit$data$x))
+  expect_equal(
+    diff(log(pred$x_vec + 0.1)),
+    rep(diff(range(log(fit$fit$data$x + 0.1))) / 49, 49),
+    tolerance = 1e-12
+  )
+})
+
+test_that("an unrecognised monotone inline predictor uses numeric inversion", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(I(log(x)^3), model = "ecx4param"))
+  pred <- toxval_predict(fit, resolution = 30)
+  axis <- attr(pred$x_vec, "fitted_axis")
+
+  expect_identical(unname(pred$x_vec[c(1, 30)]), range(fit$fit$data$x))
+  expect_equal(log(as.numeric(pred$x_vec))^3, axis$values, tolerance = 1e-6)
+  expect_type(axis$inverse, "list")
+  expect_identical(pred, toxval_predict(fit, resolution = 30))
+
+  fit$bayesnecformula[[3]] <- quote(crf(sin(x), model = "ecx4param"))
+  expect_error(
+    toxval_predict(fit, resolution = 30),
+    "inline predictor transformation has no monotone inverse"
+  )
+  expect_error(
+    toxval_predict(fit, resolution = 2),
+    "inline predictor transformation has no monotone inverse"
+  )
+})
+
+test_that("numeric inversion remains accurate on a small recorded range", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(log(x, base = 10), model = "ecx4param"))
+  recorded <- seq(1e-9, 1e-6, length.out = 50)
+  grid <- toxval:::bnec_fitted_grid(fit, recorded, "x")
+  expected <- 10^seq(-9, -6, length.out = 50)
+  expect_equal(grid$recorded, expected, tolerance = 1e-6)
+  expect_lt(max(abs(grid$recorded / expected - 1)), 1e-6)
+
+  x_vec <- grid$recorded
+  attr(x_vec, "fitted_axis") <- grid$axis
+  crossing <- toxval:::find_crossings(
+    c(1, 0, rep(0, 48)),
+    x_vec,
+    0.5
+  )$decreasing
+  exact <- 10^mean(seq(-9, -6, length.out = 50)[1:2])
+  expect_lt(abs(crossing / exact - 1), 1e-6)
+})
+
+test_that("a non-finite fitted endpoint keeps the recorded grid", {
+  recorded <- seq(0, 3, length.out = 30)
+  expect_null(toxval:::bnec_fitted_grid(bayesnec_logx, recorded, "x"))
+})
+
+test_that("the supported inline inverse forms return recorded concentrations", {
+  x <- 1.4
+  expressions <- list(
+    quote(log(x)),
+    quote(log10(x)),
+    quote(log2(x)),
+    quote(log1p(x)),
+    quote(sqrt(x)),
+    quote(exp(x)),
+    quote(log(x + 0.1)),
+    quote(log(0.1 + x)),
+    quote(log(x - 0.1)),
+    quote(I(log(x + 0.1)))
+  )
+  for (expr in expressions) {
+    inverse <- toxval:::bnec_closed_inverse(expr)
+    expect_true(is.function(inverse))
+    expect_equal(
+      as.numeric(inverse(as.numeric(eval(expr)))),
+      x,
+      tolerance = 1e-12
+    )
+  }
+})
+
+test_that("an untransformed bayesnec fit keeps the recorded grid", {
+  fit <- bayesnec_ecx4param
+  pred <- toxval_predict(fit, resolution = 200)
+
+  expect_identical(pred$meta$x_axis, "recorded")
+  expect_null(attr(pred$x_vec, "fitted_axis"))
+  expect_identical(
+    pred$x_vec,
+    seq(min(fit$fit$data$x), max(fit$fit$data$x), length.out = 200)
+  )
+})
+
+test_that("inline log EC10 and NSEC draws agree with bayesnec", {
+  fit <- bayesnec_logx
+  fitted_step <- diff(log(range(fit$fit$data$x))) / 199
+  tolerance <- .Machine$double.eps^0.25 * fitted_step * max(fit$fit$data$x)
+  toxval_ecx <- ecx(fit, resolution = 200, draws = TRUE)$draws[[1]]$value.draw
+  toxval_nsec <- nsec(fit, resolution = 200, draws = TRUE)$draws[[1]]$value.draw
+  bnec_ecx <- as.numeric(bayesnec::ecx(
+    fit,
+    ecx_val = 10,
+    resolution = 200,
+    posterior = TRUE
+  ))
+  bnec_nsec <- as.numeric(bayesnec::nsec(
+    fit,
+    resolution = 200,
+    posterior = TRUE
+  ))
+
+  expect_lte(max(abs(toxval_ecx - bnec_ecx)), tolerance)
+  expect_lte(max(abs(toxval_nsec - bnec_nsec)), tolerance)
 })
 
 test_that("toxval_predict on a bayesnecfit takes x_vec from bayesnec's grid", {

@@ -125,7 +125,11 @@ predictor. Each method states whether it accepts \code{NULL}.}
 for a single curve.}
 
 \item{resolution}{A whole number giving the number of predictor values to
-evaluate the curve at. Larger values estimate a metric more precisely.}
+evaluate the curve at. Larger values estimate a metric more precisely. For
+a \code{bayesnec} fit with an inline transformation in \code{crf()}, these values are
+evenly spaced on the fitted predictor scale and inverted to recorded
+concentrations when both transformed endpoints are finite; otherwise
+they are evenly spaced on the recorded scale.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
@@ -174,6 +178,10 @@ for example, to name 0 for a predictor measured as the reduction from an
 ambient level.
 A value outside the range of the data warns. A grouped fit has one control
 concentration for every curve.
+For a \code{bayesnec} fit with an inline predictor transformation in \code{crf()},
+the grid is evenly spaced on the fitted scale and has exact recorded-scale
+endpoints. If a transformed endpoint is not finite, the recorded grid is
+used. Other fits also use the recorded grid.
 }
 \section{Methods (by class)}{
 \itemize{

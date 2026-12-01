@@ -24,7 +24,11 @@ of \code{x_vec}.}
 \code{curves}. See Identifying curves.}
 
 \item{x_vec}{A numeric vector of at least two finite, strictly increasing
-predictor values.}
+predictor values. For an inline-transformed \code{bayesnec} predictor, its
+\code{fitted_axis} attribute is a list of increasing fitted-scale coordinates
+(\code{values}) and an \code{inverse} mapping them to recorded concentration. The
+inverse is a function for a closed form or a numeric lookup table for
+another monotone transformation. Crossings are interpolated on that axis.}
 
 \item{meta}{A named list of metadata. See Metadata.}
 
@@ -101,6 +105,9 @@ multivariate fit, including every level of \code{keys$response}. Required
 when \code{keys} has a \code{response} column, and \code{NULL} otherwise.}
 \item{\code{resolution}}{Whole number, the number of values in \code{x_vec}.}
 \item{\code{x_range}}{Numeric of length 2, the range of \code{x_vec}.}
+\item{\code{x_axis}}{\code{"fitted"} when an inline-transformed \code{bayesnec} grid
+carries a \code{fitted_axis} attribute; \code{"recorded"} otherwise. Optional
+for objects made before this field was introduced.}
 \item{\code{x_control}}{Number, the control concentration, at which the
 control response is predicted: the lowest predictor value in the data,
 unless the caller names another. It must be the first value of \code{x_vec}.}
