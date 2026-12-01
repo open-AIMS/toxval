@@ -6,8 +6,8 @@ Settled 2026-08-14; amended 2026-08-19 after the review of PR #42; extended
 from the review of PR #62, 2026-10-18/19 with T21-T33, the rulings phases
 4 and 5 need, and 2026-10-22 to 2026-10-26 with T34 and T36-T39, from the
 review of PR #66, 2026-10-27 with T40, and 2026-11-27 with T43-T46, the
-rulings for the backlog run into `predev` (`03_backlog_run.md`). A session
-implements these rather than re-opening them.
+rulings for the backlog run into `predev` (`03_backlog_run.md`), and 2026-12-01
+with T47. A session implements these rather than re-opening them.
 
 **Scope.** This file records decisions about the **package** — what the code
 does and why. Workflow is not recorded here: branching, remotes and review live
@@ -186,8 +186,10 @@ Two points settled in the discussion:
 - **A direction with no crossing emits a row with `NA`**, rather than omitting
   the row. The direction was looked for and not found, which is information.
 - **A row with no estimate keeps its `ecnsec`** (RF, 2026-10-24, ruling 1 on
-  PR #66). `ecnsec` depends only on the control and the reference, which the
-  row already reports, not on a crossing.
+  PR #66). ~~`ecnsec` depends only on the control and the reference, which the
+  row already reports, not on a crossing.~~ Amended 2026-12-01 by T47: the
+  effect also follows the NSEC classification, and `range` effects can be
+  censored.
 - **Each direction has its own reference.** A single reference would return
   `NA` in both directions for a monotonic increasing response, which is the
   case #20 exists to support. `nsec_multi` already builds `reference_dec` and
@@ -910,8 +912,10 @@ decreasing row is 0.822 (0.822, 1.05) and the increasing row 1.05 (0.822,
 1.05).
 
 The censored realisation's reference stays `NA`, so the `reference` summary is
-unaffected. `nsec(type = "range")` is unaffected, since its reference does not
-depend on the span; its `ecnsec` stays `NA` for such a realisation.
+unaffected. ~~`nsec(type = "range")` is unaffected, since its reference does not
+depend on the span; its `ecnsec` stays `NA` for such a realisation.~~ Amended
+2026-12-01 by T47: the NSEC and reference are unchanged, while a censored
+`ecnsec.draw` is `Inf` and a censored summary quantile is reported as 1.
 
 ## T39 — `...` follows `object`, and an unused argument is an error
 
@@ -1076,6 +1080,29 @@ A rule merged into `bayesnec` `predev` is the one `toxval` matches; a `bayesnec`
 pull request not yet merged there is not. On 2026-11-27 `bayesnec` `predev` is
 3.0.0 at `f633e89b`, and the `toxval` issues that follow `bayesnec` #602, #604
 and #605 wait until those merge there.
+
+## T47 — the effect at each realisation's own NSEC (#103)
+
+Recorded 2026-12-01. This applies RF's ruling of 2026-11-27 on `bayesnec` #605:
+the effect is zero where the NSEC rule assigns a realisation to the control
+concentration. At a later crossing, the effect is the signed difference from
+that realisation's control to the reference divided by the span named by
+`type`. It is negative where the control is past the reference. The NSEC
+concentration, control and reference do not change. Both directions use this
+rule against their own references. Under a model average, the reference is
+aligned with the selected equation and draw (T12).
+
+Under `absolute` and `relative`, a censored NSEC realisation keeps the signed
+formula value, which can be negative. Under `range`, a realisation whose NSEC
+is censored above the evaluated range, or whose formula effect exceeds 1
+(100 per cent of the response span), has an `Inf` effect draw. When any effect
+draw is censored, the effect quantiles use observed order statistics
+(`quantile()` type 1), and a quantile at `Inf` is reported as 1. A control-assigned
+realisation with no span has a zero effect; a censored one with no span has an
+`Inf` effect draw. Excluded realisations remain `NA`.
+This follows `bayesnec` #606, merged into its `predev` under T46, and amends
+the unqualified inverse relation in T8 and the statements marked above in
+T21 and T38.
 
 ---
 

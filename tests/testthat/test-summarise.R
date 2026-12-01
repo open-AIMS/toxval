@@ -227,6 +227,125 @@ past_at_control <- function(x_vec) {
 }
 past_at_control_expected <- c(2.5, 3.5, rep(0, 7), Inf, rep(2, 29))
 
+test_that("nsec effects use the assigned concentration in both directions and all types", {
+  x_vec <- 0:10
+  curves <- past_at_control(x_vec)
+  n <- nrow(curves)
+  cases <- list(
+    decreasing = curves,
+    increasing = 10 - curves
+  )
+
+  for (direction in names(cases)) {
+    pred <- compute_pred(
+      list(cases[[direction]]),
+      x_vec,
+      asymptote = list(list(decreasing = rep(0, n), increasing = rep(10, n)))
+    )
+    for (type in c("absolute", "relative", "range")) {
+      rows <- compute_nsec(pred, sig_val = 0.25, type = type)
+      result <- suppressWarnings(nsec(
+        pred,
+        sig_val = 0.25,
+        type = type,
+        draws = TRUE
+      ))
+      i <- match(direction, result$direction)
+      values <- result$draws[[i]]$value.draw
+      effects <- result$draws[[i]]$ecnsec.draw
+
+      expect_equal(values, past_at_control_expected)
+      expect_identical(effects[3:9], rep(0, 7))
+      expect_equal(effects[2], rows$ecnsec[[i]][2])
+      expect_lt(effects[2], 0)
+      if (type == "range") {
+        expect_identical(effects[10], Inf)
+      } else {
+        expect_equal(effects[10], rows$ecnsec[[i]][10])
+        expect_lt(effects[10], 0)
+      }
+      expect_equal(result$reference[i], 5)
+      expect_equal(result$censored[i], 1 / 39)
+      expect_equal(result$excluded[i], 0)
+      expect_equal(result$ecnsec[i], stats::median(effects, na.rm = TRUE))
+    }
+  }
+})
+
+test_that("range effects censor no crossing and no span in both directions", {
+  x_vec <- 0:10
+  curves <- rbind(
+    rep(4, 11),
+    5 - 0.1 * x_vec,
+    6 - 0.05 * x_vec,
+    rep(7, 11)
+  )
+  for (direction in c("decreasing", "increasing")) {
+    pred <- compute_pred(
+      list(if (direction == "decreasing") curves else 10 - curves),
+      x_vec,
+      asymptote = list(list(decreasing = rep(0, 4), increasing = rep(10, 4)))
+    )
+    for (type in c("absolute", "relative", "range")) {
+      raw <- compute_nsec(pred, sig_val = 0.25, type = type)
+      result <- suppressWarnings(nsec(
+        pred,
+        sig_val = 0.25,
+        type = type,
+        prob_vals = c(0.5, 0, 1),
+        draws = TRUE
+      ))
+      i <- match(direction, result$direction)
+      expect_equal(result$draws[[i]]$value.draw, c(0, 2.5, Inf, Inf))
+      effect <- result$draws[[i]]$ecnsec.draw
+      expect_identical(effect[1], 0)
+      if (type == "range") {
+        expect_equal(raw$ecnsec[[i]][3], 2.5)
+        expect_true(is.na(raw$ecnsec[[i]][4]))
+        expect_equal(effect[2], 0.25)
+        expect_identical(effect[3:4], c(Inf, Inf))
+        expect_equal(result$ecnsec[i], 0.25)
+        expect_identical(result$ecnsec.high[i], 1)
+      } else {
+        expect_equal(effect[3:4], raw$ecnsec[[i]][3:4])
+        expect_true(all(is.finite(effect[3:4])))
+      }
+    }
+  }
+})
+
+test_that("a range effect above one is censored without changing its NSEC", {
+  for (direction in c("decreasing", "increasing")) {
+    row <- dplyr::tibble(
+      direction = direction,
+      type = "range",
+      draws = list(c(1, 2, 3)),
+      control = list(c(4, 5, 6)),
+      reference = list(4.75),
+      asymptote = list(rep(NA_real_, 3)),
+      first_change_away = list(rep(FALSE, 3)),
+      on_no_effect_side = list(rep(FALSE, 3)),
+      ecnsec = list(c(0, 0.25, 2.5))
+    )
+    result <- toxval:::summarise_row(
+      row,
+      x_control = 0,
+      x_max = 10,
+      prob_vals = c(0.5, 0, 1),
+      xform = identity,
+      censored_at = Inf
+    )
+
+    expect_identical(result$draws$value.draw, c(1, 2, 3))
+    expect_identical(result$draws$ecnsec.draw, c(0, 0.25, Inf))
+    expect_equal(
+      unlist(result$descriptors[c("ecnsec", "ecnsec.low", "ecnsec.high")]),
+      c(ecnsec = 0.25, ecnsec.low = 0, ecnsec.high = 1)
+    )
+    expect_identical(result$n_censored, 0L)
+  }
+})
+
 test_that("summarise_metric censors a decreasing NSEC realisation past the reference that changes away and leaves (#74)", {
   x_vec <- 0:10
   pred <- compute_pred(list(past_at_control(x_vec)), x_vec)

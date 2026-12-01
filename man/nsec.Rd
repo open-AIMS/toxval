@@ -106,8 +106,12 @@ quantiles of the realisations, after \code{xform}.
 quantile of the control realisations, whose crossing is the NSEC.
 \item \code{asymptote}: the asymptote \code{ecnsec} is measured to, or \code{NA} unless \code{type}
 is \code{"relative"}.
-\item \code{ecnsec}, \code{ecnsec.low}, \code{ecnsec.high}: the effect at the NSEC, as a
-proportion of the span named by \code{type}, summarised by \code{prob_vals}.
+\item \code{ecnsec}, \code{ecnsec.low}, \code{ecnsec.high}: the effect at each realisation's
+own NSEC, as a proportion of the span named by \code{type}, summarised by
+\code{prob_vals}. The effect is zero for a realisation assigned to the control
+concentration and may be negative at a later crossing or under censoring
+for \code{"absolute"} and \code{"relative"}. Under \code{"range"}, a censored quantile
+is reported as 1.
 \item \code{censored}: the share of realisations assigned \code{Inf} (or \code{-Inf} after a
 decreasing \code{xform}) because they do not reach the reference in the
 evaluated range or show no effect there. A realisation placed at
@@ -116,9 +120,12 @@ evaluated range or show no effect there. A realisation placed at
 control is non-finite.
 \item \code{draws}: where \code{draws = TRUE}, a tibble per row of \code{.draw},
 \code{value.draw}, the NSEC of each realisation after \code{xform}, and
-\code{ecnsec.draw}. A realisation that does not reach the reference is \code{Inf}
-in \code{value.draw}, or \code{-Inf} where \code{xform} is decreasing, and one excluded
-from the summary is \code{NA}.
+\code{ecnsec.draw}, its effect at that NSEC. A control-assigned realisation
+has an effect of exactly zero. A later crossing or a censored realisation
+under \code{"absolute"} or \code{"relative"} keeps the signed formula value.
+Under \code{"range"}, a censored effect or one above 1 is \code{Inf}. A realisation
+that does not reach the reference is \code{Inf} in \code{value.draw}, or \code{-Inf}
+where \code{xform} is decreasing, and one excluded from the summary is \code{NA}.
 }
 
 \code{control}, \code{reference} and \code{asymptote} are on the response scale, as the
@@ -164,8 +171,13 @@ the evaluated range.
 A row with no reported quantile does not warn for censoring even if its
 \code{censored} share is positive.
 
-\code{ecnsec} is the effect at the NSEC, as a proportion of the span named by
-\code{type}: the inverse of the \code{\link[=ecx]{ecx()}} reference under the same \code{type}.
+\code{ecnsec} is each realisation's effect at its own NSEC, as a proportion of
+the span named by \code{type}. A realisation assigned to the control concentration
+has zero effect. Otherwise the signed difference from that realisation's
+control to the reference is divided by its span. The effect can be negative
+at a later crossing or when a realisation is censored under \code{"absolute"} or
+\code{"relative"}. Under \code{"range"}, a censored effect is \code{Inf} per realisation;
+a summary quantile there is reported at the bound, 1.
 }
 \section{Fits from bayesnec}{
 
