@@ -204,6 +204,14 @@ summarise_row <- function(
 
   if ("ecnsec" %in% names(row)) {
     ecnsec <- row$ecnsec[[1]]
+    # A realisation placed at `x_control` has no effect there.
+    ecnsec[beyond] <- 0
+    effect_censored <- rep(FALSE, length(ecnsec))
+    if (identical(row$type, "range")) {
+      # Rank effects beyond the searched response span above 1.
+      effect_censored <- censored | (!is.na(ecnsec) & ecnsec > 1)
+      ecnsec[effect_censored] <- Inf
+    }
     if (all(is.na(ecnsec))) {
       ecnsec_q <- rep(NA_real_, 3)
     } else {
@@ -211,8 +219,12 @@ summarise_row <- function(
         ecnsec,
         prob_vals,
         names = FALSE,
-        na.rm = TRUE
+        na.rm = TRUE,
+        type = if (any(effect_censored)) 1 else 7
       )
+    }
+    if (identical(row$type, "range")) {
+      ecnsec_q[which(ecnsec_q == Inf)] <- 1
     }
     descriptors$ecnsec <- ecnsec_q[1]
     descriptors$ecnsec.low <- ecnsec_q[2]
