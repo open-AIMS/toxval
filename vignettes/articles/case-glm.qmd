@@ -236,29 +236,52 @@ stopifnot(
 ```{r}
 #| label: fig-glm-curve
 #| echo: false
-#| fig-cap: "Station mean *Acropora* cover against ΩAr (points), with the fitted quasibinomial curve (solid) and the 2.5% and 97.5% pointwise quantiles of the realisations (dashed), from ambient ΩAr (dotted line) to ΩAr 0.5, the `extrapolate` limit used below. The curve and its quantiles are grey below the lowest observed ΩAr. The solid orange line marks the NSEC and the dashed orange lines its 95% interval from the call with `extrapolate = 3`."
-#| fig-height: 4
-line_colours <- c(stations = "black", extrapolated = "grey65")
-ggplot2::ggplot(curve_extended, ggplot2::aes(omega, colour = part)) +
-  ggplot2::geom_line(ggplot2::aes(y = lower), linetype = 2) +
-  ggplot2::geom_line(ggplot2::aes(y = upper), linetype = 2) +
-  ggplot2::geom_line(ggplot2::aes(y = fitted)) +
-  ggplot2::scale_colour_manual(values = line_colours, guide = "none") +
-  ggplot2::geom_point(
-    ggplot2::aes(x = OmAr.mean, y = ACROPORA),
-    data = seep, inherit.aes = FALSE
+#| fig-cap: "Station mean *Acropora* cover against ΩAr (points), with the fitted quasibinomial curve (solid) and the 2.5% and 97.5% pointwise quantiles of the realisations (dashed), from ambient ΩAr (dotted line) to ΩAr 0.5, the `extrapolate` limit used below. The curve and its quantiles are grey below the lowest observed ΩAr. The vertical lines mark the NSEC, its 95% interval from the call with `extrapolate = 3`, and the lower limit from the call without it, which is censored at the lowest observed ΩAr."
+#| fig-height: 4.5
+nsec_lines <- data.frame(
+  x = c(
+    ns_figure$estimate, ns_figure$conf.low, ns_figure$conf.high,
+    ns_dec$conf.low
+  ),
+  what = c(
+    "NSEC", "95% interval, extrapolate = 3", "95% interval, extrapolate = 3",
+    "Lower limit without extrapolate (censored)"
+  )
+)
+nsec_lines$what <- factor(nsec_lines$what, levels = unique(nsec_lines$what))
+stations_part <- curve_extended[curve_extended$part == "stations", ]
+extrapolated_part <- curve_extended[curve_extended$part == "extrapolated", ]
+ggplot2::ggplot(mapping = ggplot2::aes(omega)) +
+  ggplot2::geom_line(ggplot2::aes(y = lower), data = stations_part, linetype = 2) +
+  ggplot2::geom_line(ggplot2::aes(y = upper), data = stations_part, linetype = 2) +
+  ggplot2::geom_line(ggplot2::aes(y = fitted), data = stations_part) +
+  ggplot2::geom_line(ggplot2::aes(y = lower),
+    data = extrapolated_part, linetype = 2, colour = "grey65"
   ) +
+  ggplot2::geom_line(ggplot2::aes(y = upper),
+    data = extrapolated_part, linetype = 2, colour = "grey65"
+  ) +
+  ggplot2::geom_line(ggplot2::aes(y = fitted),
+    data = extrapolated_part, colour = "grey65"
+  ) +
+  ggplot2::geom_point(ggplot2::aes(x = OmAr.mean, y = ACROPORA), data = seep) +
   ggplot2::geom_vline(xintercept = 3.5, linetype = 3) +
-  ggplot2::geom_vline(xintercept = ns_figure$estimate, colour = "#D55E00") +
   ggplot2::geom_vline(
-    xintercept = c(ns_figure$conf.low, ns_figure$conf.high),
-    colour = "#D55E00", linetype = 2
+    ggplot2::aes(xintercept = x, colour = what, linetype = what),
+    data = nsec_lines
+  ) +
+  ggplot2::scale_colour_manual(
+    name = NULL, values = c("#D55E00", "#D55E00", "#0072B2")
+  ) +
+  ggplot2::scale_linetype_manual(
+    name = NULL, values = c("solid", "dashed", "dashed")
   ) +
   ggplot2::labs(
     x = "ΩAr",
     y = expression(italic(Acropora) ~ "cover (%)")
   ) +
-  ggplot2::theme_bw()
+  ggplot2::theme_bw() +
+  ggplot2::theme(legend.position = "bottom")
 ```
 
 Observed *Acropora* cover ranges from `r fmt(min(seep$ACROPORA))` to
