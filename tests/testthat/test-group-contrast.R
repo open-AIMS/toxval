@@ -352,6 +352,114 @@ test_that("grouped brms draws support ECx and NSEC contrasts", {
   expect_identical(unique(ns$metric), "nsec")
 })
 
+test_that("multivariate grouped brms draws match within each response", {
+  source <- suppressWarnings(ecx(
+    brms_model_8,
+    x_var = "x",
+    group_var = "group",
+    proportion = 0.1,
+    resolution = 80,
+    draws = TRUE
+  ))
+  out <- suppressWarnings(group_contrast(source, c("A", "B")))
+  from_fit <- suppressWarnings(group_contrast(
+    brms_model_8,
+    c("A", "B"),
+    x_var = "x",
+    group_var = "group",
+    proportion = 0.1,
+    resolution = 80
+  ))
+  expect_identical(out, from_fit)
+  expect_equal(nrow(out), 8)
+  expect_setequal(as.character(unique(out$response)), c("growth", "survival"))
+  for (response in c("growth", "survival")) {
+    for (direction in c("decreasing", "increasing")) {
+      first <- source[
+        source$response == response &
+          source$direction == direction &
+          source$group == "A",
+      ]$draws[[1]]
+      second <- source[
+        source$response == response &
+          source$direction == direction &
+          source$group == "B",
+      ]$draws[[1]]
+      for (contrast in c("ratio", "difference")) {
+        row <- out[
+          out$response == response &
+            out$direction == direction &
+            out$contrast == contrast,
+        ]
+        expected <- if (contrast == "ratio") {
+          first$value.draw / second$value.draw
+        } else {
+          first$value.draw - second$value.draw
+        }
+        if (contrast == "ratio") {
+          expected[second$value.draw == 0] <- NA_real_
+        }
+        expected[is.nan(expected)] <- NA_real_
+        expect_equal(nrow(row), 1)
+        expect_identical(first$.draw, second$.draw)
+        expect_identical(row$draws[[1]]$.draw, first$.draw)
+        expect_equal(row$draws[[1]]$value.draw, expected)
+      }
+    }
+  }
+  growth <- out[
+    out$response == "growth" &
+      out$direction == "decreasing" &
+      out$contrast == "ratio",
+  ]$draws[[1]]$value.draw
+  survival <- out[
+    out$response == "survival" &
+      out$direction == "decreasing" &
+      out$contrast == "ratio",
+  ]$draws[[1]]$value.draw
+  expect_false(isTRUE(all.equal(growth, survival)))
+
+  nsec_source <- suppressWarnings(nsec(
+    brms_model_8,
+    x_var = "x",
+    group_var = "group",
+    resolution = 60,
+    draws = TRUE
+  ))
+  nsec_out <- suppressWarnings(group_contrast(nsec_source, c("A", "B")))
+  expect_equal(nrow(nsec_out), 8)
+  expect_setequal(
+    as.character(unique(nsec_out$response)),
+    c("growth", "survival")
+  )
+  for (response in c("growth", "survival")) {
+    first <- nsec_source[
+      nsec_source$response == response &
+        nsec_source$direction == "decreasing" &
+        nsec_source$group == "A",
+    ]$draws[[1]]$value.draw
+    second <- nsec_source[
+      nsec_source$response == response &
+        nsec_source$direction == "decreasing" &
+        nsec_source$group == "B",
+    ]$draws[[1]]$value.draw
+    ratio <- nsec_out[
+      nsec_out$response == response &
+        nsec_out$direction == "decreasing" &
+        nsec_out$contrast == "ratio",
+    ]$draws[[1]]$value.draw
+    difference <- nsec_out[
+      nsec_out$response == response &
+        nsec_out$direction == "decreasing" &
+        nsec_out$contrast == "difference",
+    ]$draws[[1]]$value.draw
+    expected_ratio <- first / second
+    expected_ratio[second == 0] <- NA_real_
+    expect_equal(ratio, expected_ratio)
+    expect_equal(difference, first - second)
+  }
+})
+
 test_that("grouped glm and drc fit sets support contrasts", {
   x <- rep(0:5, 2)
   group <- factor(rep(c("A", "B"), each = 6))
