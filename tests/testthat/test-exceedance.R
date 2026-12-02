@@ -55,6 +55,104 @@ test_that("ECx and NSEC compare the estimator's own draws in both directions", {
   }
 })
 
+test_that("a single-curve brmsfit compares ECx and NSEC posterior draws", {
+  inside <- 0.9
+  beyond <- 1.06
+  expect_true(min(brms_model_1$data$x) < inside)
+  expect_true(inside < max(brms_model_1$data$x))
+  expect_gt(beyond, max(brms_model_1$data$x))
+
+  for (estimate in c("ecx", "nsec")) {
+    source <- suppressWarnings(
+      if (estimate == "ecx") {
+        ecx(brms_model_1, x_var = "x", resolution = 40, draws = TRUE)
+      } else {
+        nsec(brms_model_1, x_var = "x", resolution = 40, draws = TRUE)
+      }
+    )
+    result <- exceedance(
+      brms_model_1,
+      inside,
+      estimate = estimate,
+      x_var = "x",
+      resolution = 40
+    )
+    header <- pillar::tbl_sum(result)[["Settings"]]
+    expect_match(header, "1000 posterior draws", fixed = TRUE)
+    expect_false(grepl("bootstrap", header, fixed = TRUE))
+    expect_identical(result$direction, source$direction)
+
+    for (i in seq_len(nrow(result))) {
+      values <- source$draws[[i]]$value.draw
+      kept <- !is.na(values)
+      expected <- mean(values[kept] > inside)
+      expect_equal(result$prob[i], expected)
+      expect_equal(result$prob_lower[i], expected)
+      expect_equal(result$prob_upper[i], expected)
+      expect_equal(result$n_above[i], sum(values == Inf, na.rm = TRUE))
+      expect_equal(result$n_below[i], sum(values == -Inf, na.rm = TRUE))
+      expect_equal(result$n_draws[i], sum(kept))
+    }
+
+    outside <- suppressWarnings(exceedance(
+      brms_model_1,
+      beyond,
+      estimate = estimate,
+      x_var = "x",
+      resolution = 40
+    ))
+    expect_true(any(outside$n_above > 0))
+    for (i in seq_len(nrow(outside))) {
+      values <- source$draws[[i]]$value.draw
+      n <- sum(!is.na(values))
+      upper <- sum(values == Inf, na.rm = TRUE) / n
+      expect_true(is.na(outside$prob[i]))
+      expect_equal(outside$prob_lower[i], 0)
+      expect_equal(outside$prob_upper[i], upper)
+      expect_equal(outside$n_above[i], sum(values == Inf, na.rm = TRUE))
+      expect_equal(outside$n_below[i], 0L)
+      expect_equal(outside$n_draws[i], n)
+    }
+  }
+})
+
+test_that("a multivariate brmsfit compares each response's own NSEC draws", {
+  threshold <- 0.7
+  source <- suppressWarnings(nsec(
+    nsec_multi_model_2,
+    x_var = "dose",
+    resolution = 40,
+    draws = TRUE
+  ))
+  result <- exceedance(
+    nsec_multi_model_2,
+    threshold,
+    estimate = "nsec",
+    x_var = "dose",
+    resolution = 40
+  )
+
+  expect_equal(nrow(result), 4L)
+  expect_identical(result$response, source$response)
+  expect_identical(
+    as.character(result$response),
+    rep(c("spsurvival", "spgrowth"), each = 2)
+  )
+  expect_identical(result$direction, rep(c("decreasing", "increasing"), 2))
+  for (i in seq_len(nrow(result))) {
+    values <- source$draws[[i]]$value.draw
+    kept <- !is.na(values)
+    expected <- mean(values[kept] > threshold)
+    expect_equal(result$prob[i], expected)
+    expect_equal(result$prob_lower[i], expected)
+    expect_equal(result$prob_upper[i], expected)
+    expect_equal(result$n_above[i], sum(values == Inf, na.rm = TRUE))
+    expect_equal(result$n_below[i], sum(values == -Inf, na.rm = TRUE))
+    expect_equal(result$n_draws[i], sum(kept))
+  }
+  expect_gt(abs(result$prob[1] - result$prob[3]), 0.5)
+})
+
 test_that("a decreasing xform reverses the censored end", {
   x <- 0:10
   pred <- compute_pred(list(censored_ecx_curves(x)), x)
