@@ -244,6 +244,28 @@ test_that("metric proportions and types receive distinct valid colours", {
   expect_equal(length(unique(marks$colour)), 2)
 })
 
+test_that("internal estimate colours retain their Okabe-Ito assignments", {
+  colours <- plot_estimate_colours()
+  expect_identical(
+    colours,
+    c(
+      "EC10 decreasing" = "#0072B2",
+      "EC50 decreasing" = "#56B4E9",
+      "NSEC decreasing" = "#D55E00",
+      "NSEC increasing" = "#E69F00",
+      "EC10 increasing" = "#CC79A7",
+      "EC50 increasing" = "#009E73",
+      "other" = "#F0E442"
+    )
+  )
+  expect_true(all(
+    unname(colours) %in%
+      grDevices::palette.colors(palette = "Okabe-Ito")
+  ))
+  expect_false("toxval_plot_colours" %in% getNamespaceExports("toxval"))
+  expect_false("plot_estimate_colours" %in% getNamespaceExports("toxval"))
+})
+
 test_that("the estimate key uses visible labels and the assigned colours", {
   skip_if_not_installed("ggplot2")
   for (kind in c("single", "grouped", "multi")) {

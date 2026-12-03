@@ -1187,6 +1187,19 @@ shared key. Its panels come from two fits with different x ranges, which one
 panel. RF chose this on 2026-12-03, when she chose to add the estimate key to
 `plot()` and `autoplot()` (#132) before the figures were converted.
 
+## T51 — toxval exports no colour palette (#132)
+
+Settled 2026-12-03 (RF), on PR #133.
+
+Exporting colour functions is outside the scope of toxval, which derives
+toxicity estimates. `toxval_plot_colours()`, added with the plot methods (#95)
+and exported on `predev` only, becomes internal. Every colour it returns is an
+entry of the Okabe-Ito palette, which base R provides as
+`grDevices::palette.colors(palette = "Okabe-Ito")`. The package builds its
+estimate colours from that call, and `?plot.toxval_pred` names the Okabe-Ito
+colour given to each estimate, so a user who adds layers by hand can match
+them from base R. The case studies take their colours the same way.
+
 ## Still to decide
 
 Listed so they are not mistaken for oversights.

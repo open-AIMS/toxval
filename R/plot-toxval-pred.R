@@ -9,7 +9,11 @@
 #' drawn with `interval = "lines"`. A dotted horizontal line is the NSEC
 #' reference, and a grey dotted vertical line ends the tested range when the
 #' prediction grid was extended. Colours distinguish metric, direction and,
-#' when needed, type. [toxval_plot_colours()] gives the standard colour key.
+#' when needed, type. EC10 decreasing is blue, EC50 decreasing sky blue,
+#' NSEC decreasing vermillion, NSEC increasing orange, EC10 increasing
+#' reddish purple, and EC50 increasing bluish green. Further types use unused
+#' colours from the Okabe-Ito palette. For layers added by hand, these colours
+#' are available from `grDevices::palette.colors(palette = "Okabe-Ito")`.
 #' A legend identifies the visible estimate lines. Its entries do not include
 #' interval shading, NSEC reference lines or the tested-range limit.
 #'
@@ -505,24 +509,21 @@ autoplot.toxval_pred <- function(
   p
 }
 
-#' Okabe-Ito colours used for toxicity estimate marks
-#'
-#' These named colours are stable for the common metrics. When a figure
-#' contains more than one type of the same metric and direction, the first
-#' type uses this colour and further types receive unused Okabe-Ito colours.
-#' Observations and curves use greyscale rather than an estimate colour.
-#'
-#' @return A named character vector of hex colours.
-#' @export
-toxval_plot_colours <- function() {
-  c(
-    "EC10 decreasing" = "#0072B2",
-    "EC50 decreasing" = "#56B4E9",
-    "NSEC decreasing" = "#D55E00",
-    "NSEC increasing" = "#E69F00",
-    "EC10 increasing" = "#CC79A7",
-    "EC50 increasing" = "#009E73",
-    "other" = "#F0E442"
+#' @noRd
+plot_estimate_colours <- function() {
+  # palette.colors() names its colours only from R 4.4, so select by position.
+  palette <- grDevices::palette.colors(palette = "Okabe-Ito")
+  stats::setNames(
+    palette[c(6L, 3L, 7L, 2L, 8L, 4L, 5L)],
+    c(
+      "EC10 decreasing",
+      "EC50 decreasing",
+      "NSEC decreasing",
+      "NSEC increasing",
+      "EC10 increasing",
+      "EC50 increasing",
+      "other"
+    )
   )
 }
 
@@ -722,7 +723,7 @@ plot_row_colours <- function(rows) {
   key <- paste(base, type, sep = "|")
   unique_key <- unique(key)
   key_base <- base[match(unique_key, key)]
-  palette <- toxval_plot_colours()
+  palette <- plot_estimate_colours()
   if (length(unique_key) > length(palette)) {
     stop(
       "Too many metric, direction and type combinations for the Okabe-Ito palette.",

@@ -127,7 +127,11 @@ A solid coloured vertical line is an estimate. Its interval is shaded when
 drawn with \code{interval = "lines"}. A dotted horizontal line is the NSEC
 reference, and a grey dotted vertical line ends the tested range when the
 prediction grid was extended. Colours distinguish metric, direction and,
-when needed, type. \code{\link[=toxval_plot_colours]{toxval_plot_colours()}} gives the standard colour key.
+when needed, type. EC10 decreasing is blue, EC50 decreasing sky blue,
+NSEC decreasing vermillion, NSEC increasing orange, EC10 increasing
+reddish purple, and EC50 increasing bluish green. Further types use unused
+colours from the Okabe-Ito palette. For layers added by hand, these colours
+are available from \code{grDevices::palette.colors(palette = "Okabe-Ito")}.
 A legend identifies the visible estimate lines. Its entries do not include
 interval shading, NSEC reference lines or the tested-range limit.
 
