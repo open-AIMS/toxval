@@ -212,10 +212,11 @@ plot_data <- data.frame(x = ametryn$concentration, y = ametryn$fvfm)
 fig_set_ecx <- ecx(pred_set, proportion = c(0.1, 0.5))
 fig_set_nsec <- nsec(pred_set)
 band <- apply(pred_set$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975))
-autoplot(pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
-                  reference = "none", data = plot_data,
-                  xlab = "Concentration (µg/L)",
-                  ylab = "Maximum effective quantum yield") +
+autoplot(
+  pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
+  reference = "none", data = plot_data,
+  xlab = "Concentration (µg/L)", ylab = "Maximum effective quantum yield"
+) +
   scale_x_log10() + coord_cartesian(ylim = c(0, 0.75))
 ```
 
@@ -314,10 +315,11 @@ default that sets it, is described in the
 #| fig-cap: "The ametryn series (grey points), with the posterior median of the `ecx4param` curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of `ecx4param`, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale. The key names each estimate by metric and direction."
 #| fig-height: 4
 pred_single <- toxval_predict(ametryn_single)
-autoplot(pred_single, estimates = list(single_ecx, single_nsec),
-                  reference = "none", data = plot_data,
-                  xlab = "Concentration (µg/L)",
-                  ylab = "Maximum effective quantum yield") +
+autoplot(
+  pred_single, estimates = list(single_ecx, single_nsec),
+  reference = "none", data = plot_data,
+  xlab = "Concentration (µg/L)", ylab = "Maximum effective quantum yield"
+) +
   scale_x_log10() + coord_cartesian(ylim = c(0, 0.75))
 ```
 
