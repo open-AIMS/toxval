@@ -1163,13 +1163,29 @@ Settled 2026-12-03 (RF), on PR #131.
 
 The case studies in `vignettes/articles/` handle data with `dplyr` and `tidyr`
 and draw their figures with `ggplot2`, joined by the native pipe `|>`. The two
-definition vignettes are built with the package. They use `dplyr` for tables,
-because it is in Imports, and keep base graphics for their figures, so that
-they need no Suggests package other than `drc`. No package is added: `dplyr`
-and `tibble` are in Imports, and `tidyr`, `ggplot2` and `scales` are in
+definition vignettes are built with the package. They may use `dplyr` for
+tables, because it is in Imports, and keep base graphics for their figures, so
+that they need no Suggests package other than `drc`. No package is added:
+`dplyr` and `tibble` are in Imports, and `tidyr`, `ggplot2` and `scales` are in
 Suggests. Neither `purrr` nor the `tidyverse` package is used. Operations on the
 matrices of realisations in a `toxval_pred` stay in base R until #130 is
 decided.
+
+RF's aim is code that is cleaner to read for someone who copies a case study.
+On PR #131 the rule was therefore applied site by site: a `dplyr` or `tidyr`
+form replaces base R where it is shorter or clearer, and not where it is longer
+for the same result. Access to a single value or one column, vector arithmetic,
+and short `tapply()`, `vapply()` and `table()` calls stay in base R under that
+rule. The definition vignettes ended with no `dplyr`, because a base subscript
+was the shorter form at every site.
+
+One figure is excepted. The four-panel comparison in `case-bayesnec.qmd`
+(`fig-comparison`) keeps toxval's base `plot()` method in a `layout()`, with one
+shared key. Its panels come from two fits with different x ranges, which one
+`autoplot()` call cannot draw. A multi-panel `ggplot2` figure would need either
+`patchwork`, which is not a dependency, or a data set built by hand for each
+panel. RF chose this on 2026-12-03, when she chose to add the estimate key to
+`plot()` and `autoplot()` (#132) before the figures were converted.
 
 ## Still to decide
 
