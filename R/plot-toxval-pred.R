@@ -38,18 +38,24 @@
 #'   in black (`"black"`), or omit them (`"none"`).
 #' @param legend Position of the estimate key: `"bottom"` (default), `"top"`,
 #'   `"left"` or `"right"`. `"none"` omits it. Base graphics draws one key outside
-#'   all panels; `autoplot()` uses a ggplot colour legend.
+#'   all panels when it lays out several panels itself; a single-curve key uses
+#'   that panel's figure margin. The `autoplot()` key is
+#'   its colour scale: a colour scale added later replaces it. With
+#'   `legend = "none"`, estimate colours are fixed and the colour scale remains
+#'   available for added layers.
 #' @param panel_labels Optional unique display labels, one per row of `x$keys`.
 #'   They do not change how estimates or observations match the curves.
 #' @param ncol Number of panel columns. Defaults to the ceiling of the square
 #'   root of the number of curves. Both methods use the same panel arrangement.
 #' @param free_y Whether panels use their own response ranges.
 #' @param x_breaks Optional tick positions on the displayed predictor scale.
+#' @param xlim Optional displayed predictor limits. Estimates outside these
+#'   limits are omitted from the plot and key. `autoplot()` uses Cartesian limits.
 #' @param data_style `"muted"` draws translucent grey observations;
 #'   `"black"` draws solid black observations.
 #' @param xlab,ylab Axis labels. The default predictor label drops a leading
 #'   `log_` when `xform` is applied.
-#' @param xlim,ylim,log,main Base graphics axes and title. A single curve has
+#' @param ylim,log,main Base graphics axes and title. A single curve has
 #'   no panel title or ggplot facet strip by default.
 #' @param ... Further base graphical arguments for `plot()`; unused for
 #'   `autoplot()`.
@@ -94,28 +100,26 @@ plot.toxval_pred <- function(
   )
   n <- length(prepared$curves)
   ncol <- plot_ncol(ncol, n)
-  legend_rows <- unique(prepared$marks[
-    is.finite(prepared$marks$estimate),
-    c("label", "colour"),
-    drop = FALSE
-  ])
+  visible <- plot_visible_marks(
+    prepared$marks,
+    if (is.null(xlim)) range(prepared$curves[[1]]$x) else xlim
+  )
+  legend_rows <- unique(visible[c("label", "colour")])
   draw_legend <- legend != "none" && nrow(legend_rows) > 0L
-  if (n > 1L || draw_legend) {
+  if (n > 1L) {
     old <- graphics::par(no.readonly = TRUE)
     on.exit(graphics::par(old), add = TRUE)
-  }
-  if (draw_legend) {
-    margin <- c(bottom = 0, left = 0, top = 0, right = 0)
-    margin[legend] <- if (legend %in% c("bottom", "top")) 4 else 11
-    graphics::par(oma = pmax(old$oma, margin))
-  }
-  if (n > 1L) {
+    if (draw_legend) {
+      margin <- c(bottom = 0, left = 0, top = 0, right = 0)
+      margin[legend] <- plot_legend_margin(legend_rows, legend)
+      graphics::par(oma = pmax(old$oma, margin))
+    }
     graphics::par(mfrow = c(ceiling(n / ncol), ncol))
   }
   y_ranges <- lapply(seq_len(n), function(i) {
     panel <- prepared$curves[[i]]$panel[1]
     obs <- prepared$data[prepared$data$panel == panel, , drop = FALSE]
-    marks <- prepared$marks[prepared$marks$panel == panel, , drop = FALSE]
+    marks <- visible[visible$panel == panel, , drop = FALSE]
     range(
       c(
         prepared$curves[[i]]$lower,
@@ -131,7 +135,7 @@ plot.toxval_pred <- function(
     one <- prepared$curves[[i]]
     panel <- one$panel[1]
     obs <- prepared$data[prepared$data$panel == panel, , drop = FALSE]
-    marks <- prepared$marks[prepared$marks$panel == panel, , drop = FALSE]
+    marks <- visible[visible$panel == panel, , drop = FALSE]
     graphics::plot.default(
       one$x,
       one$median,
@@ -230,7 +234,6 @@ plot.toxval_pred <- function(
     }
   }
   if (draw_legend) {
-    graphics::par(xpd = NA)
     horizontal <- legend %in% c("bottom", "top")
     graphics::legend(
       x = graphics::grconvertX(
@@ -241,22 +244,31 @@ plot.toxval_pred <- function(
         } else {
           0.99
         },
-        from = "ndc",
+        from = if (n == 1L) "nfc" else "ndc",
         to = "user"
       ),
       y = graphics::grconvertY(
         if (horizontal) {
-          if (legend == "bottom") 0.01 else 0.99
+          if (legend == "bottom") {
+            if (n == 1L) 0 else 0.01
+          } else {
+            0.99
+          }
         } else {
           0.5
         },
-        from = "ndc",
+        from = if (n == 1L) "nfc" else "ndc",
         to = "user"
       ),
       legend = legend_rows$label,
       col = legend_rows$colour,
       lwd = 2,
-      ncol = if (horizontal) min(2L, nrow(legend_rows)) else 1L,
+      ncol = plot_legend_columns(
+        legend_rows,
+        legend,
+        if (n == 1L) graphics::par("fin")[1] else graphics::par("din")[1],
+        max_columns = if (n == 1L) nrow(legend_rows) else 2L
+      ),
       xjust = if (horizontal) {
         0.5
       } else if (legend == "left") {
@@ -269,8 +281,9 @@ plot.toxval_pred <- function(
       } else {
         0.5
       },
-      cex = 0.8,
-      bty = "n"
+      cex = if (n == 1L) 0.7 else 0.8,
+      bty = "n",
+      xpd = NA
     )
   }
   invisible(x)
@@ -293,6 +306,7 @@ autoplot.toxval_pred <- function(
   free_y = TRUE,
   x_breaks = NULL,
   data_style = c("muted", "black"),
+  xlim = NULL,
   xlab = NULL,
   ylab = "Response",
   ...
@@ -316,8 +330,12 @@ autoplot.toxval_pred <- function(
   curves <- do.call(rbind, prepared$curves)
   marks <- prepared$marks
   p <- ggplot2::ggplot(curves, ggplot2::aes(x = x, y = median))
-  visible <- marks[is.finite(marks$estimate), , drop = FALSE]
+  visible <- plot_visible_marks(
+    marks,
+    if (is.null(xlim)) range(curves$x) else xlim
+  )
   legend_rows <- unique(visible[c("label", "colour")])
+  draw_legend <- legend != "none" && nrow(legend_rows) > 0L
   if (interval == "band" && nrow(visible)) {
     solid <- visible[
       !visible$censored_limit &
@@ -378,12 +396,22 @@ autoplot.toxval_pred <- function(
           linetype = "dashed"
         )
     }
-    p <- p +
-      ggplot2::geom_vline(
-        data = mark,
-        ggplot2::aes(xintercept = estimate, colour = label),
-        linewidth = 0.7
-      )
+    if (draw_legend) {
+      p <- p +
+        ggplot2::geom_vline(
+          data = mark,
+          ggplot2::aes(xintercept = estimate, colour = label),
+          linewidth = 0.7
+        )
+    } else {
+      p <- p +
+        ggplot2::geom_vline(
+          data = mark,
+          ggplot2::aes(xintercept = estimate),
+          colour = mark$colour,
+          linewidth = 0.7
+        )
+    }
     if (
       mark$metric == "nsec" && reference != "none" && is.finite(mark$reference)
     ) {
@@ -404,12 +432,11 @@ autoplot.toxval_pred <- function(
         linetype = "dotted"
       )
   }
-  if (nrow(legend_rows)) {
+  if (draw_legend) {
     p <- p +
       ggplot2::scale_colour_manual(
         values = stats::setNames(legend_rows$colour, legend_rows$label),
-        breaks = legend_rows$label,
-        guide = if (legend == "none") "none" else "legend"
+        breaks = legend_rows$label
       )
   }
   if (length(prepared$curves) > 1L) {
@@ -427,14 +454,21 @@ autoplot.toxval_pred <- function(
         labels = signif(x_breaks, 3)
       )
   }
-  p +
+  if (!is.null(xlim)) {
+    p <- p + ggplot2::coord_cartesian(xlim = xlim)
+  }
+  p <- p +
     ggplot2::labs(
       x = if (is.null(xlab)) plot_xlab(object, xform) else xlab,
-      y = ylab,
-      colour = NULL
+      y = ylab
     ) +
-    ggplot2::theme_bw() +
-    ggplot2::theme(legend.position = legend)
+    ggplot2::theme_bw()
+  if (draw_legend) {
+    p <- p +
+      ggplot2::labs(colour = NULL) +
+      ggplot2::theme(legend.position = legend)
+  }
+  p
 }
 
 #' Okabe-Ito colours used for toxicity estimate marks
@@ -474,6 +508,65 @@ plot_ncol <- function(ncol, n) {
     stop("`ncol` must be a positive whole number.", call. = FALSE)
   }
   as.integer(ncol)
+}
+
+#' @noRd
+plot_visible_marks <- function(marks, xlim) {
+  range_x <- range(xlim)
+  marks[
+    is.finite(marks$estimate) &
+      marks$estimate >= range_x[1] &
+      marks$estimate <= range_x[2],
+    ,
+    drop = FALSE
+  ]
+}
+
+#' @noRd
+plot_legend_columns <- function(rows, position, width, max_columns = 2L) {
+  if (!position %in% c("bottom", "top")) {
+    return(1L)
+  }
+  text_width <- graphics::strwidth(rows$label, units = "inches", cex = 0.8)
+  for (columns in seq.int(min(max_columns, nrow(rows)), 1L)) {
+    key_rows <- ceiling(nrow(rows) / columns)
+    column_width <- vapply(
+      seq_len(columns),
+      function(i) {
+        from <- (i - 1L) * key_rows + 1L
+        to <- min(i * key_rows, nrow(rows))
+        max(text_width[from:to])
+      },
+      numeric(1)
+    )
+    if (sum(column_width) + 0.55 * columns < width) {
+      return(columns)
+    }
+  }
+  1L
+}
+
+#' @noRd
+plot_legend_margin <- function(rows, position) {
+  line_height <- graphics::par("csi")
+  if (position %in% c("bottom", "top")) {
+    key_rows <- ceiling(
+      nrow(rows) /
+        plot_legend_columns(
+          rows,
+          position,
+          graphics::par("din")[1]
+        )
+    )
+    text_height <- max(graphics::strheight(
+      rows$label,
+      units = "inches",
+      cex = 0.8
+    ))
+    return(ceiling((1.5 * key_rows + 0.5) * text_height / line_height))
+  }
+  text_width <- max(graphics::strwidth(rows$label, units = "inches", cex = 0.8))
+  ceiling((text_width + 0.6) / line_height)
 }
 
 #' @noRd

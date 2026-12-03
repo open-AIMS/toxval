@@ -302,7 +302,7 @@ test_that("the estimate key uses visible labels and the assigned colours", {
   )
 })
 
-test_that("the key can be moved or omitted without changing the marks", {
+test_that("the key can be moved or omitted", {
   skip_if_not_installed("ggplot2")
   pred <- plot_pred("grouped")
   est <- plot_estimate(pred, pooled = TRUE)
@@ -320,8 +320,8 @@ test_that("the key can be moved or omitted without changing the marks", {
     expect_identical(p$theme$legend.position, position)
   }
   p <- ggplot2::autoplot(pred, estimates = est, legend = "none")
-  expect_identical(p$scales$get_scales("colour")$guide, "none")
-  expect_identical(p$theme$legend.position, "none")
+  expect_null(p$scales$get_scales("colour"))
+  expect_identical(p$theme$legend.position, "right")
   expect_null(ggplot2::autoplot(pred)$scales$get_scales("colour"))
   expect_error(
     record_base_plot(pred, est, legend = "middle"),
@@ -331,6 +331,143 @@ test_that("the key can be moved or omitted without changing the marks", {
     ggplot2::autoplot(pred, estimates = est, legend = "middle"),
     "'arg' should be one of"
   )
+})
+
+test_that("single base keys preserve the active panel in user layouts", {
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  pdf_file <- tempfile(fileext = ".pdf")
+  draw_pair <- function(file) {
+    grDevices::pdf(file, width = 7, height = 4, compress = FALSE)
+    on.exit(grDevices::dev.off())
+    graphics::par(mfrow = c(1, 2))
+    plot(pred, estimates = est, legend = "none")
+    expected_usr <- graphics::par("usr")
+    expect_equal(graphics::par("mfg")[1:2], c(1, 1))
+    plot(pred, estimates = est)
+    expect_equal(graphics::par("usr"), expected_usr)
+    expect_equal(graphics::par("mfg")[1:2], c(1, 2))
+    expect_no_error(graphics::abline(v = 1.5))
+  }
+  draw_pair(pdf_file)
+  pdf_lines <- readLines(pdf_file, warn = FALSE, encoding = "latin1")
+  expect_equal(
+    sum(grepl("/Type /Page ", pdf_lines, fixed = TRUE, useBytes = TRUE)),
+    1
+  )
+})
+
+test_that("single base keys work inside a four-panel layout", {
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  withr::local_png(
+    tempfile(fileext = ".png"),
+    width = 7,
+    height = 6,
+    units = "in",
+    res = 80
+  )
+  graphics::layout(
+    matrix(c(1, 2, 3, 4, 5, 5), 3, byrow = TRUE),
+    heights = c(1, 1, 0.3)
+  )
+  graphics::par(mar = c(4, 4, 2, 0.5), cex = 0.8)
+  positions <- vector("list", 4)
+  for (i in 1:4) {
+    expect_no_error(plot(pred, estimates = est, main = paste("panel", i)))
+    positions[[i]] <- graphics::par("mfg")[1:2]
+    expect_no_error(graphics::abline(v = 2))
+  }
+  expect_equal(positions, list(c(1, 1), c(1, 2), c(2, 1), c(2, 2)))
+})
+
+test_that("the key fits a short single-curve device", {
+  pred <- plot_pred()
+  withr::local_png(
+    tempfile(fileext = ".png"),
+    width = 6,
+    height = 2.6,
+    units = "in",
+    res = 72
+  )
+  expect_no_error(plot(pred, estimates = plot_estimate(pred)))
+})
+
+test_that("base and ggplot keys contain only marks inside the x limits", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  d <- as.data.frame(plot_estimate(pred))[rep(1, 2), ]
+  d$metric <- c("nsec", "ecx")
+  d$proportion <- c(NA_real_, 0.1)
+  d$estimate <- c(1, 2)
+  est <- new_toxval(d, pred$meta)
+  for (limits in list(NULL, c(1.5, 3))) {
+    p <- ggplot2::autoplot(pred, estimates = est, xlim = limits)
+    breaks <- p$scales$get_scales("colour")$breaks
+    drawing <- record_base_plot(pred, est, xlim = limits)
+    display <- paste(
+      capture.output(str(unclass(drawing$plot)[[1]], max.level = 6)),
+      collapse = " "
+    )
+    for (label in c("NSEC decreasing", "EC10 decreasing")) {
+      expect_identical(grepl(label, display, fixed = TRUE), label %in% breaks)
+    }
+  }
+})
+
+test_that("a missing estimate has no key", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  est$estimate <- NA_real_
+  p <- ggplot2::autoplot(pred, estimates = est)
+  expect_null(p$scales$get_scales("colour"))
+  expect_identical(p$theme$legend.position, "right")
+  drawing <- record_base_plot(pred, est)
+  display <- paste(
+    capture.output(str(unclass(drawing$plot)[[1]], max.level = 6)),
+    collapse = " "
+  )
+  expect_false(grepl("NSEC decreasing", display, fixed = TRUE))
+})
+
+test_that("turning off the ggplot key leaves colour and fill scales available", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  p <- ggplot2::autoplot(pred, estimates = est, legend = "none")
+  line <- Filter(
+    function(layer) {
+      identical(layer$geom, ggplot2::GeomVline) &&
+        is.null(layer$aes_params$linetype)
+    },
+    p$layers
+  )[[1]]
+  expect_false("colour" %in% names(line$mapping))
+  expect_identical(line$aes_params$colour, "#D55E00")
+  expect_null(p$scales$get_scales("colour"))
+  expect_identical(p$theme$legend.position, "right")
+  user_data <- data.frame(x = 1, y = 9, group = "user")
+  expect_silent(
+    p <- p +
+      ggplot2::geom_point(
+        data = user_data,
+        ggplot2::aes(x = x, y = y, colour = group, fill = group),
+        inherit.aes = FALSE,
+        shape = 21
+      ) +
+      ggplot2::scale_colour_manual(values = c(user = "#0072B2"))
+  )
+  built <- ggplot2::ggplot_build(p)
+  expect_identical(utils::tail(built$data, 1)[[1]]$colour, "#0072B2")
+  expect_identical(built$plot$labels$fill, "group")
+  bare <- ggplot2::autoplot(pred) +
+    ggplot2::geom_point(
+      data = user_data,
+      ggplot2::aes(x = x, y = y, colour = group),
+      inherit.aes = FALSE
+    )
+  expect_identical(ggplot2::ggplot_build(bare)$plot$labels$colour, "group")
 })
 
 test_that("a grid-end limit is dashed only when censored", {
