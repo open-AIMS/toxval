@@ -157,7 +157,7 @@ of trials of the `r n_genes_all`.
 #| tbl-cap: !expr paste0("The six genes, the direction for which the original analysis retained each, and the number of trials (the gene's total count over the ", nrow(metadata), " samples).")
 tibble::tibble(Gene = genes, `Retained direction` = gene_direction,
                Trials = count(trials)) |>
-  knitr::kable(align = "llr", row.names = FALSE)
+  knitr::kable(align = "llr")
 ```
 
 ## The fit
@@ -464,31 +464,29 @@ direction.
 #| fig-width: 8
 #| fig-height: 6.2
 plot_observations <- fit$data |>
-  tibble::as_tibble() |>
-  dplyr::select(log_x, dplyr::all_of(c(paste0("gene_", genes), paste0("n_", genes)))) |>
-  tidyr::pivot_longer(-log_x, names_to = c(".value", "id"),
+  tidyr::pivot_longer(dplyr::all_of(c(paste0("gene_", genes), paste0("n_", genes))),
+                      names_to = c(".value", "id"),
                       names_pattern = "^(gene|n)_(.*)$") |>
   dplyr::transmute(x = exp(log_x), y = gene / n,
                     response = response_names[id])
-panel_names <- paste0(genes, ", ", gene_direction)
-ggplot2::autoplot(
+autoplot(
   pred, estimates = list(nsec_genes, ec10), xform = exp,
   data = plot_observations, reference = "none", ncol = 3,
-  panel_labels = panel_names,
+  panel_labels = paste0(genes, ", ", gene_direction),
   xlab = "1-MN (µg/L)", ylab = "Share of total count"
 ) +
   scale_x_log10(breaks = c(x_control, 1, 10, 100, x_max),
-                labels = signif(c(x_control, 1, 10, 100, x_max), 3))
+                labels = ~ signif(.x, 3))
 ```
 
 ```{r}
 #| label: fig-curves-read
 #| include: false
 dec_nsec_rows <- nsec_genes |>
-  dplyr::filter(response %in% response_names[genes[dec]], direction == "decreasing") |>
+  dplyr::filter(direction == "decreasing") |>
   dplyr::slice(match(response_names[genes[dec]], response))
 inc_nsec_rows <- nsec_genes |>
-  dplyr::filter(response %in% response_names[genes[!dec]], direction == "increasing") |>
+  dplyr::filter(direction == "increasing") |>
   dplyr::slice(match(response_names[genes[!dec]], response))
 peak_x <- vapply(medians, function(m) exp(pred$x_vec[which.max(m)]), numeric(1))
 stopifnot(

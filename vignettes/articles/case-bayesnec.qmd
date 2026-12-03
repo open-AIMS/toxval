@@ -201,19 +201,18 @@ stopifnot(
 ```
 
 The averaged curve has `r n_set` realisations, each drawn from a single
-equation. In this figure and the single-equation figure below, the key names
-each visible estimate by metric and direction.
+equation.
 
 ```{r}
 #| label: fig-set
 #| echo: false
-#| fig-cap: "The ametryn series (grey points), with the posterior median of the model-averaged curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of the model set, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale."
+#| fig-cap: "The ametryn series (grey points), with the posterior median of the model-averaged curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of the model set, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale. The key names each estimate by metric and direction."
 #| fig-height: 4
 plot_data <- data.frame(x = ametryn$concentration, y = ametryn$fvfm)
 fig_set_ecx <- ecx(pred_set, proportion = c(0.1, 0.5))
 fig_set_nsec <- nsec(pred_set)
 band <- apply(pred_set$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975))
-ggplot2::autoplot(pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
+autoplot(pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
                   reference = "none", data = plot_data,
                   xlab = "Concentration (µg/L)",
                   ylab = "Maximum effective quantum yield") +
@@ -312,10 +311,10 @@ default that sets it, is described in the
 ```{r}
 #| label: fig-single
 #| echo: false
-#| fig-cap: "The ametryn series (grey points), with the posterior median of the `ecx4param` curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of `ecx4param`, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale."
+#| fig-cap: "The ametryn series (grey points), with the posterior median of the `ecx4param` curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of `ecx4param`, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale. The key names each estimate by metric and direction."
 #| fig-height: 4
 pred_single <- toxval_predict(ametryn_single)
-ggplot2::autoplot(pred_single, estimates = list(single_ecx, single_nsec),
+autoplot(pred_single, estimates = list(single_ecx, single_nsec),
                   reference = "none", data = plot_data,
                   xlab = "Concentration (µg/L)",
                   ylab = "Maximum effective quantum yield") +

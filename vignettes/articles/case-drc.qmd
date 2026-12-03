@@ -189,8 +189,7 @@ read, and the `control` column the response it is measured from.
 ecx_dec <- ecx_ryegrass |> dplyr::filter(direction == "decreasing")
 ec_ryegrass <- dplyr::bind_rows(
   tibble::as_tibble(ed) |>
-    dplyr::mutate(method = "ED()", effect = c("EC10", "EC50")) |>
-    dplyr::transmute(method, effect, estimate = Estimate,
+    dplyr::transmute(method = "ED()", effect = c("EC10", "EC50"), estimate = Estimate,
                       lower = Lower, upper = Upper),
   ecx_dec |>
     dplyr::transmute(method = paste0("ecx(), ", type),
@@ -209,14 +208,11 @@ rel10 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC10
 rel50 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC50")
 abs10 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC10")
 abs50 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC50")
-ecx_rel <- ecx_ryegrass |> dplyr::filter(type == "relative")
-ecx_abs <- ecx_ryegrass |> dplyr::filter(type == "absolute")
-ref_rel <- ecx_rel$reference[ecx_rel$direction == "decreasing" & ecx_rel$proportion == 0.1]
-ref_abs <- ecx_abs$reference[ecx_abs$direction == "decreasing" & ecx_abs$proportion == 0.1]
+ref_rel <- dplyr::filter(ecx_dec, type == "relative", proportion == 0.1)$reference
+ref_abs <- dplyr::filter(ecx_dec, type == "absolute", proportion == 0.1)$reference
 rel_gap <- max(abs(c(rel10$estimate / ed10$estimate, rel50$estimate / ed50$estimate) - 1))
 stopifnot(
-  all(is.na(ecx_rel$estimate[ecx_rel$direction == "increasing"])),
-  all(is.na(ecx_abs$estimate[ecx_abs$direction == "increasing"])),
+  all(is.na(dplyr::filter(ecx_ryegrass, direction == "increasing")$estimate)),
   ref_abs < ref_rel,
   abs10$estimate > rel10$estimate,
   abs50$estimate > rel50$estimate,
@@ -462,9 +458,8 @@ ec_daph <- dplyr::bind_rows(
                       effect = paste0("EC", 100 * proportion),
                       estimate, lower = conf.low, upper = conf.high)
 ) |>
-  dplyr::mutate(row = as.character(dplyr::row_number())) |>
   dplyr::arrange(time, effect)
-ec_daph |> tibble::column_to_rownames("row")
+as.data.frame(ec_daph)
 ```
 
 ```{r}
@@ -593,12 +588,8 @@ edcomp_daph <- drc::EDcomp(fit_daph, c(50, 50), interval = "delta")
 ```{r}
 #| label: contrast-daphnids-values
 #| include: false
-ratio_daph <- contrast_daph[
-  contrast_daph$direction == "increasing" & contrast_daph$contrast == "ratio",
-]
-diff_daph <- contrast_daph[
-  contrast_daph$direction == "increasing" & contrast_daph$contrast == "difference",
-]
+ratio_daph <- dplyr::filter(contrast_daph, direction == "increasing", contrast == "ratio")
+diff_daph <- dplyr::filter(contrast_daph, direction == "increasing", contrast == "difference")
 ratio_draws <- ratio_daph$draws[[1]]$value.draw
 delta <- edcomp_daph[1, c("Estimate", "Lower", "Upper")]
 stopifnot(

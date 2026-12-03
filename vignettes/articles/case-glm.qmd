@@ -10,7 +10,6 @@ knitr:
 #| label: setup
 #| include: false
 library(toxval)
-library(ggplot2)
 paper_year <- 2025L
 paper_volume <- 8L
 paper_article <- 1518L
@@ -341,8 +340,9 @@ ns_extended <- nsec(
   n_boot = 4000, seed = 42, extrapolate = 3,
   xform = function(d) 3.5 - d
 )
-ns_extended[ns_extended$direction == "decreasing",
-  c("estimate", "conf.low", "conf.high", "censored")]
+ns_extended |>
+  dplyr::filter(direction == "decreasing") |>
+  dplyr::select(estimate, conf.low, conf.high, censored)
 ```
 
 ```{r}
@@ -408,8 +408,9 @@ ex <- exceedance(
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
-ex_dec <- ex |> dplyr::filter(direction == "decreasing")
-ex_display <- ex_dec[, c("threshold", "prob", "prob_lower", "prob_upper", "n_below", "n_draws")]
+ex_display <- ex |>
+  dplyr::filter(direction == "decreasing") |>
+  dplyr::select(threshold, prob, prob_lower, prob_upper, n_below, n_draws)
 ex_display
 ```
 

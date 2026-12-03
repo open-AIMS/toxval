@@ -469,8 +469,8 @@ for (i in seq_along(inc_rows)) {
   text(max(x_inc), row$control, paste("control", num(row$control)),
        adj = c(1, 1.5), cex = 0.7)
   abline(h = far, lty = 3, col = "grey40")
-  # The curve crosses 0.4 near the arrow, so that label goes at the right end,
-  # below its line.
+  # In the gaussian panel the curve crosses the 0.4 level near the arrow, so
+  # label that level at the right end, below its line.
   text(if (i == 1) max(x_inc) else x_arrow, far,
        paste(inc_far_labels[i], num(far)),
        adj = if (i == 1) c(1, 1.5) else c(-0.1, -0.5), cex = 0.7)
