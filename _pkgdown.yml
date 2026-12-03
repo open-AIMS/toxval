@@ -10,8 +10,11 @@ reference:
   contents:
   - ecx
   - nsec
-  - exceedance
   - nsec_multi
+- title: Comparing estimates
+  contents:
+  - group_contrast
+  - exceedance
 - title: Predictions and results
   contents:
   - toxval_predict

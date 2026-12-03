@@ -67,6 +67,9 @@ and `nsec()` in units of the recorded `x` by default. An explicit
 predictor on a grid even on the fitted scale, then return the crossing on the
 recorded scale. In `toxval`, `xform` acts on that recorded crossing. A user
 should therefore not supply `xform = exp` to `toxval` for an inline `log()`.
+Since bayesnec #622, `bayesnec` also applies any other `xform` to the recorded
+concentration, with a warning on an inline-transformed fit, so the two packages
+return the same values under the same `xform`.
 `bayesnec::nec()` also defaults to the recorded scale, although `toxval` has no
 `nec()`. A predictor transformed into its own column before fitting is reported
 on that column's scale. `BAYESNEC-claude.md` §2.1 gives the mechanism.
