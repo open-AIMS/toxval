@@ -20,7 +20,6 @@ reference:
   - toxval_predict
   - new_toxval_pred
   - plot.toxval_pred
-  - toxval_plot_colours
   - toxval_params
 - title: Data and package
   contents:
