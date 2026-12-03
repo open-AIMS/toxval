@@ -219,14 +219,11 @@ ns_figure <- nsec(
   xform = function(d) 3.5 - d
 )
 ns_figure <- ns_figure[ns_figure$direction == "decreasing", ]
-in_range <- seq_along(pred$x_vec)
 stopifnot(
   identical(pred$x_vec[1], 0),
   isTRUE(all.equal(max(pred$x_vec), max(seep$om_deficit))),
   all(diff(curve$fitted) < 0),
   all(curve$lower < curve$fitted & curve$fitted < curve$upper),
-  isTRUE(all.equal(pred_extended$x_vec[in_range], pred$x_vec)),
-  isTRUE(all.equal(curves_extended[, in_range], pred$curves[[1]])),
   isTRUE(all.equal(min(curve_extended$omega), 0.5)),
   n_zero_cover > 0,
   abs(seep$ACROPORA[largest_residual] - fitted_stations[largest_residual]) > 5

@@ -20,30 +20,26 @@ execute:
 #| label: setup
 library(toxval)
 has_drc <- requireNamespace("drc", quietly = TRUE)
-# the columns read in the text; each result also has `metric`, `sig_val`,
-# `type`, `anchor` and `asymptote`
-show_nsec <- function(x) {
-  x[, c(
-    "direction", "estimate", "conf.low", "conf.high",
-    "control", "reference", "ecnsec", "ecnsec.low", "ecnsec.high"
-  )]
-}
+# Show the same nine columns in each worked result.
+nsec_cols <- c(
+  "direction", "estimate", "conf.low", "conf.high",
+  "control", "reference", "ecnsec", "ecnsec.low", "ecnsec.high"
+)
 ```
 
 ```{r}
 #| label: formatting
 #| echo: false
-# wide enough for the nine columns `show_nsec()` prints
+# Keep the nine displayed columns on one line.
 options(width = 100)
-fmt <- function(x, digits = 3) {
+fmt <- function(x, digits = 3, fixed = NULL) {
+  if (!is.null(fixed)) {
+    return(formatC(x, digits = fixed, format = "f"))
+  }
   formatC(signif(x, digits), digits = digits, format = "fg", flag = "#")
 }
-# controls and references are stated to the step of the constructed controls
-ctl <- function(x) sprintf("%.2f", x)
-prop <- function(x) sprintf("%.3f", x)
 pct <- function(x) paste(format(round(100 * x, 1), nsmall = 1), "per cent")
-# inline values from the `drc` fit are evaluated only when `drc` is installed,
-# so the vignette still builds without it
+# Leave fitted-model expressions unevaluated when drc is absent.
 if_drc <- function(expr) if (has_drc) expr else "(not computed: drc is not installed)"
 probs <- c(0.5, 0.025, 0.975)
 ```
@@ -199,7 +195,6 @@ print(dec, width = Inf)
 ```{r}
 #| label: decreasing-check
 #| echo: false
-grid_step <- function(pred) diff(pred$x_vec)[1]
 r_dec <- controls[2]
 r_inc <- controls[100]
 # a realisation whose control is below the reference does not cross it and is
@@ -217,10 +212,10 @@ stopifnot(
   sum(controls < r_dec) == 1,
   which(controls < r_dec) == 1,
   max(controls) > r_inc,
-  abs(dec$estimate[1] - 5 * log(median_control / r_dec)) < grid_step(dec_pred),
+  abs(dec$estimate[1] - 5 * log(median_control / r_dec)) < diff(dec_pred$x_vec)[1],
   isTRUE(all.equal(dec$reference, c(r_dec, r_inc))),
   all(abs(unlist(dec[1, c("estimate", "conf.low", "conf.high")]) - q_dec_hand) <
-    grid_step(dec_pred)),
+    diff(dec_pred$x_vec)[1]),
   isTRUE(all.equal(
     unlist(dec[1, c("ecnsec", "ecnsec.low", "ecnsec.high")]),
     ecnsec_dec_hand,
@@ -236,17 +231,17 @@ of 101 values is the value at position $1 + 100p$ in sorted order, interpolated
 where that position is not a whole number. A row with a censored realisation is
 the exception, and is summarised as described under
 [Realisations with no crossing](#realisations-with-no-crossing). The decreasing
-reference is therefore `r ctl(dec$reference[1])` (the 0.01 quantile, the
+reference is therefore `r fmt(dec$reference[1], fixed = 2)` (the 0.01 quantile, the
 second-smallest control), and the increasing reference is
-`r ctl(dec$reference[2])` (the 0.99 quantile, the hundredth). A realisation with control $c$ crosses the decreasing reference at
-$x = 5 \log(c / `r ctl(r_dec)`)$, so the median realisation, with a control of
-`r ctl(median_control)`, has an NSEC of
-$5 \log(`r ctl(median_control)` / `r ctl(r_dec)`) = `r fmt(5 * log(median_control / r_dec))`$,
+`r fmt(dec$reference[2], fixed = 2)` (the 0.99 quantile, the hundredth). A realisation with control $c$ crosses the decreasing reference at
+$x = 5 \log(c / `r fmt(r_dec, fixed = 2)`)$, so the median realisation, with a control of
+`r fmt(median_control, fixed = 2)`, has an NSEC of
+$5 \log(`r fmt(median_control, fixed = 2)` / `r fmt(r_dec, fixed = 2)`) = `r fmt(5 * log(median_control / r_dec))`$,
 and `nsec()` returns `r fmt(dec$estimate[1])`. The interval of
 `r fmt(dec$conf.low[1])` to `r fmt(dec$conf.high[1])` agrees to within one grid
-step (`r fmt(grid_step(dec_pred))`) with the 2.5 and 97.5 per cent quantiles of
+step (`r fmt(diff(dec_pred$x_vec)[1])`) with the 2.5 and 97.5 per cent quantiles of
 the `r length(controls)` crossings given by this formula, taking 0 for the
-realisation with control `r ctl(controls[1])` (which starts below the
+realisation with control `r fmt(controls[1], fixed = 2)` (which starts below the
 decreasing reference, and is placed by the rule given under
 [Realisations with no crossing](#realisations-with-no-crossing)). The
 increasing row has `NA` estimates because no realisation rises, although its
@@ -261,8 +256,8 @@ plot_nsec(dec_pred, dec)
 
 The realisations differ only in their control (@fig-decreasing), so the spread
 of the NSEC comes entirely from the spread of the control. The lowest curve
-shown (control `r ctl(controls[1])`) starts below the decreasing reference,
-whereas the highest (control `r ctl(max(controls))`) starts above the
+shown (control `r fmt(controls[1], fixed = 2)`) starts below the decreasing reference,
+whereas the highest (control `r fmt(max(controls), fixed = 2)`) starts above the
 increasing reference, and no curve rises towards it.
 
 ## The effect at the NSEC
@@ -293,10 +288,10 @@ effect draw is `Inf`, and a summary quantile there is reported as 1.
 for the NSEC. In the decreasing set, the one realisation whose control is below
 the reference has an NSEC at the control. The median
 decreasing `ecnsec` is
-$1 - `r ctl(r_dec)` / 10 = `r fmt(dec$ecnsec[1])`$ (i.e. the decreasing
+$1 - `r fmt(r_dec, fixed = 2)` / 10 = `r fmt(dec$ecnsec[1])`$ (i.e. the decreasing
 reference is `r pct(dec$ecnsec[1])` below the median control), and the median
 increasing `ecnsec` is
-$`r ctl(r_inc)` / 10 - 1 = `r fmt(dec$ecnsec[2])`$ (the increasing reference is
+$`r fmt(r_inc, fixed = 2)` / 10 - 1 = `r fmt(dec$ecnsec[2])`$ (the increasing reference is
 `r pct(dec$ecnsec[2])` above it). For a proportion the increasing span is
 instead the distance from the control to 1, as described under
 [An increasing response](#an-increasing-response), and the span for each `type`
@@ -314,10 +309,10 @@ ecx_at_ecnsec[c("direction", "type", "proportion", "estimate", "reference")]
 #| label: ecx-inverse-check
 #| echo: false
 stopifnot(
-  abs(ecx_at_ecnsec$estimate[1] - dec$estimate[1]) < grid_step(dec_pred),
+  abs(ecx_at_ecnsec$estimate[1] - dec$estimate[1]) < diff(dec_pred$x_vec)[1],
   # every realisation has the same shape, so the interval has zero width
   isTRUE(all.equal(ecx_at_ecnsec$conf.low[1], ecx_at_ecnsec$conf.high[1])),
-  abs(ecx_at_ecnsec$estimate[1] + 5 * log(1 - dec$ecnsec[1])) < grid_step(dec_pred),
+  abs(ecx_at_ecnsec$estimate[1] + 5 * log(1 - dec$ecnsec[1])) < diff(dec_pred$x_vec)[1],
   isTRUE(all.equal(dec$ecnsec[2], r_inc / median_control - 1))
 )
 ```
@@ -335,7 +330,7 @@ realisation over the grid (here $c\,(1 - e^{-2})$).
 ```{r}
 #| label: ecnsec-range
 dec_range <- nsec(dec_pred, type = "range")
-show_nsec(dec_range)
+dec_range[, nsec_cols]
 ```
 
 ```{r}
@@ -395,7 +390,7 @@ inc_pred <- build_pred(
   family = "beta"
 )
 inc <- nsec(inc_pred)
-show_nsec(inc)
+inc[, nsec_cols]
 ```
 
 ```{r}
@@ -417,10 +412,10 @@ ecnsec_inc_hand <- quantile(
 stopifnot(
   isTRUE(all.equal(inc$reference, inc_controls[c(2, 100)])),
   abs(inc$estimate[2] - 5 * log((1 - median_inc) / (1 - r_up))) <
-    grid_step(inc_pred),
+    diff(inc_pred$x_vec)[1],
   isTRUE(all.equal(inc$ecnsec[2], (r_up - median_inc) / (1 - median_inc))),
   all(abs(unlist(inc[2, c("estimate", "conf.low", "conf.high")]) - q_inc_hand) <
-    grid_step(inc_pred)),
+    diff(inc_pred$x_vec)[1]),
   isTRUE(all.equal(
     unlist(inc[2, c("ecnsec", "ecnsec.low", "ecnsec.high")]),
     ecnsec_inc_hand,
@@ -431,9 +426,9 @@ stopifnot(
 ```
 
 The increasing reference is the 0.99 quantile of the controls
-(`r prop(inc$reference[2])`, the hundredth value). A realisation with control
-$c$ crosses it at $x = 5 \log\{(1 - c) / (1 - `r prop(r_up)`)\}$, which for the
-median control of `r prop(median_inc)` is
+(`r fmt(inc$reference[2], fixed = 3)`, the hundredth value). A realisation with control
+$c$ crosses it at $x = 5 \log\{(1 - c) / (1 - `r fmt(r_up, fixed = 3)`)\}$, which for the
+median control of `r fmt(median_inc, fixed = 3)` is
 `r fmt(5 * log((1 - median_inc) / (1 - r_up)))`, and `nsec()` returns
 `r fmt(inc$estimate[2])` (`r fmt(inc$conf.low[2])` to `r fmt(inc$conf.high[2])`),
 in agreement with the formula to within one grid step. The decreasing row is
@@ -447,7 +442,7 @@ $$
 $$
 
 which is the extra risk at a crossing. Its median is
-$(`r prop(r_up)` - `r prop(median_inc)`) / (1 - `r prop(median_inc)`) = `r fmt(inc$ecnsec[2])`$.
+$(`r fmt(r_up, fixed = 3)` - `r fmt(median_inc, fixed = 3)`) / (1 - `r fmt(median_inc, fixed = 3)`) = `r fmt(inc$ecnsec[2])`$.
 
 ## A hormetic response
 
@@ -467,7 +462,7 @@ references are those of the decreasing set.
 hormesis <- function(control, x) control * (1 + x / 2) * exp(-x / 4)
 horm_pred <- build_pred(hormesis, controls, seq(0, 20, length.out = 500))
 horm <- nsec(horm_pred)
-show_nsec(horm)
+horm[, nsec_cols]
 ```
 
 ```{r}
@@ -516,14 +511,14 @@ horm_draws <- suppressWarnings(nsec(horm_pred, draws = TRUE))$draws
 horm_first_dec <- horm_draws[[1]]$value.draw[1]
 stopifnot(
   controls[1] < r_dec,
-  abs(horm_first_dec - horm_dec_hand[1]) < grid_step(horm_pred),
+  abs(horm_first_dec - horm_dec_hand[1]) < diff(horm_pred$x_vec)[1],
   # the censored realisations are those with the lowest controls
   all(is.infinite(horm_inc_hand) == (seq_len(length(controls)) <= n_horm_censored)),
   all(is.infinite(horm_draws[[2]]$value.draw) == is.infinite(horm_inc_hand)),
   all(abs(unlist(horm[1, c("estimate", "conf.low", "conf.high")]) - q_horm_dec) <
-    grid_step(horm_pred)),
+    diff(horm_pred$x_vec)[1]),
   all(abs(unlist(horm[2, c("estimate", "conf.low", "conf.high")]) - q_horm_inc) <
-    grid_step(horm_pred)),
+    diff(horm_pred$x_vec)[1]),
   horm$conf.high[2] == max(horm_pred$x_vec),
   n_horm_censored / length(controls) > 0.025,
   horm_dec_hand[1] > 2,
@@ -536,10 +531,10 @@ stopifnot(
 
 Both rows have estimates. The decreasing NSEC is `r fmt(horm$estimate[1])`
 (`r fmt(horm$conf.low[1])` to `r fmt(horm$conf.high[1])`), where the declining
-part of each curve falls through `r ctl(r_dec)`, and the increasing NSEC is
+part of each curve falls through `r fmt(r_dec, fixed = 2)`, and the increasing NSEC is
 `r fmt(horm$estimate[2])` (`r fmt(horm$conf.low[2])` to
-`r fmt(horm$conf.high[2])`), where the rising part passes `r ctl(r_inc)`. Both
-agree to within one grid step (`r fmt(grid_step(horm_pred))`) with crossings
+`r fmt(horm$conf.high[2])`), where the rising part passes `r fmt(r_inc, fixed = 2)`. Both
+agree to within one grid step (`r fmt(diff(horm_pred$x_vec)[1])`) with crossings
 found by `uniroot()`. The increasing row has censored realisations, which
 never reach the reference and are ranked above every crossing (see
 [Realisations with no crossing](#realisations-with-no-crossing)), so its
@@ -563,7 +558,7 @@ Most curves cross twice (@fig-hormetic), with an increasing crossing before the
 peak at $x = 2$ and a decreasing crossing after it. The result also has two
 features that are absent from the monotone sets.
 
-First, the realisation with control `r ctl(controls[1])` starts below the
+First, the realisation with control `r fmt(controls[1], fixed = 2)` starts below the
 decreasing reference, but it rises above the reference and then falls through
 it at `r fmt(horm_first_dec)`. Because this is a crossing in the direction
 sought, `nsec()` gives it that concentration, although its response first rises
@@ -571,8 +566,8 @@ away from the effect.
 
 Second, the `r n_horm_censored` realisations with the lowest controls peak below
 the increasing reference (the highest of them peaks at
-$2e^{-1/2} \times `r ctl(controls[n_horm_censored])` = `r fmt(peak * controls[n_horm_censored], 5)`$,
-against `r ctl(r_inc)`). They never cross upward, so they are censored.
+$2e^{-1/2} \times `r fmt(controls[n_horm_censored], fixed = 2)` = `r fmt(peak * controls[n_horm_censored], 5)`$,
+against `r fmt(r_inc, fixed = 2)`). They never cross upward, so they are censored.
 Because they are `r pct(n_horm_censored / length(controls))` of the realisations, the
 upper limit of the increasing NSEC is reported as the highest concentration
 (`r fmt(horm$conf.high[2])`), and the call warns. Extending the grid would not
@@ -638,8 +633,8 @@ values that type 7 interpolates between.
 
 By construction of the reference, about a fraction `sig_val` of the
 realisations have a control at or beyond it. For example, the decreasing set
-has one, whose control of `r ctl(controls[1])` is below the reference of
-`r ctl(r_dec)`. Its response falls (towards the effect), so it is placed at
+has one, whose control of `r fmt(controls[1], fixed = 2)` is below the reference of
+`r fmt(r_dec, fixed = 2)`. Its response falls (towards the effect), so it is placed at
 `x_control` and has zero effect there. A curve that rises before falling
 through the reference instead has a later decreasing NSEC and a negative
 effect. With `sig_val = 0.05`, more than 2.5 per cent of the realisations
@@ -648,7 +643,7 @@ are placed at `x_control`, so they set the lower limit of the interval.
 ```{r}
 #| label: sig-val
 dec_05 <- nsec(dec_pred, sig_val = 0.05)
-show_nsec(dec_05)
+dec_05[, nsec_cols]
 ```
 
 ```{r}
@@ -662,7 +657,7 @@ stopifnot(
 )
 ```
 
-The decreasing reference is now `r ctl(dec_05$reference[1])` (the sixth
+The decreasing reference is now `r fmt(dec_05$reference[1], fixed = 2)` (the sixth
 control), and the `r n_below_05` realisations with lower controls are below it
 from the start. They decline, as do all realisations of this set, so they are
 placed at `x_control`, and the lower limit is `r fmt(dec_05$conf.low[1])`.
@@ -675,7 +670,7 @@ these realisations.
 Those realisations would instead be censored if they showed no effect. To show
 this, the next set keeps the controls and the declining curves of the
 decreasing set, except that the `r n_below_05` realisations with controls below
-`r ctl(controls[6])` rise slowly ($y = c\,e^{x/100}$).
+`r fmt(controls[6], fixed = 2)` rise slowly ($y = c\,e^{x/100}$).
 
 ```{r}
 #| label: no-effect
@@ -685,7 +680,7 @@ mixed_shape <- function(control, x) {
 }
 mixed_pred <- build_pred(mixed_shape, controls, seq(0, 10, length.out = 500))
 mixed <- nsec(mixed_pred, sig_val = 0.05, draws = TRUE)
-show_nsec(mixed)
+mixed[, nsec_cols]
 head(mixed$draws[[1]], 7)
 ```
 
@@ -708,7 +703,7 @@ stopifnot(
   all(is.infinite(draws_mixed[seq_len(n_rise)])),
   all(is.finite(draws_mixed[-seq_len(n_rise)])),
   all(abs(unlist(mixed[1, c("estimate", "conf.low", "conf.high")]) - q_mixed_hand) <
-    grid_step(mixed_pred)),
+    diff(mixed_pred$x_vec)[1]),
   mixed$conf.high[1] == max(mixed_pred$x_vec),
   mixed$conf.low[1] > dec_05$conf.low[1],
   mixed$estimate[1] > dec_05$estimate[1],
@@ -716,7 +711,7 @@ stopifnot(
 )
 ```
 
-The reference is still `r ctl(mixed$reference[1])`, since the controls are
+The reference is still `r fmt(mixed$reference[1], fixed = 2)`, since the controls are
 unchanged. Each of the `r n_rise` rising realisations passes above it by
 $x = `r fmt(max(rise_cross))`$ and stays above it to the end of the grid.
 Because its response first changes away from a decreasing effect and then
@@ -731,7 +726,7 @@ quantile falls among them and is reported as the highest concentration
 remove the censoring, since the response of these realisations rises further
 above the reference as concentration increases. Each value agrees to within one
 grid step with the order statistics of the crossings
-$5 \log(c / `r ctl(r_05)`)$ of the declining realisations, with the rising ones
+$5 \log(c / `r fmt(r_05, fixed = 2)`)$ of the declining realisations, with the rising ones
 ranked above them.
 
 ### Crossings beyond the grid
@@ -748,7 +743,7 @@ original grid and `extrapolate` extends it at the same spacing. For a constructe
 #| label: censored
 short_pred <- build_pred(decline, controls, seq(0, 0.9, length.out = 500))
 short <- nsec(short_pred, draws = TRUE)
-show_nsec(short)
+short[, nsec_cols]
 tail(short$draws[[1]], 3)
 ```
 
@@ -770,17 +765,17 @@ stopifnot(
   short$conf.high[1] == max(short_pred$x_vec),
   is.infinite(q_short_hand[3]),
   all(abs(unlist(short[1, c("estimate", "conf.low")]) - q_short_hand[1:2]) <
-    grid_step(short_pred)),
+    diff(short_pred$x_vec)[1]),
   # the lower limit is the third crossing, and the median the 51st
   short$conf.low[1] == sort(draws_short)[3],
   short$estimate[1] == sort(draws_short)[51],
-  abs(short$estimate[1] - dec$estimate[1]) < grid_step(dec_pred),
+  abs(short$estimate[1] - dec$estimate[1]) < diff(dec_pred$x_vec)[1],
   short$conf.low[1] < dec$conf.low[1]
 )
 ```
 
 `r n_censored` of the `r n_real` realisations (those with controls from
-`r ctl(controls[n_real - n_censored + 1])` to `r ctl(max(controls))`) would
+`r fmt(controls[n_real - n_censored + 1], fixed = 2)` to `r fmt(max(controls), fixed = 2)`) would
 reach the reference beyond `r fmt(max(short_pred$x_vec))`. They are `Inf` in
 the `draws` column, and the `censored` column gives their share
 (`r pct(short$censored[1])`). Because the
@@ -803,7 +798,7 @@ of them, and there is no warning.
 #| label: censored-few
 few_pred <- build_pred(decline, controls, seq(0, 0.98, length.out = 500))
 few <- nsec(few_pred, draws = TRUE)
-show_nsec(few)
+few[, nsec_cols]
 ```
 
 ```{r}
@@ -817,7 +812,7 @@ stopifnot(
   n_few == sum(nsec_dec_hand >= max(few_pred$x_vec)),
   n_few / length(controls) < 0.025,
   all(abs(unlist(few[1, c("estimate", "conf.low", "conf.high")]) - q_few_hand) <
-    grid_step(few_pred)),
+    diff(few_pred$x_vec)[1]),
   # the upper limit is the 99th crossing, below the censored realisations
   few$conf.high[1] == sort(draws_few)[99],
   is.finite(few$conf.high[1]),
@@ -896,14 +891,14 @@ n_by_component <- table(draw_model)
 range_by_component <- tapply(controls, draw_model, range)
 ```
 
-Under `"model"` all realisations are measured against `r ctl(r_dec)`, whereas
+Under `"model"` all realisations are measured against `r fmt(r_dec, fixed = 2)`, whereas
 under `"component"` the `r n_by_component[["a"]]` realisations of `a` (controls
-from `r ctl(range_by_component[["a"]][1])` to
-`r ctl(range_by_component[["a"]][2])`) are measured against
-`r ctl(ref_by_component[["a"]])`, and the `r n_by_component[["b"]]`
-realisations of `b` (controls from `r ctl(range_by_component[["b"]][1])` to
-`r ctl(range_by_component[["b"]][2])`) against
-`r ctl(ref_by_component[["b"]])`. Each of these references is the 0.01
+from `r fmt(range_by_component[["a"]][1], fixed = 2)` to
+`r fmt(range_by_component[["a"]][2], fixed = 2)`) are measured against
+`r fmt(ref_by_component[["a"]], fixed = 2)`, and the `r n_by_component[["b"]]`
+realisations of `b` (controls from `r fmt(range_by_component[["b"]][1], fixed = 2)` to
+`r fmt(range_by_component[["b"]][2], fixed = 2)`) against
+`r fmt(ref_by_component[["b"]], fixed = 2)`. Each of these references is the 0.01
 quantile of that equation's own controls. Applying `nsec()` to the realisations
 of each equation separately, and summarising their crossings together, gives
 the NSEC returned under `anchor = "component"`.
@@ -954,7 +949,7 @@ one, and increases when it is below, so the direction in which the width
 changes depends on which realisations set the limits under `"model"`. Here the
 realisations of `b` set the upper limit, because they are measured against a
 reference well below their controls. Under `"component"` they are measured
-against `r ctl(ref_by_component[["b"]])`, so their NSECs decrease, and the
+against `r fmt(ref_by_component[["b"]], fixed = 2)`, so their NSECs decrease, and the
 upper limit decreases with them. Where an equation whose reference is above the
 pooled one has the lowest NSECs instead, its NSECs decrease further and the
 interval widens.
@@ -986,7 +981,7 @@ and `nsec()` is called on the result.
 fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
 rye_pred <- toxval_predict(fit, seed = 42)
 rye <- nsec(rye_pred)
-show_nsec(rye)
+rye[, nsec_cols]
 ```
 
 ```{r}

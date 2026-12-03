@@ -17,7 +17,6 @@ toxval_commit <- tryCatch(
   error = function(e) "not recorded",
   warning = function(w) "not recorded"
 )
-# formatting for inline numbers, so that every value in the prose is computed
 fmt <- function(x, digits = 2) formatC(x, digits = digits, format = "f", big.mark = ",")
 pct <- function(x, digits = 0) paste0(formatC(100 * x, digits = digits, format = "f"), "%")
 ```
@@ -226,13 +225,12 @@ ec_ryegrass
 ```{r}
 #| label: ec-ryegrass-values
 #| include: false
-ec <- function(tab, method, effect) tab[tab$method == method & tab$effect == effect, ]
-ed10 <- ec(ec_ryegrass, "ED()", "EC10")
-ed50 <- ec(ec_ryegrass, "ED()", "EC50")
-rel10 <- ec(ec_ryegrass, "ecx(), relative", "EC10")
-rel50 <- ec(ec_ryegrass, "ecx(), relative", "EC50")
-abs10 <- ec(ec_ryegrass, "ecx(), absolute", "EC10")
-abs50 <- ec(ec_ryegrass, "ecx(), absolute", "EC50")
+ed10 <- dplyr::filter(ec_ryegrass, method == "ED()", effect == "EC10")
+ed50 <- dplyr::filter(ec_ryegrass, method == "ED()", effect == "EC50")
+rel10 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC10")
+rel50 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC50")
+abs10 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC10")
+abs50 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC50")
 ecx_rel <- ecx_ryegrass[ecx_ryegrass$type == "relative", ]
 ecx_abs <- ecx_ryegrass[ecx_ryegrass$type == "absolute", ]
 ref_rel <- ecx_rel$reference[ecx_rel$direction == "decreasing"][1]
@@ -277,9 +275,8 @@ both estimates.
 #| label: interval-values
 #| include: false
 t_mult <- qt(0.975, df.residual(fit))
-side <- function(row) c(below = row$estimate - row$lower, above = row$upper - row$estimate)
-ed10_side <- side(ed10)
-rel10_side <- side(rel10)
+ed10_side <- c(below = ed10$estimate - ed10$lower, above = ed10$upper - ed10$estimate)
+rel10_side <- c(below = rel10$estimate - rel10$lower, above = rel10$upper - rel10$estimate)
 stopifnot(
   abs(ed10_side[["below"]] / ed[1, "Std. Error"] - t_mult) < 1e-6,
   abs(ed10_side[["below"]] - ed10_side[["above"]]) < 1e-8,
@@ -349,7 +346,7 @@ The NSEC is `r fmt(ns_dec$estimate)` mM (`r fmt(ns_dec$conf.low)` to
 `r fmt(ns_dec$conf.high)`), the concentration at which the curve falls below the
 reference of `r fmt(ns_dec$reference)` cm (@fig-nsec-ryegrass). This is below
 the EC10 of `r fmt(rel10$estimate)` mM, and the `ecnsec` column gives the effect
-at the NSEC as a proportion of the control, here `r pct(ns_dec$ecnsec, 1)`.
+at the NSEC as a proportion of the control, here `r pct(ns_dec$ecnsec, digits = 1)`.
 
 `drc` also provides equations with a threshold (e.g. `NEC.3()`), in which the
 response is constant up to a no-effect concentration (NEC) that is estimated as
@@ -469,17 +466,7 @@ uncertainty is not estimated: under `LL.2()` the response at a concentration of
 
 ```{r}
 #| label: ec-daphnids
-from_ecx_group <- function(res, method) {
-  inc <- res[res$direction == "increasing", ]
-  data.frame(
-    time = inc$group,
-    method,
-    effect = paste0("EC", 100 * inc$proportion),
-    estimate = inc$estimate,
-    lower = inc$conf.low,
-    upper = inc$conf.high
-  )
-}
+inc_daph <- ecx_daph[ecx_daph$direction == "increasing", ]
 ec_daph <- rbind(
   data.frame(
     time = sub("e:(.*):.*", "\\1", rownames(ed_daph)),
@@ -490,7 +477,14 @@ ec_daph <- rbind(
     upper = ed_daph[, "Upper"],
     row.names = NULL
   ),
-  from_ecx_group(ecx_daph, "ecx()")
+  data.frame(
+    time = inc_daph$group,
+    method = "ecx()",
+    effect = paste0("EC", 100 * inc_daph$proportion),
+    estimate = inc_daph$estimate,
+    lower = inc_daph$conf.low,
+    upper = inc_daph$conf.high
+  )
 )
 ec_daph <- ec_daph[order(ec_daph$time, ec_daph$effect), ]
 ec_daph
@@ -506,11 +500,8 @@ gap <- function(effect) {
   max(abs(tx_rows$estimate / ed_rows$estimate - 1))
 }
 gap_ed <- c(EC10 = gap("EC10"), EC50 = gap("EC50"))
-row_of <- function(time, method, effect) {
-  ec_daph[ec_daph$time == time & ec_daph$method == method & ec_daph$effect == effect, ]
-}
-ed50_24 <- row_of("24h", "ED()", "EC50")
-tx50_24 <- row_of("24h", "ecx()", "EC50")
+ed50_24 <- dplyr::filter(ec_daph, time == "24h", method == "ED()", effect == "EC50")
+tx50_24 <- dplyr::filter(ec_daph, time == "24h", method == "ecx()", effect == "EC50")
 stopifnot(
   nrow(ec_daph) == 8,
   gap_ed[["EC50"]] < 0.01,
@@ -602,8 +593,8 @@ ggplot(ec_daph, aes(estimate, method)) +
   theme_bw()
 ```
 
-The `ecx()` EC50s are within `r pct(gap_ed[["EC50"]], 1)` of the `ED()` values
-and the EC10s within `r pct(gap_ed[["EC10"]], 1)` (@fig-ec-daphnids). The
+The `ecx()` EC50s are within `r pct(gap_ed[["EC50"]], digits = 1)` of the `ED()` values
+and the EC10s within `r pct(gap_ed[["EC10"]], digits = 1)` (@fig-ec-daphnids). The
 remaining difference is likely to come from the point estimate, which for
 `ecx()` is the median of the realisations. The intervals differ in shape as for
 `ryegrass`. For example, the 24 h EC50 interval from `ecx()` runs from
@@ -675,7 +666,7 @@ below it, whereas the delta-method interval is symmetric. In
 `r sum(is.infinite(ratio_draws))` of the `r length(ratio_draws)` realisations,
 the 24 h EC50 lay above the highest tested concentration, the end of the
 evaluated range, so the ratio is censored (the `censored` column). A censored
-ratio ranks above every finite ratio. With `r pct(ratio_daph$censored, 1)` of
+ratio ranks above every finite ratio. With `r pct(ratio_daph$censored, digits = 1)` of
 the ratios censored, the upper limit of the interval is still a finite
 ratio.
 

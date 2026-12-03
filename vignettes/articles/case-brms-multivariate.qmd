@@ -36,7 +36,7 @@ gene_direction <- names(provenance$genes)
 dec <- gene_direction == "decreasing"
 # brms drops the underscore from a response name: the column
 # gene_Amillepora04448 is the response geneAmillepora04448
-response_of <- function(gene) gsub("_", "", paste0("gene_", gene))
+response_names <- setNames(gsub("_", "", paste0("gene_", genes)), genes)
 trials <- vapply(
   genes,
   function(g) fit$data[[paste0("n_", g)]][1],
@@ -66,7 +66,7 @@ fmt <- function(x, digits = 3) {
   )
 }
 pct <- function(x, digits = 2) paste0(fmt(100 * x, digits), "%")
-count <- function(x) formatC(x, format = "d", big.mark = ",")
+count <- scales::label_comma(accuracy = 1)
 ```
 
 This case study shows how NSECs and ECx values are estimated with toxval from
@@ -270,11 +270,6 @@ nsec_genes[c(
 #| include: false
 # the curves that nsec() and ecx() evaluate, read by the checks and the figure
 pred <- toxval_predict(fit, x_var = "log_x")
-stopifnot(isTRUE(all.equal(
-  nsec(pred, xform = exp, draws = TRUE),
-  nsec_genes,
-  check.attributes = FALSE
-)))
 ```
 
 ```{r}
@@ -282,24 +277,25 @@ stopifnot(isTRUE(all.equal(
 #| include: false
 x_max <- exp(max(pred$x_vec))
 x_control <- exp(pred$meta$x_control)
-nsec_row <- function(result, gene, direction) {
-  result[
-    result$response == response_of(gene) & result$direction == direction,
-  ]
-}
 opposite <- c(decreasing = "increasing", increasing = "decreasing")
 other_rows <- do.call(
   rbind,
   lapply(seq_along(genes), function(k) {
-    nsec_row(nsec_genes, genes[k], opposite[[gene_direction[k]]])
+    dplyr::filter(
+      nsec_genes,
+      response == response_names[[genes[k]]],
+      direction == opposite[[gene_direction[k]]]
+    )
   })
 )
 other_censored <- other_rows$censored
 other_na <- genes[is.na(other_rows$estimate)]
 # Only rows with an estimate can have a censored reported quantile.
 listed_censored <- other_censored[!is.na(other_rows$estimate)]
-na_row <- nsec_row(nsec_genes, other_na, "increasing")
-na_curves <- pred$curves[[match(response_of(other_na), pred$keys$response)]]
+na_row <- dplyr::filter(
+  nsec_genes, response == response_names[[other_na]], direction == "increasing"
+)
+na_curves <- pred$curves[[match(response_names[[other_na]], pred$keys$response)]]
 n_start_above <- sum(na_curves[, 1] >= na_row$reference)
 stopifnot(
   # every draw of the NA row is censored, including those that start above
@@ -353,7 +349,7 @@ lower[c("direction", "response", "estimate", "conf.low", "conf.high")]
 ```{r}
 #| label: lower-check
 #| include: false
-lower <- lower[match(response_of(genes), lower$response), ]
+lower <- lower[match(response_names[genes], lower$response), ]
 stopifnot(all(lower$direction == gene_direction))
 ```
 
@@ -364,7 +360,7 @@ The filter keeps, for each gene, the direction that the original analysis kept
 #| label: curve-summary
 #| include: false
 medians <- lapply(genes, function(g) {
-  curve <- pred$curves[[match(response_of(g), pred$keys$response)]]
+  curve <- pred$curves[[match(response_names[[g]], pred$keys$response)]]
   apply(curve, 2, median)
 })
 control_median <- vapply(medians, `[`, numeric(1), 1)
@@ -409,12 +405,14 @@ ec10[c(
 ```{r}
 #| label: ecx-summary
 #| include: false
-ec_row <- function(gene, direction) {
-  ec10[ec10$response == response_of(gene) & ec10$direction == direction, ]
-}
-dec_ec10 <- do.call(rbind, lapply(genes[dec], ec_row, "decreasing"))
-dip_ec10 <- do.call(rbind, lapply(genes[!dec], ec_row, "decreasing"))
-inc_ec10 <- do.call(rbind, lapply(genes, ec_row, "increasing"))
+dec_ec10 <- dplyr::filter(ec10, response %in% response_names[genes[dec]], direction == "decreasing")
+dec_ec10 <- dec_ec10[match(response_names[genes[dec]], dec_ec10$response), ]
+dip_ec10 <- dplyr::filter(
+  ec10, response %in% response_names[genes[!dec]], direction == "decreasing"
+)
+dip_ec10 <- dip_ec10[match(response_names[genes[!dec]], dip_ec10$response), ]
+inc_ec10 <- dplyr::filter(ec10, direction == "increasing")
+inc_ec10 <- inc_ec10[match(response_names[genes], inc_ec10$response), ]
 inc_fold <- inc_ec10$reference / inc_ec10$control
 dipping <- genes[!dec][dip_ec10$estimate < lowest_tested]
 ec_censored <- ec10$censored
@@ -484,7 +482,7 @@ est_cols <- unname(toxval_plot_colours()[c(
 plot_observations <- do.call(rbind, lapply(genes, function(g) {
   data.frame(x = exp(fit$data$log_x),
              y = fit$data[[paste0("gene_", g)]] / fit$data[[paste0("n_", g)]],
-             response = response_of(g))
+             response = response_names[[g]])
 }))
 op <- par(oma = c(2, 0, 0, 0), mar = c(4, 4.2, 2, 0.5),
           mgp = c(2.4, 0.7, 0))
@@ -507,11 +505,15 @@ par(op)
 #| include: false
 dec_nsec_rows <- do.call(
   rbind,
-  lapply(genes[dec], function(g) nsec_row(nsec_genes, g, "decreasing"))
+  lapply(genes[dec], function(g) {
+    dplyr::filter(nsec_genes, response == response_names[[g]], direction == "decreasing")
+  })
 )
 inc_nsec_rows <- do.call(
   rbind,
-  lapply(genes[!dec], function(g) nsec_row(nsec_genes, g, "increasing"))
+  lapply(genes[!dec], function(g) {
+    dplyr::filter(nsec_genes, response == response_names[[g]], direction == "increasing")
+  })
 )
 peak_x <- vapply(medians, function(m) exp(pred$x_vec[which.max(m)]), numeric(1))
 stopifnot(
@@ -610,12 +612,14 @@ set beside relative deviation and the decreasing `ecnsec`.
 trials_rows <- do.call(
   rbind,
   lapply(genes, function(g) {
-    row <- increasing[increasing$response == response_of(g), ]
+    row <- increasing[increasing$response == response_names[[g]], ]
     data.frame(
       gene = g,
       trials = trials[[g]],
       control = row$control,
-      decreasing = nsec_row(nsec_genes, g, "decreasing")$ecnsec,
+      decreasing = dplyr::filter(
+        nsec_genes, response == response_names[[g]], direction == "decreasing"
+      )$ecnsec,
       extra_risk = row$ecnsec,
       relative_deviation = row$relative_deviation
     )

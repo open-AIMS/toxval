@@ -15,18 +15,8 @@ library(toxval)
 ```{r}
 #| label: helpers
 #| echo: false
-# formatting for inline numbers, so that every value in the prose is computed
 fmt <- function(x, digits = 2) formatC(x, digits = digits, format = "f")
 pct <- function(x) paste0(formatC(100 * x, digits = 0, format = "f"), " per cent")
-# one row of a toxval tibble, by direction and, for a grouped fit, by plate
-pick <- function(tbl, direction, group = NULL) {
-  keep <- tbl$direction == direction
-  if (!is.null(group)) {
-    keep <- keep & tbl$group == group
-  }
-  stopifnot(sum(keep) == 1)
-  tbl[keep, ]
-}
 interval <- function(row) {
   paste0(fmt(row$estimate), " (", fmt(row$conf.low), " to ", fmt(row$conf.high), ")")
 }
@@ -247,8 +237,9 @@ diagnostics <- function(fit) {
     ess = min(brms::neff_ratio(fit), na.rm = TRUE) * brms::ndraws(fit)
   )
 }
-diag_single <- diagnostics(fit_single)
-diag_grouped <- diagnostics(fit_grouped)
+diagnostics_by_fit <- lapply(list(single = fit_single, grouped = fit_grouped), diagnostics)
+diag_single <- diagnostics_by_fit$single
+diag_grouped <- diagnostics_by_fit$grouped
 stopifnot(
   diag_single["draws"] == diag_grouped["draws"],
   fit_single$fit@sim$thin == 1, fit_grouped$fit@sim$thin == 1,
@@ -304,8 +295,9 @@ columns, with `proportion` in place of `sig_val` and without `anchor` and
 #| label: tbl-nsec-columns
 #| tbl-cap: "The columns of the decreasing row of `nsec_single`, and the setting (the toxval default in each case) from which each value follows."
 #| echo: false
-nsec_s_dec <- pick(nsec_single, "decreasing")
-nsec_s_inc <- pick(nsec_single, "increasing")
+nsec_s_dec <- dplyr::filter(nsec_single, direction == "decreasing")
+nsec_s_inc <- dplyr::filter(nsec_single, direction == "increasing")
+stopifnot(nrow(nsec_s_dec) == 1, nrow(nsec_s_inc) == 1)
 x_steps <- diff(toxval_predict(fit_single, x_var = "log_x")$x_vec)
 stopifnot(
   nsec_s_dec$sig_val == 0.01, nsec_s_dec$type == "absolute",
@@ -396,11 +388,11 @@ par(op)
 ```{r}
 #| label: single-read
 #| echo: false
-ecx_s_dec <- pick(ecx_single, "decreasing")
-ecx_s_inc <- pick(ecx_single, "increasing")
-band <-function(curve) apply(curve, 2, quantile, c(0.5, 0.025, 0.975))
-peak_x <- function(x_vec, curve) exp(x_vec[which.max(band(curve)[1, ])])
-peak_single <- peak_x(pred_single$x_vec, pred_single$curves[[1]])
+ecx_s_dec <- dplyr::filter(ecx_single, direction == "decreasing")
+ecx_s_inc <- dplyr::filter(ecx_single, direction == "increasing")
+stopifnot(nrow(ecx_s_dec) == 1, nrow(ecx_s_inc) == 1)
+median_single <- apply(pred_single$curves[[1]], 2, stats::median)
+peak_single <- exp(pred_single$x_vec[which.max(median_single)])
 stopifnot(
   ecx_s_inc$conf.high == max(conc),
   ecx_s_inc$estimate < ecx_s_dec$conf.low,
@@ -516,17 +508,19 @@ dec_ecx <- ecx_grouped[ecx_grouped$direction == "decreasing", ]
 dec_nsec <- nsec_grouped[nsec_grouped$direction == "decreasing", ]
 inc_nsec <- nsec_grouped[nsec_grouped$direction == "increasing", ]
 inc_ecx <- ecx_grouped[ecx_grouped$direction == "increasing", ]
-curve_of <- function(level) {
-  pred_grouped$curves[[match(level, as.character(pred_grouped$keys$group))]]
-}
-end_single <- band(pred_single$curves[[1]])[, length(pred_single$x_vec)]
-end_grouped <- vapply(plate_levels, function(level) {
-  stats::median(curve_of(level)[, length(pred_grouped$x_vec)])
+end_single <- apply(
+  pred_single$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975)
+)[, length(pred_single$x_vec)]
+plate_curves <- pred_grouped$curves[
+  match(plate_levels, as.character(pred_grouped$keys$group))
+]
+end_grouped <- vapply(plate_curves, function(curve) {
+  stats::median(curve[, length(pred_grouped$x_vec)])
 }, numeric(1))
-peak_plates <- vapply(plate_levels, function(level) {
-  peak_x(pred_grouped$x_vec, curve_of(level))
+peak_plates <- vapply(plate_curves, function(curve) {
+  exp(pred_grouped$x_vec[which.max(apply(curve, 2, stats::median))])
 }, numeric(1))
-by_plate <- function(tbl) tbl$estimate[match(plate_levels, tbl$group)]
+names(end_grouped) <- names(peak_plates) <- plate_levels
 inc_ecx_inside <- as.character(inc_ecx$group[inc_ecx$conf.high < max(conc)])
 stopifnot(
   identical(as.character(dec_nsec$group), plate_levels),
@@ -537,8 +531,9 @@ stopifnot(
   all(dec_nsec$estimate < dec_ecx$estimate),
   names(which.min(end_grouped)) == plate_levels[1],
   end_single[1] > min(mean_high), end_single[1] < max(mean_high),
-  all(by_plate(inc_ecx) < peak_plates), all(by_plate(inc_nsec) < peak_plates),
-  all(by_plate(dec_nsec) > peak_plates),
+  all(inc_ecx$estimate[match(plate_levels, inc_ecx$group)] < peak_plates),
+  all(inc_nsec$estimate[match(plate_levels, inc_nsec$group)] < peak_plates),
+  all(dec_nsec$estimate[match(plate_levels, dec_nsec$group)] > peak_plates),
   identical(inc_ecx_inside, plate_levels[1:2])
 )
 ```
@@ -737,7 +732,6 @@ concentration.
 #| echo: false
 prov_single <- readRDS("fits/brms_plate_single.rds")$provenance
 prov_grouped <- readRDS("fits/brms_plate_grouped.rds")$provenance
-size_mb <- function(file) fmt(file.size(file) / 1e6)
 # The commit is that of the checkout the article is rendered from. The site
 # build installs toxval from the same checkout.
 toxval_commit <- tryCatch(
@@ -755,8 +749,8 @@ toxval_commit <- tryCatch(
   `rstan` `r prov_single$packages[["rstan"]]`. Fitting, including compilation
   of the Stan program, took `r round(prov_single$fit_seconds)` s for the single
   fit and `r round(prov_grouped$fit_seconds)` s for the grouped fit. The stored
-  files are `r size_mb("fits/brms_plate_single.rds")` MB and
-  `r size_mb("fits/brms_plate_grouped.rds")` MB. Each keeps all
+  files are `r fmt(file.size("fits/brms_plate_single.rds") / 1e6)` MB and
+  `r fmt(file.size("fits/brms_plate_grouped.rds") / 1e6)` MB. Each keeps all
   `r format(diag_single[["draws"]], big.mark = ",")` post-warmup draws; warmup
   draws and the compiled Stan program are not stored.
 - Rendered with toxval `r utils::packageVersion("toxval")` at commit

@@ -23,8 +23,7 @@ has_drc <- requireNamespace("drc", quietly = TRUE)
 ```{r}
 #| label: helpers
 #| echo: false
-# numbers quoted in the prose are formatted here, to `digits` significant
-# figures with trailing zeros kept, so that 3.90 is not printed as 3.9
+# Keep trailing zeros in quoted significant figures.
 fmt <- function(x, digits = 3) {
   vapply(x, function(v) {
     v <- signif(v, digits)
@@ -35,16 +34,15 @@ fmt <- function(x, digits = 3) {
     formatC(round(v, d), format = "f", digits = d)
   }, character(1))
 }
-# a value from a `drc` chunk; `x` is not evaluated when `drc` is absent, and a
-# count is printed as it is
+# Do not evaluate fitted-model values when drc is absent; print counts as integers.
 fmt_drc <- function(x, digits = 3) {
   if (!has_drc) {
     return("(not computed: drc is not installed)")
   }
   if (is.integer(x)) as.character(x) else fmt(x, digits)
 }
-# `ecx()` interpolates linearly between adjacent grid values, so a crossing of
-# a monotone segment lies within one grid step of the exact value
+# `ecx()` interpolates between adjacent grid nodes, so each constructed
+# crossing lies within one grid step of its exact value.
 within_step <- function(estimate, exact, x_vec) {
   all(abs(estimate - exact) < diff(x_vec[1:2]))
 }
@@ -937,9 +935,6 @@ rye_tested <- sort(unique(rye_data$conc))
 x_zero <- 0.4
 rye_x <- ifelse(rye_data$conc == 0, x_zero, rye_data$conc)
 x_log <- exp(seq(log(0.6), log(30), length.out = 300))
-rye_axis <- function() {
-  axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
-}
 ec50_col <- c(relative = "#56B4E9", absolute = "#009E73")
 # the EC50s all lie between 2.6 and 3.6, too close on the full axis to tell
 # apart, so they are drawn on an enlarged linear range
@@ -957,7 +952,7 @@ layout(matrix(c(1, 1, 2, 3), 2, byrow = TRUE), heights = c(1, 1.15))
 par(mar = c(4, 4, 1, 1))
 plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
      xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-rye_axis()
+axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
 rect(zoom[1], par("usr")[3], zoom[2], par("usr")[4], col = "#0000001A",
      border = NA)
 lines(x_log, predict(fit_ll4, newdata = data.frame(conc = x_log)), lwd = 2)
@@ -1039,7 +1034,7 @@ Both EC50 values are `r fmt_drc(ll3_absolute$estimate[1])`, and the
 op <- par(mar = c(4, 4, 1, 1))
 plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
      xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-rye_axis()
+axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
 rect(ll3_relative$conf.low[1], par("usr")[3], ll3_relative$conf.high[1],
      par("usr")[4], col = adjustcolor(ec50_col[["relative"]], 0.25),
      border = NA)
