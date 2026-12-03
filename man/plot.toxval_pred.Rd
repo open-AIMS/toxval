@@ -82,7 +82,8 @@ all panels when it lays out several panels itself; a single-curve key uses
 that panel's figure margin. The \code{autoplot()} key is
 its colour scale: a colour scale added later replaces it. With
 \code{legend = "none"}, estimate colours are fixed and the colour scale remains
-available for added layers.}
+available for added layers. While the key is drawn, a new colour mapping
+without its own scale appears grey and is omitted from the key.}
 
 \item{panel_labels}{Optional unique display labels, one per row of \code{x$keys}.
 They do not change how estimates or observations match the curves.}
@@ -101,7 +102,10 @@ root of the number of curves. Both methods use the same panel arrangement.}
 \code{log_} when \code{xform} is applied.}
 
 \item{xlim}{Optional displayed predictor limits. Estimates outside these
-limits are omitted from the plot and key. \code{autoplot()} uses Cartesian limits.}
+limits are omitted from the plot and key. Give two numbers; an \code{NA} limit
+uses the matching end of the prediction grid. \code{autoplot()} uses Cartesian
+limits. A later \code{coord_cartesian()} replaces those limits but does not
+change which estimates are drawn.}
 
 \item{ylim, log, main}{Base graphics axes and title. A single curve has
 no panel title or ggplot facet strip by default.}

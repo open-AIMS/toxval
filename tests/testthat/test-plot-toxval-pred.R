@@ -335,6 +335,8 @@ test_that("the key can be moved or omitted", {
 
 test_that("single base keys preserve the active panel in user layouts", {
   pred <- plot_pred()
+  pred2 <- pred
+  pred2$curves[[1]] <- pred2$curves[[1]] + 15
   est <- plot_estimate(pred)
   pdf_file <- tempfile(fileext = ".pdf")
   draw_pair <- function(file) {
@@ -344,8 +346,8 @@ test_that("single base keys preserve the active panel in user layouts", {
     plot(pred, estimates = est, legend = "none")
     expected_usr <- graphics::par("usr")
     expect_equal(graphics::par("mfg")[1:2], c(1, 1))
-    plot(pred, estimates = est)
-    expect_equal(graphics::par("usr"), expected_usr)
+    plot(pred2, estimates = est, reference = "none")
+    expect_gt(graphics::par("usr")[3], expected_usr[4])
     expect_equal(graphics::par("mfg")[1:2], c(1, 2))
     expect_no_error(graphics::abline(v = 1.5))
   }
@@ -393,6 +395,150 @@ test_that("the key fits a short single-curve device", {
   expect_no_error(plot(pred, estimates = plot_estimate(pred)))
 })
 
+plot_many_estimates <- function(pred, n) {
+  d <- as.data.frame(plot_estimate(pred))[rep(1L, n), ]
+  d$metric <- c("ecx", "ecx", "nsec", "nsec", "ecx", "ecx")[seq_len(n)]
+  d$direction <- c(
+    "decreasing",
+    "decreasing",
+    "decreasing",
+    "increasing",
+    "increasing",
+    "increasing"
+  )[seq_len(n)]
+  d$proportion <- c(0.1, 0.5, NA, NA, 0.1, 0.5)[seq_len(n)]
+  d$estimate <- seq(0.4, 2.6, length.out = n)
+  d$conf.low <- d$estimate - 0.1
+  d$conf.high <- d$estimate + 0.1
+  new_toxval(d, pred$meta)
+}
+
+test_that("single keys with four or six entries fit square devices and layouts", {
+  pred <- plot_pred()
+  for (n in c(4L, 6L)) {
+    local({
+      withr::local_png(
+        tempfile(fileext = ".png"),
+        width = 4,
+        height = 4,
+        units = "in",
+        res = 72
+      )
+      expect_no_error(plot(pred, estimates = plot_many_estimates(pred, n)))
+    })
+  }
+  withr::local_png(
+    tempfile(fileext = ".png"),
+    width = 8,
+    height = 4,
+    units = "in",
+    res = 72
+  )
+  graphics::par(mfrow = c(1, 2))
+  est <- plot_many_estimates(pred, 4L)
+  expect_no_error(plot(pred, estimates = est))
+  expect_equal(graphics::par("mfg")[1:2], c(1, 1))
+  expect_no_error(plot(pred, estimates = est))
+  expect_equal(graphics::par("mfg")[1:2], c(1, 2))
+})
+
+test_that("single keys occupy reserved figure margins at every position", {
+  pred <- plot_pred()
+  est <- plot_many_estimates(pred, 4L)
+  rows <- unique(prepare_toxval_plot(
+    pred,
+    est,
+    NULL,
+    identity,
+    c(0.5, 0.025, 0.975)
+  )$marks[c("label", "colour")])
+  for (position in c("bottom", "top", "left", "right")) {
+    local({
+      withr::local_png(
+        tempfile(fileext = ".png"),
+        width = 6,
+        height = 4,
+        units = "in",
+        res = 72
+      )
+      original_mar <- c(4, 4, 2, 0.5)
+      graphics::par(mar = original_mar)
+      plot(pred, estimates = est, legend = position, main = "Example")
+      expect_equal(graphics::par("mar"), original_mar)
+      horizontal <- position %in% c("bottom", "top")
+      key <- graphics::legend(
+        x = graphics::grconvertX(
+          if (horizontal) {
+            0.5
+          } else if (position == "left") {
+            0.01
+          } else {
+            0.99
+          },
+          from = "nfc",
+          to = "user"
+        ),
+        y = graphics::grconvertY(
+          if (position == "bottom") {
+            0
+          } else if (position == "top") {
+            0.99
+          } else {
+            0.5
+          },
+          from = "nfc",
+          to = "user"
+        ),
+        legend = rows$label,
+        col = rows$colour,
+        lwd = 2,
+        ncol = plot_legend_columns(
+          rows,
+          position,
+          graphics::par("fin")[1],
+          max_columns = nrow(rows),
+          cex = 0.7
+        ),
+        xjust = if (horizontal) {
+          0.5
+        } else if (position == "left") {
+          0
+        } else {
+          1
+        },
+        yjust = if (position == "bottom") {
+          0
+        } else if (position == "top") {
+          1
+        } else {
+          0.5
+        },
+        cex = 0.7,
+        bty = "n",
+        plot = FALSE
+      )$rect
+      bounds <- c(
+        graphics::grconvertX(key$left, "user", "nfc"),
+        graphics::grconvertX(key$left + key$w, "user", "nfc"),
+        graphics::grconvertY(key$top - key$h, "user", "nfc"),
+        graphics::grconvertY(key$top, "user", "nfc")
+      )
+      plt <- graphics::par("plt")
+      expect_true(all(bounds >= -0.001 & bounds <= 1.001), info = position)
+      if (position == "bottom") {
+        expect_true(bounds[4] <= plt[3], info = position)
+      }
+      if (position == "top") {
+        expect_true(bounds[3] >= plt[4], info = position)
+      }
+      if (position == "left") {
+        expect_true(bounds[2] <= plt[1], info = position)
+      }
+      if (position == "right") expect_true(bounds[1] >= plt[2], info = position)
+    })
+  }
+})
+
 test_that("base and ggplot keys contain only marks inside the x limits", {
   skip_if_not_installed("ggplot2")
   pred <- plot_pred()
@@ -404,6 +550,9 @@ test_that("base and ggplot keys contain only marks inside the x limits", {
   for (limits in list(NULL, c(1.5, 3))) {
     p <- ggplot2::autoplot(pred, estimates = est, xlim = limits)
     breaks <- p$scales$get_scales("colour")$breaks
+    if (!is.null(limits)) {
+      expect_false("NSEC decreasing" %in% breaks)
+    }
     drawing <- record_base_plot(pred, est, xlim = limits)
     display <- paste(
       capture.output(str(unclass(drawing$plot)[[1]], max.level = 6)),
@@ -413,6 +562,40 @@ test_that("base and ggplot keys contain only marks inside the x limits", {
       expect_identical(grepl(label, display, fixed = TRUE), label %in% breaks)
     }
   }
+})
+
+test_that("an NA x limit uses the corresponding prediction grid endpoint", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  est <- plot_many_estimates(pred, 4L)
+  p <- ggplot2::autoplot(pred, estimates = est, xlim = c(NA_real_, 2.5))
+  breaks <- p$scales$get_scales("colour")$breaks
+  expect_setequal(
+    breaks,
+    c("EC10 decreasing", "EC50 decreasing", "NSEC decreasing")
+  )
+  expect_false(anyNA(breaks))
+  expect_equal(p$coordinates$limits$x, c(0, 2.5))
+  drawing <- record_base_plot(pred, est, xlim = c(NA_real_, 2.5))
+  display <- paste(
+    capture.output(str(unclass(drawing$plot)[[1]], max.level = 6)),
+    collapse = " "
+  )
+  for (label in breaks) {
+    expect_true(grepl(label, display, fixed = TRUE))
+  }
+  expect_false(grepl("NSEC increasing", display, fixed = TRUE))
+  expect_equal(
+    ggplot2::autoplot(
+      pred,
+      estimates = est,
+      xlim = c(NA, NA)
+    )$coordinates$limits$x,
+    c(0, 3)
+  )
+  expect_error(ggplot2::autoplot(pred, xlim = 1), "two finite numbers")
+  expect_error(ggplot2::autoplot(pred, xlim = c(0, Inf)), "two finite numbers")
+  expect_error(ggplot2::autoplot(pred, xlim = c(0, NaN)), "two finite numbers")
 })
 
 test_that("a missing estimate has no key", {

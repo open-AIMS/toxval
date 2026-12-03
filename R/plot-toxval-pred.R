@@ -42,7 +42,8 @@
 #'   that panel's figure margin. The `autoplot()` key is
 #'   its colour scale: a colour scale added later replaces it. With
 #'   `legend = "none"`, estimate colours are fixed and the colour scale remains
-#'   available for added layers.
+#'   available for added layers. While the key is drawn, a new colour mapping
+#'   without its own scale appears grey and is omitted from the key.
 #' @param panel_labels Optional unique display labels, one per row of `x$keys`.
 #'   They do not change how estimates or observations match the curves.
 #' @param ncol Number of panel columns. Defaults to the ceiling of the square
@@ -50,7 +51,10 @@
 #' @param free_y Whether panels use their own response ranges.
 #' @param x_breaks Optional tick positions on the displayed predictor scale.
 #' @param xlim Optional displayed predictor limits. Estimates outside these
-#'   limits are omitted from the plot and key. `autoplot()` uses Cartesian limits.
+#'   limits are omitted from the plot and key. Give two numbers; an `NA` limit
+#'   uses the matching end of the prediction grid. `autoplot()` uses Cartesian
+#'   limits. A later `coord_cartesian()` replaces those limits but does not
+#'   change which estimates are drawn.
 #' @param data_style `"muted"` draws translucent grey observations;
 #'   `"black"` draws solid black observations.
 #' @param xlab,ylab Axis labels. The default predictor label drops a leading
@@ -100,9 +104,10 @@ plot.toxval_pred <- function(
   )
   n <- length(prepared$curves)
   ncol <- plot_ncol(ncol, n)
+  plot_xlim <- plot_x_limits(xlim, prepared$curves[[1]]$x)
   visible <- plot_visible_marks(
     prepared$marks,
-    if (is.null(xlim)) range(prepared$curves[[1]]$x) else xlim
+    plot_xlim
   )
   legend_rows <- unique(visible[c("label", "colour")])
   draw_legend <- legend != "none" && nrow(legend_rows) > 0L
@@ -115,6 +120,27 @@ plot.toxval_pred <- function(
       graphics::par(oma = pmax(old$oma, margin))
     }
     graphics::par(mfrow = c(ceiling(n / ncol), ncol))
+  } else if (draw_legend) {
+    old_mar <- graphics::par("mar")
+    panel_plt <- NULL
+    on.exit(
+      {
+        graphics::par(mar = old_mar)
+        if (!is.null(panel_plt)) graphics::par(plt = panel_plt)
+      },
+      add = TRUE
+    )
+    margin <- old_mar
+    side <- match(legend, c("bottom", "left", "top", "right"))
+    margin[side] <- margin[side] +
+      plot_legend_margin(
+        legend_rows,
+        legend,
+        cex = 0.7,
+        width = graphics::par("fin")[1],
+        max_columns = nrow(legend_rows)
+      )
+    graphics::par(mar = margin)
   }
   y_ranges <- lapply(seq_len(n), function(i) {
     panel <- prepared$curves[[i]]$panel[1]
@@ -147,7 +173,7 @@ plot.toxval_pred <- function(
       } else {
         main
       },
-      xlim = if (is.null(xlim)) range(one$x) else xlim,
+      xlim = plot_xlim,
       ylim = if (is.null(ylim)) {
         if (free_y) y_ranges[[i]] else shared_y
       } else {
@@ -157,6 +183,9 @@ plot.toxval_pred <- function(
       xaxt = if (is.null(x_breaks)) "s" else "n",
       ...
     )
+    if (n == 1L && draw_legend) {
+      panel_plt <- graphics::par("plt")
+    }
     if (!is.null(x_breaks)) {
       graphics::axis(1, at = x_breaks, labels = signif(x_breaks, 3))
     }
@@ -267,7 +296,8 @@ plot.toxval_pred <- function(
         legend_rows,
         legend,
         if (n == 1L) graphics::par("fin")[1] else graphics::par("din")[1],
-        max_columns = if (n == 1L) nrow(legend_rows) else 2L
+        max_columns = if (n == 1L) nrow(legend_rows) else 2L,
+        cex = if (n == 1L) 0.7 else 0.8
       ),
       xjust = if (horizontal) {
         0.5
@@ -329,10 +359,11 @@ autoplot.toxval_pred <- function(
   )
   curves <- do.call(rbind, prepared$curves)
   marks <- prepared$marks
+  plot_xlim <- plot_x_limits(xlim, curves$x)
   p <- ggplot2::ggplot(curves, ggplot2::aes(x = x, y = median))
   visible <- plot_visible_marks(
     marks,
-    if (is.null(xlim)) range(curves$x) else xlim
+    plot_xlim
   )
   legend_rows <- unique(visible[c("label", "colour")])
   draw_legend <- legend != "none" && nrow(legend_rows) > 0L
@@ -455,7 +486,7 @@ autoplot.toxval_pred <- function(
       )
   }
   if (!is.null(xlim)) {
-    p <- p + ggplot2::coord_cartesian(xlim = xlim)
+    p <- p + ggplot2::coord_cartesian(xlim = plot_xlim)
   }
   p <- p +
     ggplot2::labs(
@@ -511,6 +542,26 @@ plot_ncol <- function(ncol, n) {
 }
 
 #' @noRd
+plot_x_limits <- function(xlim, grid) {
+  grid_range <- range(grid)
+  if (is.null(xlim)) {
+    return(grid_range)
+  }
+  if (is.logical(xlim) && length(xlim) == 2L && all(is.na(xlim))) {
+    xlim <- as.numeric(xlim)
+  }
+  if (
+    !is.numeric(xlim) ||
+      length(xlim) != 2L ||
+      any(is.infinite(xlim) | is.nan(xlim))
+  ) {
+    stop("`xlim` must contain two finite numbers or `NA`.", call. = FALSE)
+  }
+  xlim[is.na(xlim)] <- grid_range[is.na(xlim)]
+  xlim
+}
+
+#' @noRd
 plot_visible_marks <- function(marks, xlim) {
   range_x <- range(xlim)
   marks[
@@ -523,13 +574,22 @@ plot_visible_marks <- function(marks, xlim) {
 }
 
 #' @noRd
-plot_legend_columns <- function(rows, position, width, max_columns = 2L) {
+plot_legend_columns <- function(
+  rows,
+  position,
+  width,
+  max_columns = 2L,
+  cex = 0.8
+) {
   if (!position %in% c("bottom", "top")) {
     return(1L)
   }
-  text_width <- graphics::strwidth(rows$label, units = "inches", cex = 0.8)
+  text_width <- graphics::strwidth(rows$label, units = "inches", cex = cex)
   for (columns in seq.int(min(max_columns, nrow(rows)), 1L)) {
     key_rows <- ceiling(nrow(rows) / columns)
+    if ((columns - 1L) * key_rows >= nrow(rows)) {
+      next
+    }
     column_width <- vapply(
       seq_len(columns),
       function(i) {
@@ -539,7 +599,8 @@ plot_legend_columns <- function(rows, position, width, max_columns = 2L) {
       },
       numeric(1)
     )
-    if (sum(column_width) + 0.55 * columns < width) {
+    # Each column needs a line sample and gaps totaling about 0.55 inches at cex 0.8.
+    if (sum(column_width) + 0.55 * cex / 0.8 * columns < width) {
       return(columns)
     }
   }
@@ -547,7 +608,13 @@ plot_legend_columns <- function(rows, position, width, max_columns = 2L) {
 }
 
 #' @noRd
-plot_legend_margin <- function(rows, position) {
+plot_legend_margin <- function(
+  rows,
+  position,
+  cex = 0.8,
+  width = graphics::par("din")[1],
+  max_columns = 2L
+) {
   line_height <- graphics::par("csi")
   if (position %in% c("bottom", "top")) {
     key_rows <- ceiling(
@@ -555,18 +622,22 @@ plot_legend_margin <- function(rows, position) {
         plot_legend_columns(
           rows,
           position,
-          graphics::par("din")[1]
+          width,
+          max_columns = max_columns,
+          cex = cex
         )
     )
     text_height <- max(graphics::strheight(
       rows$label,
       units = "inches",
-      cex = 0.8
+      cex = cex
     ))
-    return(ceiling((1.5 * key_rows + 0.5) * text_height / line_height))
+    # Legend rows have 1.5 line spacing and half a line of padding.
+    return(ceiling(((1.5 * key_rows + 0.5) * text_height + 0.1) / line_height))
   }
-  text_width <- max(graphics::strwidth(rows$label, units = "inches", cex = 0.8))
-  ceiling((text_width + 0.6) / line_height)
+  text_width <- max(graphics::strwidth(rows$label, units = "inches", cex = cex))
+  # Side keys need about 0.6 inches for their line sample and gaps.
+  ceiling((text_width + 0.6 * cex / 0.8 + 0.1) / line_height)
 }
 
 #' @noRd
