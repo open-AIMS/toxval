@@ -122,55 +122,9 @@ build_pred <- function(shape, controls, x_vec, family = "gaussian", ...) {
 ```
 
 ```{r}
-#| label: plot-helper
+#| label: plot-colours
 #| echo: false
-# Grey lines are every tenth realisation; dashed lines the references;
-# solid and dotted vertical lines the NSEC estimate and its interval, in the
-# colour of the direction.
 direction_col <- c(decreasing = "#2a78d6", increasing = "#eb6834")
-plot_nsec <- function(pred, result, ylab = "Response", every = 10) {
-  x <- pred$x_vec
-  curves <- pred$curves[[1]]
-  shown <- seq(1, nrow(curves), by = every)
-  # room above the highest reference for its label
-  y_lim <- range(curves[shown, ], result$reference)
-  y_lim[2] <- y_lim[2] + 0.08 * diff(y_lim)
-  old_par <- graphics::par(mar = c(4, 4, 1, 1))
-  on.exit(graphics::par(old_par))
-  graphics::matplot(
-    x,
-    t(curves[shown, , drop = FALSE]),
-    type = "l",
-    lty = 1,
-    col = "grey75",
-    ylim = y_lim,
-    xlab = "Concentration",
-    ylab = ylab,
-    las = 1,
-    bty = "l"
-  )
-  for (i in seq_len(nrow(result))) {
-    d <- result$direction[i]
-    graphics::abline(h = result$reference[i], col = direction_col[[d]], lty = 2, lwd = 2)
-    graphics::text(
-      max(x),
-      result$reference[i],
-      paste(d, "reference"),
-      adj = c(1, -0.4),
-      col = "grey20",
-      cex = 0.8
-    )
-    if (!is.na(result$estimate[i])) {
-      graphics::abline(v = result$estimate[i], col = direction_col[[d]], lwd = 2)
-      graphics::abline(
-        v = c(result$conf.low[i], result$conf.high[i]),
-        col = direction_col[[d]],
-        lty = 3,
-        lwd = 1.5
-      )
-    }
-  }
-}
 ```
 
 ## A decreasing response
@@ -251,7 +205,21 @@ increasing row has `NA` estimates because no realisation rises, although its
 #| label: fig-decreasing
 #| echo: false
 #| fig-cap: "Every tenth realisation of the decreasing set, with both references and the decreasing NSEC and its interval."
-plot_nsec(dec_pred, dec)
+shown <- dec_pred$curves[[1]][seq(1, nrow(dec_pred$curves[[1]]), by = 10), ]
+y_lim <- range(shown, dec$reference)
+# Leave room above the highest reference for its label.
+y_lim[2] <- y_lim[2] + 0.08 * diff(y_lim)
+op <- par(mar = c(4, 4, 1, 1))
+matplot(dec_pred$x_vec, t(shown), type = "l", lty = 1, col = "grey75",
+        ylim = y_lim, xlab = "Concentration", ylab = "Response", las = 1,
+        bty = "l")
+col <- direction_col[dec$direction]
+abline(h = dec$reference, col = col, lty = 2, lwd = 2)
+text(max(dec_pred$x_vec), dec$reference, paste(dec$direction, "reference"),
+     adj = c(1, -0.4), col = "grey20", cex = 0.8)
+abline(v = dec$estimate, col = col, lwd = 2)
+abline(v = c(dec$conf.low, dec$conf.high), col = col, lty = 3, lwd = 1.5)
+par(op)
 ```
 
 The realisations differ only in their control (@fig-decreasing), so the spread
@@ -551,7 +519,21 @@ differences occur outside the positions used for the reported quantiles.
 #| label: fig-hormetic
 #| echo: false
 #| fig-cap: "Every tenth realisation of the hormetic set, with both references and both NSECs and their intervals."
-plot_nsec(horm_pred, horm)
+shown <- horm_pred$curves[[1]][seq(1, nrow(horm_pred$curves[[1]]), by = 10), ]
+y_lim <- range(shown, horm$reference)
+# Leave room above the highest reference for its label.
+y_lim[2] <- y_lim[2] + 0.08 * diff(y_lim)
+op <- par(mar = c(4, 4, 1, 1))
+matplot(horm_pred$x_vec, t(shown), type = "l", lty = 1, col = "grey75",
+        ylim = y_lim, xlab = "Concentration", ylab = "Response", las = 1,
+        bty = "l")
+col <- direction_col[horm$direction]
+abline(h = horm$reference, col = col, lty = 2, lwd = 2)
+text(max(horm_pred$x_vec), horm$reference, paste(horm$direction, "reference"),
+     adj = c(1, -0.4), col = "grey20", cex = 0.8)
+abline(v = horm$estimate, col = col, lwd = 2)
+abline(v = c(horm$conf.low, horm$conf.high), col = col, lty = 3, lwd = 1.5)
+par(op)
 ```
 
 Most curves cross twice (@fig-hormetic), with an increasing crossing before the
