@@ -586,8 +586,6 @@ pooled_nsec[, c("direction", "group", "estimate", "conf.low", "conf.high", "pool
 #| fig-cap: "The data of all four plates (grey points) and the posterior median curve of each plate from the grouped fit (black, one line type per plate), with the decreasing NSEC of each plate (open circles, on its curve). The median of the pooled decreasing NSEC is marked by the vermillion line, and its 95 per cent interval by the vermillion band. The concentration axis is logarithmic."
 #| fig-height: 4.5
 #| fig-width: 7
-# toxval draws a decreasing NSEC in Okabe-Ito vermillion.
-nsec_col <- palette.colors(palette = "Okabe-Ito")[7]
 median_curves <- lapply(pred_grouped$curves, apply, 2, stats::median)
 names(median_curves) <- as.character(pred_grouped$keys$group)
 curve_lines <- tibble::as_tibble(median_curves) |>
@@ -600,7 +598,7 @@ curve_points <- dec_nsec |>
 legend_labels <- c(plate_levels, "Pooled NSEC, decreasing")
 ggplot() +
   annotate("rect", xmin = pooled_q[2], xmax = pooled_q[3],
-           ymin = -Inf, ymax = Inf, fill = nsec_col, alpha = 0.15) +
+           ymin = -Inf, ymax = Inf, fill = "#D55E00", alpha = 0.15) +
   geom_point(data = plates, aes(x = exp(log_x), y = y),
              colour = "grey60", alpha = 0.7) +
   geom_line(data = curve_lines, aes(x, y, colour = plate, linetype = plate),
@@ -610,7 +608,7 @@ ggplot() +
              aes(xintercept = x, colour = plate, linetype = plate),
              linewidth = 0.7) +
   scale_colour_manual(values = stats::setNames(
-    c(rep("black", length(plate_levels)), nsec_col), legend_labels
+    c(rep("black", length(plate_levels)), "#D55E00"), legend_labels
   )) +
   scale_linetype_manual(values = stats::setNames(c(seq_along(plate_levels), 1), legend_labels)) +
   scale_x_log10() + coord_cartesian(ylim = c(0, 1)) +
@@ -712,7 +710,7 @@ dplyr::bind_rows("nec parameter" = nec_rows,
   scale_x_log10() +
   scale_y_discrete(limits = rev(c("Single fit", plate_levels, "Plates pooled"))) +
   scale_colour_manual(values = c("nec parameter" = "grey40",
-                                 "NSEC, decreasing" = nsec_col)) +
+                                 "NSEC, decreasing" = "#D55E00")) +
   labs(x = "Concentration", y = NULL, colour = NULL) +
   theme_bw()
 ```

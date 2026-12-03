@@ -1025,7 +1025,6 @@ on_axis <- rye_pred$x_vec >= 0.6
 x_log <- exp(seq(log(0.6), log(30), length.out = 300))
 band <- apply(rye_pred$curves[[1]][, on_axis], 2, quantile, c(0.025, 0.975))
 stopifnot(max(band[2, ]) < rye$reference[2])
-nsec_col <- "#D55E00"
 op <- par(mar = c(4, 4, 1, 1))
 plot(rye_x, rye_data$rootl, log = "x", type = "n", xaxt = "n", las = 1,
      bty = "l", xlab = "Concentration", ylab = "Root length")
@@ -1034,16 +1033,16 @@ axis(1, at = c(x_zero, sort(unique(rye_data$conc))[-1]),
 polygon(c(rye_pred$x_vec[on_axis], rev(rye_pred$x_vec[on_axis])),
         c(band[1, ], rev(band[2, ])), col = "grey85", border = NA)
 rect(rye$conf.low[1], par("usr")[3], rye$conf.high[1], par("usr")[4],
-     col = adjustcolor(nsec_col, 0.2), border = NA)
+     col = adjustcolor("#D55E00", 0.2), border = NA)
 points(rye_x, rye_data$rootl, pch = 19, col = "grey50")
 lines(x_log, predict(fit, newdata = data.frame(conc = x_log)), lwd = 2)
 abline(h = rye$reference, lty = 2, col = "grey20")
 text(30, rye$reference, paste(rye$direction, "reference"), adj = c(1, -0.4),
      col = "grey20", cex = 0.8)
-abline(v = rye$estimate[1], col = nsec_col, lwd = 2)
+abline(v = rye$estimate[1], col = "#D55E00", lwd = 2)
 legend("bottomleft", bty = "n", cex = 0.85,
        legend = c("decreasing NSEC", "95% interval", "bootstrap 95% band"),
-       col = c(nsec_col, adjustcolor(nsec_col, 0.2), "grey85"),
+       col = c("#D55E00", adjustcolor("#D55E00", 0.2), "grey85"),
        lty = 1, lwd = c(2, 10, 10))
 par(op)
 ```

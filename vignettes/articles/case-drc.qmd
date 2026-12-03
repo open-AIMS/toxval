@@ -314,12 +314,10 @@ stopifnot(
 #| label: fig-nsec-ryegrass
 #| fig-cap: "@fig-bands-ryegrass with the decreasing NSEC from `nsec()` (vermillion line) and its 95% interval (vermillion shading), and the reference response used by `nsec()` (dotted line)."
 #| fig-height: 4
-# toxval draws a decreasing NSEC in Okabe-Ito vermillion.
-nsec_col <- palette.colors(palette = "Okabe-Ito")[7]
 p_ryegrass +
   annotate("rect", xmin = ns_dec$conf.low, xmax = ns_dec$conf.high,
-           ymin = -Inf, ymax = Inf, fill = nsec_col, alpha = 0.15) +
-  geom_vline(xintercept = ns_dec$estimate, colour = nsec_col, linewidth = 0.7) +
+           ymin = -Inf, ymax = Inf, fill = "#D55E00", alpha = 0.15) +
+  geom_vline(xintercept = ns_dec$estimate, colour = "#D55E00", linewidth = 0.7) +
   geom_hline(yintercept = ns_dec$reference, linetype = "dotted")
 ```
 
