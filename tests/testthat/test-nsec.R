@@ -329,7 +329,7 @@ test_that("nsec gives NA when no realisation has a finite control", {
 
   expect_warning(
     output <- nsec(pred),
-    "2 rows have excluded realisations that warrant a warning because their controls were non-finite"
+    "2 rows have excluded realisations \\(100% per row\\) because their controls were non-finite"
   )
   expect_equal(output$reference, c(NA_real_, NA_real_))
   expect_equal(output$estimate, c(NA_real_, NA_real_))

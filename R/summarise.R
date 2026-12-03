@@ -313,6 +313,26 @@ xform_decreasing <- function(xform, x_vec) {
   isTRUE(length(ends) == 2 && ends[2] < ends[1])
 }
 
+#' Format a share without rounding a nonzero share to zero or a partial share to one
+#' @noRd
+format_share <- function(share) {
+  percent <- sprintf("%.1f", 100 * share)
+  if (share > 0 && percent == "0.0") {
+    return("<0.1%")
+  }
+  if (share < 1 && percent == "100.0") {
+    return(">99.9%")
+  }
+  paste0(sub("\\.0$", "", percent), "%")
+}
+
+#' Format the bounds of the shares in flagged rows
+#' @noRd
+format_share_range <- function(shares) {
+  bounds <- vapply(range(shares), format_share, character(1))
+  paste(unique(bounds), collapse = " to ")
+}
+
 #' Warn once for censored quantiles and excluded realisations
 #'
 #' @param result The result rows, before their toxval class is assigned.
@@ -333,6 +353,7 @@ warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
   lines <- character()
   if (any(censored)) {
     n <- sum(censored)
+    share <- format_share_range(result$censored[censored])
     lines <- c(
       lines,
       paste0(
@@ -341,8 +362,10 @@ warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
         " a reported interval limit at the ",
         if (extrapolated) "extrapolation" else "evaluated",
         " range boundary ",
-        "(the highest concentration, after `xform`) because some ",
-        "realisations did not cross within that range; see the ",
+        "(the highest concentration, after `xform`) because ",
+        share,
+        if (n == 1) " of its realisations" else " of realisations per row",
+        " did not cross within that range; see the ",
         "`censored` column. Consider ",
         if (extrapolated) {
           "a higher `extrapolate` limit."
@@ -354,6 +377,7 @@ warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
   }
   if (any(excluded)) {
     n <- sum(excluded)
+    share <- format_share_range(result$excluded[excluded])
     reason <- if (identical(result$metric[[1]], "nsec")) {
       "their controls were non-finite"
     } else {
@@ -364,7 +388,9 @@ warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
       paste0(
         n,
         if (n == 1) " row has" else " rows have",
-        " excluded realisations that warrant a warning because ",
+        " excluded realisations (",
+        share,
+        if (n == 1) ") because " else " per row) because ",
         reason,
         "; see the ",
         "`excluded` column."

@@ -927,7 +927,7 @@ test_that("a continuous fit with a negative control warns when both directions a
 
   expect_warning(
     result <- ecx(fit, n_boot = 100, seed = 42),
-    "2 rows have excluded realisations that warrant a warning.*`excluded` column"
+    "2 rows have excluded realisations \\(100% per row\\).*`excluded` column"
   )
   expect_equal(result$excluded, c(1, 1))
   expect_true(all(is.na(result$estimate)))

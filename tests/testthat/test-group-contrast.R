@@ -106,7 +106,7 @@ test_that("censored pairs rank above finite contrasts and warn at a limit", {
   ))
   expect_warning(
     out <- group_contrast(source, c("A", "B")),
-    "`censored` column"
+    "25% of paired realisations per row\\); see the `censored` column"
   )
   ratio <- contrast_row(out, "ratio")
   difference <- contrast_row(out, "difference")
@@ -180,7 +180,7 @@ test_that("two censored terms are excluded from both contrasts", {
   ))
   expect_warning(
     out <- group_contrast(source, c("A", "B")),
-    "`excluded` column"
+    "25% per row\\); see the `excluded` column"
   )
   for (contrast in c("ratio", "difference")) {
     row <- contrast_row(out, contrast)
