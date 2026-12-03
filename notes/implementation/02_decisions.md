@@ -1156,6 +1156,21 @@ the estimate is found. Its NSEC reference is the quantile of the averaged
 controls. All three methods use T41's common grid; `range` keeps the original
 span and `extrapolate` extends the crossing search.
 
+
+## T50 — syntax of the vignettes and case studies (#129)
+
+Settled 2026-12-03 (RF), on PR #131.
+
+The case studies in `vignettes/articles/` handle data with `dplyr` and `tidyr`
+and draw their figures with `ggplot2`, joined by the native pipe `|>`. The two
+definition vignettes are built with the package. They use `dplyr` for tables,
+because it is in Imports, and keep base graphics for their figures, so that
+they need no Suggests package other than `drc`. No package is added: `dplyr`
+and `tibble` are in Imports, and `tidyr`, `ggplot2` and `scales` are in
+Suggests. Neither `purrr` nor the `tidyverse` package is used. Operations on the
+matrices of realisations in a `toxval_pred` stay in base R until #130 is
+decided.
+
 ## Still to decide
 
 Listed so they are not mistaken for oversights.
