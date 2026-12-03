@@ -138,7 +138,6 @@ kept, so the stored file contains a quarter of them.
 #| label: weights
 weights <- ametryn_set$mod_stats[, c("model", "wi")]
 weights <- weights[order(weights$wi, decreasing = TRUE), ]
-wi <- setNames(weights$wi, weights$model)
 knitr::kable(
   weights,
   digits = 3,
@@ -152,6 +151,7 @@ knitr::kable(
 #| include: false
 draws_per_model <- unique(stored$provenance$draws_per_model)
 stopifnot(length(draws_per_model) == 1)
+wi <- setNames(weights$wi, weights$model)
 top_two <- weights$model[1:2]
 nec_models <- grep("^nec", weights$model, value = TRUE)
 top_names <- paste0("`", top_two, "`")
