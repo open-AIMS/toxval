@@ -119,6 +119,22 @@ test_that("censored pairs rank above finite contrasts and warn at a limit", {
   expect_true(is.infinite(difference$draws[[1]]$value.draw[4]))
 })
 
+test_that("one censored contrast limit gives its single share", {
+  x <- 0:10
+  a <- 10 - outer(5 / c(2, 4, 6, 12.5), x)
+  b <- rbind(10 - 5 * x, 10 - 5 * x / 2, 10 - 5 * x / 3, 4 - x)
+  source <- suppressWarnings(ecx(
+    contrast_pred(a, b),
+    type = "direct",
+    reference = 5,
+    draws = TRUE
+  ))
+  expect_warning(
+    group_contrast(source, c("A", "B")),
+    "1 row has a reported interval limit among censored contrasts \\(25% of paired realisations\\)"
+  )
+})
+
 test_that("a censored denominator supplies lower contrast bounds", {
   x <- 0:10
   a <- 10 - outer(5 / c(2, 4, 6, 12.5), x)
@@ -200,9 +216,10 @@ test_that("zero denominators exclude ratios without discarding differences", {
     reference = 5,
     draws = TRUE
   ))
+  source <- source[source$direction == "decreasing", ]
   expect_warning(
     out <- group_contrast(source, c("A", "B")),
-    "`excluded` column"
+    "1 row has excluded paired realisations \\(25%\\); see the `excluded` column"
   )
   ratio <- contrast_row(out, "ratio")
   difference <- contrast_row(out, "difference")

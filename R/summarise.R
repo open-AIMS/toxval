@@ -313,7 +313,9 @@ xform_decreasing <- function(xform, x_vec) {
   isTRUE(length(ends) == 2 && ends[2] < ends[1])
 }
 
-#' Format a share without rounding a nonzero share to zero or a partial share to one
+#' Format a proportion as a percentage that never rounds to 0% or 100%
+#' @param share A proportion between 0 and 1, inclusive.
+#' @return A string such as "33.3%", "<0.1%" or ">99.9%".
 #' @noRd
 format_share <- function(share) {
   percent <- sprintf("%.1f", 100 * share)
@@ -326,7 +328,10 @@ format_share <- function(share) {
   paste0(sub("\\.0$", "", percent), "%")
 }
 
-#' Format the bounds of the shares in flagged rows
+#' Format the lowest and highest of several proportions
+#' @param shares Proportions between 0 and 1, inclusive.
+#' @return Two formatted bounds separated by " to ", or one percentage when
+#'   both bounds format alike.
 #' @noRd
 format_share_range <- function(shares) {
   bounds <- vapply(range(shares), format_share, character(1))

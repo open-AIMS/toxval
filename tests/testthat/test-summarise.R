@@ -615,10 +615,10 @@ test_that("partial exclusion warns in one line per kind", {
   expect_equal(result$excluded, c(1 / 3, 1 / 3))
 })
 
-test_that("warning shares cover only flagged rows and retain small nonzero shares", {
+test_that("censored warning share range covers only flagged rows", {
   result <- data.frame(
     metric = rep("ecx", 3),
-    censored = c(0.00001, 0.99999, 0.4),
+    censored = c(0.2, 0.3, 0.9),
     excluded = c(0, 0, 0)
   )
   summaries <- list(
@@ -628,23 +628,38 @@ test_that("warning shares cover only flagged rows and retain small nonzero share
   )
   expect_warning(
     warn_censored(result, "metric", summaries),
-    "2 rows have.*<0.1% to >99.9% of realisations per row"
+    "2 rows have.*20% to 30% of realisations per row"
   )
   expect_identical(format_share_range(c(0.5, 0.5)), "50%")
   expect_identical(format_share(0), "0%")
   expect_identical(format_share(1), "100%")
+  expect_identical(format_share(0.00001), "<0.1%")
+  expect_identical(format_share(0.99999), ">99.9%")
 })
 
-test_that("excluded warning gives the per-row share without rounding its bounds", {
+test_that("excluded warning share range covers only flagged rows", {
   result <- data.frame(
-    metric = rep("nsec", 2),
-    censored = c(0, 0),
-    excluded = c(0.00001, 0.99999)
+    metric = rep("nsec", 3),
+    censored = c(0, 0, 0),
+    excluded = c(0.00001, 0.99999, 0)
   )
-  summaries <- list(list(censored = FALSE), list(censored = FALSE))
+  summaries <- rep(list(list(censored = FALSE)), 3)
   expect_warning(
     warn_censored(result, "metric", summaries),
     "2 rows have excluded realisations \\(<0.1% to >99.9% per row\\)"
+  )
+})
+
+test_that("one-row excluded warning gives its single share", {
+  result <- data.frame(
+    metric = rep("nsec", 2),
+    censored = c(0, 0),
+    excluded = c(0.25, 0)
+  )
+  summaries <- rep(list(list(censored = FALSE)), 2)
+  expect_warning(
+    warn_censored(result, "metric", summaries),
+    "1 row has excluded realisations \\(25%\\) because their controls were non-finite"
   )
 })
 
