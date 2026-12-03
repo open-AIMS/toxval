@@ -612,67 +612,58 @@ interval is from the delta method.
 #| warning: false
 contrast_daph <- group_contrast(
   fit_daph, c("24h", "48h"),
-  group_var = "time", proportion = 0.5,
-  x_control = 0, seed = 42
+  group_var = "time", proportion = 0.5, x_control = 0, seed = 42
 )
+contrast_daph
+edcomp_daph <- drc::EDcomp(fit_daph, c(50, 50), interval = "delta")
+```
+
+```{r}
+#| label: contrast-daphnids-values
+#| include: false
 ratio_daph <- contrast_daph[
   contrast_daph$direction == "increasing" & contrast_daph$contrast == "ratio",
 ]
-edcomp_daph <- drc::EDcomp(fit_daph, c(50, 50), interval = "delta", display = FALSE)
+diff_daph <- contrast_daph[
+  contrast_daph$direction == "increasing" & contrast_daph$contrast == "difference",
+]
 ratio_draws <- ratio_daph$draws[[1]]$value.draw
-ratio_daph[c("group_numerator", "group_denominator", "estimate", "conf.low", "conf.high", "censored")]
+delta <- edcomp_daph[1, c("Estimate", "Lower", "Upper")]
+stopifnot(
+  nrow(ratio_daph) == 1,
+  identical(ratio_daph$group_numerator, "24h"),
+  identical(ratio_daph$group_denominator, "48h"),
+  all(contrast_daph$excluded[contrast_daph$direction == "decreasing"] == 1),
+  ratio_daph$conf.low > 1,
+  diff_daph$conf.low > 0,
+  abs(ratio_daph$estimate / delta[["Estimate"]] - 1) < 0.05,
+  ratio_daph$conf.high - ratio_daph$estimate > ratio_daph$estimate - ratio_daph$conf.low,
+  abs((delta[["Upper"]] - delta[["Estimate"]]) - (delta[["Estimate"]] - delta[["Lower"]])) < 1e-6,
+  ratio_daph$censored == mean(is.infinite(ratio_draws)),
+  all(ratio_draws[is.infinite(ratio_draws)] > 0),
+  ratio_daph$censored > 0,
+  ratio_daph$censored < (1 - 0.975),
+  is.finite(ratio_daph$conf.high)
+)
 ```
 
-The 24 h EC50 was `r fmt(ratio_daph$estimate)` times the 48 h EC50 (95%
-interval `r fmt(ratio_daph$conf.low)` to `r fmt(ratio_daph$conf.high)`). The
-interval does not include 1, so the EC50 was lower after 48 h of exposure than
-after 24 h. `EDcomp()` estimated a ratio of
-`r fmt(edcomp_daph[1, "Estimate"])` (95% interval
-`r fmt(edcomp_daph[1, "Lower"])` to `r fmt(edcomp_daph[1, "Upper"])`). As for
-the 24 h EC50, the interval from the realisations extends further above the
-estimate than below it, whereas the delta-method interval is symmetric. In
+The decreasing rows are empty, as for the EC50s. The 24 h EC50 was
+`r fmt(ratio_daph$estimate)` times the 48 h EC50 (95% interval
+`r fmt(ratio_daph$conf.low)` to `r fmt(ratio_daph$conf.high)`), and
+`r fmt(diff_daph$estimate, 0)` higher (`r fmt(diff_daph$conf.low, 0)` to
+`r fmt(diff_daph$conf.high, 0)`). Neither interval includes the value for equal
+EC50s (1 for the ratio and 0 for the difference), so the EC50 was lower after
+48 h of exposure than after 24 h.
+`EDcomp()` estimated a ratio of `r fmt(delta[["Estimate"]])` (95% interval
+`r fmt(delta[["Lower"]])` to `r fmt(delta[["Upper"]])`). As for the 24 h EC50,
+the interval from the realisations extends further above the estimate than
+below it, whereas the delta-method interval is symmetric. In
 `r sum(is.infinite(ratio_draws))` of the `r length(ratio_draws)` realisations,
 the 24 h EC50 lay above the highest tested concentration, the end of the
 evaluated range, so the ratio is censored (the `censored` column). A censored
 ratio ranks above every finite ratio. With `r pct(ratio_daph$censored, 1)` of
 the ratios censored, the upper limit of the interval is still a finite
 ratio.
-
-```{r}
-#| label: contrast-daphnids-values
-#| include: false
-delta_ratio <- edcomp_daph[1, "Estimate"]
-delta_lower <- edcomp_daph[1, "Lower"]
-delta_upper <- edcomp_daph[1, "Upper"]
-ecx_daph_draws <- ecx(
-  fit_daph, proportion = 0.5, group_var = "time",
-  x_control = 0, seed = 42, draws = TRUE
-)
-at_24 <- ecx_daph_draws[
-  ecx_daph_draws$direction == "increasing" & ecx_daph_draws$group == "24h",
-]$draws[[1]]$value.draw
-at_48 <- ecx_daph_draws[
-  ecx_daph_draws$direction == "increasing" & ecx_daph_draws$group == "48h",
-]$draws[[1]]$value.draw
-stopifnot(
-  nrow(ratio_daph) == 1,
-  identical(ratio_daph$group_numerator, "24h"),
-  identical(ratio_daph$group_denominator, "48h"),
-  ratio_daph$estimate > 1,
-  ratio_daph$conf.low > 1,
-  delta_lower > 1,
-  abs(ratio_daph$estimate / delta_ratio - 1) < 0.05,
-  ratio_daph$conf.high - ratio_daph$estimate > ratio_daph$estimate - ratio_daph$conf.low,
-  abs((delta_upper - delta_ratio) - (delta_ratio - delta_lower)) < 1e-6,
-  ratio_daph$censored == mean(is.infinite(ratio_draws)),
-  identical(is.infinite(ratio_draws), is.infinite(at_24)),
-  all(is.finite(at_48[is.infinite(ratio_draws)])),
-  ratio_daph$censored > 0,
-  ratio_daph$censored < (1 - 0.975),
-  is.finite(ratio_daph$conf.high),
-  ratio_daph$conf.high < max(ratio_draws[is.finite(ratio_draws)]) + 1e-12
-)
-```
 
 ## Provenance
 

@@ -225,24 +225,24 @@ group_contrast <- function(
         prob_vals,
         !is.na(first$estimate) && !is.na(second$estimate)
       )
+      # Keep the estimate columns before the descriptors, as in ecx() and
+      # nsec() results, so that a printed result shows them.
       row <- first[intersect(
-        c(
-          "metric",
-          "direction",
-          "response",
-          "proportion",
-          "sig_val",
-          "type",
-          "anchor"
-        ),
+        c("metric", "direction", "response"),
         names(first)
       )]
-      row$group_numerator <- groups[1]
-      row$group_denominator <- groups[2]
       row$contrast <- contrast
       row$estimate <- summary$quantiles[1]
       row$conf.low <- summary$quantiles[2]
       row$conf.high <- summary$quantiles[3]
+      for (col in intersect(
+        c("proportion", "sig_val", "type", "anchor"),
+        names(first)
+      )) {
+        row[[col]] <- first[[col]]
+      }
+      row$group_numerator <- groups[1]
+      row$group_denominator <- groups[2]
       row$censored <- mean(censored)
       row$excluded <- mean(excluded)
       row$draws <- list(tibble::tibble(.draw = a$.draw, value.draw = values))

@@ -314,6 +314,10 @@ test_that("daphnids EC50 agrees with EDcomp within method and Monte Carlo error"
   ))
   from_result <- suppressWarnings(group_contrast(source, c("24h", "48h")))
   expect_identical(from_fit, from_result)
+  expect_identical(
+    names(from_fit)[1:6],
+    c("metric", "direction", "contrast", "estimate", "conf.low", "conf.high")
+  )
   ratio <- contrast_row(from_fit, "ratio", direction = "increasing")
   invisible(capture.output(
     delta <- drc::EDcomp(fit, c(50, 50), interval = "delta")
