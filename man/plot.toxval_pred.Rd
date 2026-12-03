@@ -14,6 +14,7 @@
   curve = c("band", "line", "none"),
   interval = c("band", "lines"),
   reference = c("metric", "black", "none"),
+  legend = c("bottom", "top", "left", "right", "none"),
   panel_labels = NULL,
   ncol = NULL,
   free_y = TRUE,
@@ -37,6 +38,7 @@
   curve = c("band", "line", "none"),
   interval = c("band", "lines"),
   reference = c("metric", "black", "none"),
+  legend = c("bottom", "top", "left", "right", "none"),
   panel_labels = NULL,
   ncol = NULL,
   free_y = TRUE,
@@ -72,6 +74,10 @@ limit lines. An interval with a censored upper limit has dashed limits.}
 
 \item{reference}{Draw NSEC references in the estimate colour (\code{"metric"}),
 in black (\code{"black"}), or omit them (\code{"none"}).}
+
+\item{legend}{Position of the estimate key: \code{"bottom"} (default), \code{"top"},
+\code{"left"} or \code{"right"}. \code{"none"} omits it. Base graphics draws one key outside
+all panels; \code{autoplot()} uses a ggplot colour legend.}
 
 \item{panel_labels}{Optional unique display labels, one per row of \code{x$keys}.
 They do not change how estimates or observations match the curves.}
@@ -110,6 +116,8 @@ drawn with \code{interval = "lines"}. A dotted horizontal line is the NSEC
 reference, and a grey dotted vertical line ends the tested range when the
 prediction grid was extended. Colours distinguish metric, direction and,
 when needed, type. \code{\link[=toxval_plot_colours]{toxval_plot_colours()}} gives the standard colour key.
+A legend identifies the visible estimate lines. Its entries do not include
+interval shading, NSEC reference lines or the tested-range limit.
 
 \code{xform} must give finite, increasing coordinates. For a decreasing
 transformation, transform the predictor and fit the model on that scale

@@ -244,6 +244,95 @@ test_that("metric proportions and types receive distinct valid colours", {
   expect_equal(length(unique(marks$colour)), 2)
 })
 
+test_that("the estimate key uses visible labels and the assigned colours", {
+  skip_if_not_installed("ggplot2")
+  for (kind in c("single", "grouped", "multi")) {
+    pred <- plot_pred(kind)
+    est <- plot_estimate(pred, pooled = kind == "grouped")
+    p <- ggplot2::autoplot(pred, estimates = est)
+    scale <- ggplot2::ggplot_build(p)$plot$scales$get_scales("colour")
+    expect_equal(scale$breaks, "NSEC decreasing")
+    expect_equal(scale$map(scale$breaks), "#D55E00")
+    expect_identical(p$theme$legend.position, "bottom")
+    expect_identical(
+      (p + ggplot2::labs(colour = "Estimate"))$labels$colour,
+      "Estimate"
+    )
+    estimate_lines <- Filter(
+      function(layer) {
+        identical(layer$geom, ggplot2::GeomVline) &&
+          is.null(layer$aes_params$linetype)
+      },
+      p$layers
+    )
+    expect_true(all(vapply(
+      estimate_lines,
+      function(layer) "colour" %in% names(layer$mapping),
+      logical(1)
+    )))
+  }
+
+  pred <- plot_pred()
+  d <- as.data.frame(plot_estimate(pred))
+  d$metric <- "ecx"
+  d$proportion <- 0.1
+  d$type <- "absolute"
+  d <- d[rep(1, 3), ]
+  d$type <- c("absolute", "relative", "absolute")
+  d$estimate <- c(0.5, 1, NA_real_)
+  est <- new_toxval(d, pred$meta)
+  p <- ggplot2::autoplot(pred, estimates = est)
+  scale <- ggplot2::ggplot_build(p)$plot$scales$get_scales("colour")
+  expect_equal(
+    scale$breaks,
+    c("EC10 decreasing (absolute)", "EC10 decreasing (relative)")
+  )
+  expect_equal(length(unique(scale$map(scale$breaks))), 2)
+  expect_equal(
+    scale$map(scale$breaks),
+    unique(
+      prepare_toxval_plot(
+        pred,
+        est,
+        NULL,
+        identity,
+        c(0.5, 0.025, 0.975)
+      )$marks$colour
+    )
+  )
+})
+
+test_that("the key can be moved or omitted without changing the marks", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred("grouped")
+  est <- plot_estimate(pred, pooled = TRUE)
+  with_key <- record_base_plot(pred, est)
+  without_key <- record_base_plot(pred, est, legend = "none")
+  expect_gt(
+    length(serialize(with_key$plot, NULL)),
+    length(serialize(without_key$plot, NULL))
+  )
+  for (position in c("top", "left", "right")) {
+    drawing <- record_base_plot(pred, est, legend = position)
+    expect_s3_class(drawing$plot, "recordedplot")
+    expect_identical(drawing$before, drawing$after)
+    p <- ggplot2::autoplot(pred, estimates = est, legend = position)
+    expect_identical(p$theme$legend.position, position)
+  }
+  p <- ggplot2::autoplot(pred, estimates = est, legend = "none")
+  expect_identical(p$scales$get_scales("colour")$guide, "none")
+  expect_identical(p$theme$legend.position, "none")
+  expect_null(ggplot2::autoplot(pred)$scales$get_scales("colour"))
+  expect_error(
+    record_base_plot(pred, est, legend = "middle"),
+    "'arg' should be one of"
+  )
+  expect_error(
+    ggplot2::autoplot(pred, estimates = est, legend = "middle"),
+    "'arg' should be one of"
+  )
+})
+
 test_that("a grid-end limit is dashed only when censored", {
   pred <- plot_pred()
   est <- plot_estimate(pred, censored = TRUE)

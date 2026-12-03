@@ -10,6 +10,8 @@
 #' reference, and a grey dotted vertical line ends the tested range when the
 #' prediction grid was extended. Colours distinguish metric, direction and,
 #' when needed, type. [toxval_plot_colours()] gives the standard colour key.
+#' A legend identifies the visible estimate lines. Its entries do not include
+#' interval shading, NSEC reference lines or the tested-range limit.
 #'
 #' `xform` must give finite, increasing coordinates. For a decreasing
 #' transformation, transform the predictor and fit the model on that scale
@@ -34,6 +36,9 @@
 #'   limit lines. An interval with a censored upper limit has dashed limits.
 #' @param reference Draw NSEC references in the estimate colour (`"metric"`),
 #'   in black (`"black"`), or omit them (`"none"`).
+#' @param legend Position of the estimate key: `"bottom"` (default), `"top"`,
+#'   `"left"` or `"right"`. `"none"` omits it. Base graphics draws one key outside
+#'   all panels; `autoplot()` uses a ggplot colour legend.
 #' @param panel_labels Optional unique display labels, one per row of `x$keys`.
 #'   They do not change how estimates or observations match the curves.
 #' @param ncol Number of panel columns. Defaults to the ceiling of the square
@@ -60,6 +65,7 @@ plot.toxval_pred <- function(
   curve = c("band", "line", "none"),
   interval = c("band", "lines"),
   reference = c("metric", "black", "none"),
+  legend = c("bottom", "top", "left", "right", "none"),
   panel_labels = NULL,
   ncol = NULL,
   free_y = TRUE,
@@ -76,6 +82,7 @@ plot.toxval_pred <- function(
   curve <- match.arg(curve)
   interval <- match.arg(interval)
   reference <- match.arg(reference)
+  legend <- match.arg(legend)
   data_style <- match.arg(data_style)
   prepared <- prepare_toxval_plot(
     x,
@@ -87,9 +94,22 @@ plot.toxval_pred <- function(
   )
   n <- length(prepared$curves)
   ncol <- plot_ncol(ncol, n)
-  if (n > 1L) {
+  legend_rows <- unique(prepared$marks[
+    is.finite(prepared$marks$estimate),
+    c("label", "colour"),
+    drop = FALSE
+  ])
+  draw_legend <- legend != "none" && nrow(legend_rows) > 0L
+  if (n > 1L || draw_legend) {
     old <- graphics::par(no.readonly = TRUE)
     on.exit(graphics::par(old), add = TRUE)
+  }
+  if (draw_legend) {
+    margin <- c(bottom = 0, left = 0, top = 0, right = 0)
+    margin[legend] <- if (legend %in% c("bottom", "top")) 4 else 11
+    graphics::par(oma = pmax(old$oma, margin))
+  }
+  if (n > 1L) {
     graphics::par(mfrow = c(ceiling(n / ncol), ncol))
   }
   y_ranges <- lapply(seq_len(n), function(i) {
@@ -209,6 +229,50 @@ plot.toxval_pred <- function(
       graphics::abline(v = prepared$tested_end, col = "grey40", lty = 3)
     }
   }
+  if (draw_legend) {
+    graphics::par(xpd = NA)
+    horizontal <- legend %in% c("bottom", "top")
+    graphics::legend(
+      x = graphics::grconvertX(
+        if (horizontal) {
+          0.5
+        } else if (legend == "left") {
+          0.01
+        } else {
+          0.99
+        },
+        from = "ndc",
+        to = "user"
+      ),
+      y = graphics::grconvertY(
+        if (horizontal) {
+          if (legend == "bottom") 0.01 else 0.99
+        } else {
+          0.5
+        },
+        from = "ndc",
+        to = "user"
+      ),
+      legend = legend_rows$label,
+      col = legend_rows$colour,
+      lwd = 2,
+      ncol = if (horizontal) min(2L, nrow(legend_rows)) else 1L,
+      xjust = if (horizontal) {
+        0.5
+      } else if (legend == "left") {
+        0
+      } else {
+        1
+      },
+      yjust = if (horizontal) {
+        if (legend == "bottom") 0 else 1
+      } else {
+        0.5
+      },
+      cex = 0.8,
+      bty = "n"
+    )
+  }
   invisible(x)
 }
 
@@ -223,6 +287,7 @@ autoplot.toxval_pred <- function(
   curve = c("band", "line", "none"),
   interval = c("band", "lines"),
   reference = c("metric", "black", "none"),
+  legend = c("bottom", "top", "left", "right", "none"),
   panel_labels = NULL,
   ncol = NULL,
   free_y = TRUE,
@@ -238,6 +303,7 @@ autoplot.toxval_pred <- function(
   curve <- match.arg(curve)
   interval <- match.arg(interval)
   reference <- match.arg(reference)
+  legend <- match.arg(legend)
   data_style <- match.arg(data_style)
   prepared <- prepare_toxval_plot(
     object,
@@ -251,6 +317,7 @@ autoplot.toxval_pred <- function(
   marks <- prepared$marks
   p <- ggplot2::ggplot(curves, ggplot2::aes(x = x, y = median))
   visible <- marks[is.finite(marks$estimate), , drop = FALSE]
+  legend_rows <- unique(visible[c("label", "colour")])
   if (interval == "band" && nrow(visible)) {
     solid <- visible[
       !visible$censored_limit &
@@ -314,8 +381,7 @@ autoplot.toxval_pred <- function(
     p <- p +
       ggplot2::geom_vline(
         data = mark,
-        ggplot2::aes(xintercept = estimate),
-        colour = mark$colour,
+        ggplot2::aes(xintercept = estimate, colour = label),
         linewidth = 0.7
       )
     if (
@@ -338,6 +404,14 @@ autoplot.toxval_pred <- function(
         linetype = "dotted"
       )
   }
+  if (nrow(legend_rows)) {
+    p <- p +
+      ggplot2::scale_colour_manual(
+        values = stats::setNames(legend_rows$colour, legend_rows$label),
+        breaks = legend_rows$label,
+        guide = if (legend == "none") "none" else "legend"
+      )
+  }
   if (length(prepared$curves) > 1L) {
     p <- p +
       ggplot2::facet_wrap(
@@ -356,9 +430,11 @@ autoplot.toxval_pred <- function(
   p +
     ggplot2::labs(
       x = if (is.null(xlab)) plot_xlab(object, xform) else xlab,
-      y = ylab
+      y = ylab,
+      colour = NULL
     ) +
-    ggplot2::theme_bw()
+    ggplot2::theme_bw() +
+    ggplot2::theme(legend.position = legend)
 }
 
 #' Okabe-Ito colours used for toxicity estimate marks
@@ -417,6 +493,22 @@ plot_base_label <- function(row) {
     toupper(row$metric)
   }
   paste(metric, row$direction)
+}
+
+#' @noRd
+plot_row_labels <- function(rows) {
+  base <- vapply(
+    seq_len(nrow(rows)),
+    function(i) plot_base_label(rows[i, ]),
+    character(1)
+  )
+  type <- ifelse(is.na(rows$type), "unspecified", rows$type)
+  multiple_types <- vapply(
+    base,
+    function(label) length(unique(type[base == label])) > 1L,
+    logical(1)
+  )
+  ifelse(multiple_types, paste0(base, " (", type, ")"), base)
 }
 
 #' @noRd
@@ -565,6 +657,7 @@ prepare_toxval_plot <- function(
     conf.low = numeric(),
     conf.high = numeric(),
     reference = numeric(),
+    label = character(),
     colour = character(),
     censored_limit = logical(),
     panel = factor(levels = levels(panel))
@@ -649,6 +742,7 @@ prepare_toxval_plot <- function(
       })
     )
     row_colours <- plot_row_colours(rows)
+    row_labels <- plot_row_labels(rows)
     unmatched <- integer()
     outside <- which(
       is.finite(rows$estimate) &
@@ -699,6 +793,7 @@ prepare_toxval_plot <- function(
           row$conf.low,
           row$conf.high,
           row$reference,
+          row_labels[i],
           row_colours[i],
           censored_limit,
           panel[j]
@@ -733,5 +828,6 @@ utils::globalVariables(c(
   "conf.high",
   "limit",
   "estimate",
+  "label",
   "reference"
 ))
