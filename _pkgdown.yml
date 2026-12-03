@@ -15,10 +15,12 @@ reference:
   contents:
   - group_contrast
   - exceedance
-- title: Predictions and results
+- title: Predictions and plots
   contents:
   - toxval_predict
   - new_toxval_pred
+  - plot.toxval_pred
+  - toxval_plot_colours
   - toxval_params
 - title: Data and package
   contents:

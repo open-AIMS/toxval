@@ -54,78 +54,11 @@ decreasing <- function(x, proportion = NULL) {
 ```{r}
 #| label: figure-helpers
 #| include: false
-# Okabe-Ito colours: one per estimate, and three more for a second, third and
-# fourth definition of an estimate where several are drawn together
-col_ec10 <- "#0072B2"
-col_ec50 <- "#56B4E9"
-col_nsec <- "#D55E00"
+col_ec10 <- toxval_plot_colours()[["EC10 decreasing"]]
+col_ec50 <- toxval_plot_colours()[["EC50 decreasing"]]
+col_nsec <- toxval_plot_colours()[["NSEC decreasing"]]
 col_def <- c("#009E73", "#CC79A7", "#E69F00")
-# the end points are set exactly, because exp(log(to)) can exceed `to` by a
-# rounding error, and approx() then returns NA there, which splits a polygon
-log_seq <- function(from, to, n = 600) {
-  x <- exp(seq(log(from), log(to), length.out = n))
-  x[c(1, n)] <- c(from, to)
-  x
-}
-# the median and 95 per cent band of realisations (rows) over a grid, read at x
-# by linear interpolation on log concentration, as the estimates search the
-# fitted scale; lines() on the grid would join points straight on a log axis
-curve_band <- function(x_vec, curves, x) {
-  q <- apply(curves, 2, stats::quantile, c(0.5, 0.025, 0.975))
-  apply(q, 1, function(b) stats::approx(log(x_vec), b, log(x))$y)
-}
-draw_axes <- function(xlim, ylim = c(0, 0.75),
-                      ylab = "Maximum effective quantum yield", ...) {
-  plot(
-    NULL,
-    xlim = xlim,
-    ylim = ylim,
-    log = "x",
-    xlab = "Concentration (µg/L)",
-    ylab = ylab,
-    ...
-  )
-}
-draw_data <- function(xlim) {
-  keep <- ametryn$concentration >= xlim[1] & ametryn$concentration <= xlim[2]
-  points(
-    ametryn$concentration[keep],
-    ametryn$fvfm[keep],
-    pch = 16,
-    col = grDevices::adjustcolor("black", 0.4)
-  )
-}
-draw_band <- function(x_vec, curves, xlim) {
-  x <- log_seq(max(xlim[1], min(x_vec)), min(xlim[2], max(x_vec)))
-  b <- curve_band(x_vec, curves, x)
-  polygon(
-    c(x, rev(x)),
-    c(b[, 2], rev(b[, 3])),
-    col = grDevices::adjustcolor("grey50", 0.3),
-    border = NA
-  )
-  lines(x, b[, 1], lwd = 2)
-}
-# an interval as a shaded band, drawn before the curve so the curve stays on top
-mark_band <- function(low, high, col) {
-  usr <- par("usr")
-  rect(
-    low,
-    usr[3],
-    high,
-    usr[4],
-    col = grDevices::adjustcolor(col, 0.2),
-    border = NA
-  )
-}
-# an estimate as a solid line, with its interval as dashed lines where bands of
-# several definitions would overlap and hide each other
-mark_line <- function(estimate, col, low = NULL, high = NULL, lty = 1) {
-  if (!is.null(low)) {
-    abline(v = c(low, high), col = col, lty = 2, lwd = 1.5)
-  }
-  abline(v = estimate, col = col, lty = lty, lwd = 2)
-}
+plot_data <- function() data.frame(x = ametryn$concentration, y = ametryn$fvfm)
 ```
 
 ```{r}
@@ -291,28 +224,14 @@ equation.
 #| echo: false
 #| fig-cap: "The ametryn series (grey points), with the posterior median of the model-averaged curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of the model set, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale."
 #| fig-height: 4
-band <- apply(pred_set$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975))
-# the same calls as under *A model set*; set-values checks that the two agree
 fig_set_ecx <- ecx(pred_set, proportion = c(0.1, 0.5))
 fig_set_nsec <- nsec(pred_set)
-fig_marks <- list(
-  list(row = decreasing(fig_set_ecx, 0.1), col = col_ec10),
-  list(row = decreasing(fig_set_ecx, 0.5), col = col_ec50),
-  list(row = decreasing(fig_set_nsec), col = col_nsec)
-)
-xlim <- range(pred_set$x_vec)
-draw_axes(xlim)
-for (m in fig_marks) mark_band(m$row$conf.low, m$row$conf.high, m$col)
-draw_band(pred_set$x_vec, pred_set$curves[[1]], xlim)
-draw_data(xlim)
-for (m in fig_marks) mark_line(m$row$estimate, m$col)
-legend(
-  "topright",
-  c("EC10", "EC50", "NSEC"),
-  col = c(col_ec10, col_ec50, col_nsec),
-  lwd = 2,
-  bty = "n"
-)
+band <- apply(pred_set$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975))
+plot(pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
+     reference = "none", data = plot_data(), log = "x", xlab = "Concentration (µg/L)",
+     ylab = "Maximum effective quantum yield", ylim = c(0, 0.75))
+legend("topright", c("EC10", "EC50", "NSEC"),
+       col = c(col_ec10, col_ec50, col_nsec), lwd = 2, bty = "n")
 ```
 
 ```{r}
@@ -410,23 +329,11 @@ default that sets it, is described in the
 #| fig-cap: "The ametryn series (grey points), with the posterior median of the `ecx4param` curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of `ecx4param`, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale."
 #| fig-height: 4
 pred_single <- toxval_predict(ametryn_single)
-xlim <- range(pred_single$x_vec)
-draw_axes(xlim)
-mark_band(s_ec10$conf.low, s_ec10$conf.high, col_ec10)
-mark_band(s_ec50$conf.low, s_ec50$conf.high, col_ec50)
-mark_band(s_nsec$conf.low, s_nsec$conf.high, col_nsec)
-draw_band(pred_single$x_vec, pred_single$curves[[1]], xlim)
-draw_data(xlim)
-mark_line(s_ec10$estimate, col_ec10)
-mark_line(s_ec50$estimate, col_ec50)
-mark_line(s_nsec$estimate, col_nsec)
-legend(
-  "topright",
-  c("EC10", "EC50", "NSEC"),
-  col = c(col_ec10, col_ec50, col_nsec),
-  lwd = 2,
-  bty = "n"
-)
+plot(pred_single, estimates = list(single_ecx, single_nsec),
+     reference = "none", data = plot_data(), log = "x", xlab = "Concentration (µg/L)",
+     ylab = "Maximum effective quantum yield", ylim = c(0, 0.75))
+legend("topright", c("EC10", "EC50", "NSEC"),
+       col = c(col_ec10, col_ec50, col_nsec), lwd = 2, bty = "n")
 ```
 
 ```{r}
@@ -784,42 +691,28 @@ toxval (@fig-comparison).
 layout(matrix(c(1, 2, 3, 4, 5, 5), 3, byrow = TRUE), heights = c(1, 1, 0.3))
 op <- par(mar = c(4, 4, 2, 0.5), cex = 0.8)
 panels <- list(
-  list(row = "EC10, model set", pred = pred_set, col = col_ec10, xlim = c(0.1, 1)),
-  list(row = "EC50, model set", pred = pred_set, col = col_ec50, xlim = c(0.5, 3)),
-  list(row = "NSEC, model set", pred = pred_set, col = col_nsec, xlim = c(0.1, 1)),
-  list(row = "NSEC, ecx4param", pred = pred_single, col = col_nsec, xlim = c(0.1, 1))
+  list(row = "EC10, model set", pred = pred_set, xlim = c(0.1, 1)),
+  list(row = "EC50, model set", pred = pred_set, xlim = c(0.5, 3)),
+  list(row = "NSEC, model set", pred = pred_set, xlim = c(0.1, 1)),
+  list(row = "NSEC, ecx4param", pred = pred_single, xlim = c(0.1, 1))
 )
 for (p in panels) {
-  r <- rows[[p$row]]
-  draw_axes(p$xlim, main = p$row)
-  draw_band(p$pred$x_vec, p$pred$curves[[1]], p$xlim)
-  draw_data(p$xlim)
-  marks <- list(
-    list(v = c(r$tv$estimate, r$tv$conf.low, r$tv$conf.high), col = p$col)
-  )
+  tv <- rows[[p$row]]$tv
+  plot(p$pred, estimates = tv, data = plot_data(), interval = "lines",
+       reference = "none", log = "x", xlim = p$xlim,
+       xlab = "Concentration (µg/L)",
+       ylab = "Maximum effective quantum yield", ylim = c(0, 0.75), main = p$row)
   if (p$row == "NSEC, model set") {
-    marks <- c(marks, list(list(v = nec_summary, col = col_def[1])))
+    abline(v = nec_summary[2:3], col = col_def[1], lty = 2)
+    abline(v = nec_summary[1], col = col_def[1], lwd = 2)
   }
-  for (k in marks) mark_line(k$v[1], k$col, k$v[2], k$v[3])
 }
 par(mar = c(0, 0, 0, 0))
 plot.new()
-legend(
-  "center",
-  c(
-    "EC10, toxval",
-    "EC50, toxval",
-    "NSEC, toxval",
-    "N(S)EC, bayesnec::nec()",
-    "95 per cent interval"
-  ),
-  col = c(col_ec10, col_ec50, col_nsec, col_def[1], "black"),
-  lty = c(1, 1, 1, 1, 2),
-  lwd = 2,
-  ncol = 2,
-  bty = "n",
-  cex = 0.8
-)
+legend("center", c("EC10, toxval", "EC50, toxval", "NSEC, toxval",
+                   "N(S)EC, bayesnec::nec()", "95 per cent interval"),
+       col = c(col_ec10, col_ec50, col_nsec, col_def[1], "black"),
+       lty = c(1, 1, 1, 1, 2), lwd = 2, ncol = 2, bty = "n", cex = 0.8)
 par(op)
 ```
 

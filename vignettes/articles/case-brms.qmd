@@ -365,52 +365,17 @@ To show these estimates against the fitted curve, we predicted the curve with
 `toxval_predict()`. Called with the same `x_var`, it gives the curve from which
 `ecx()` and `nsec()` obtained the estimates above: a matrix of predicted
 responses, with one row for each posterior draw and one column for each value of
-the grid `x_vec` (on the `log_x` scale). We use two functions for this figure
-and for the figure of the plates. `marks_of()` collects the
-rows of an `ecx()` and an `nsec()` result, and `plot_fit()` draws the data, the
-posterior median curve with its 95 per cent credible band, each estimate with
-its interval, and the reference of each NSEC.
+the grid `x_vec` (on the `log_x` scale). We use `plot()` for this figure and
+for the figure of the plates. It draws the data, the posterior median curve
+with its 95 per cent credible band, each estimate with its interval, and the
+reference of each NSEC.
 
 ```{r}
 #| label: plot-helpers
-est_cols <- c(
-  "EC10 decreasing" = "#0072B2", "NSEC decreasing" = "#D55E00",
-  "EC10 increasing" = "#CC79A7", "NSEC increasing" = "#E69F00"
-)
 
-marks_of <- function(ecx_tbl, nsec_tbl, level = NULL) {
-  rows <- function(tbl) if (is.null(level)) tbl else tbl[tbl$group == level, ]
-  cols <- c("direction", "estimate", "conf.low", "conf.high", "reference")
-  rbind(
-    data.frame(metric = "EC10", rows(ecx_tbl)[cols]),
-    data.frame(metric = "NSEC", rows(nsec_tbl)[cols])
-  )
-}
-
-plot_fit <- function(x_vec, curve, x, y, marks, main = NULL) {
-  q <- apply(curve, 2, quantile, c(0.5, 0.025, 0.975))
-  plot(x, y, log = "x", ylim = c(0, 1), pch = 16,
-       col = adjustcolor("grey60", 0.7), xlab = "Concentration",
-       ylab = "Response", main = main, cex.main = 0.95, font.main = 1)
-  for (i in seq_len(nrow(marks))) {
-    col <- est_cols[[paste(marks$metric[i], marks$direction[i])]]
-    lim <- c(marks$conf.low[i], marks$conf.high[i])
-    # An interval that reaches the highest concentration is censored there,
-    # so draw its limits as dashed lines rather than a band.
-    if (lim[2] >= max(x)) {
-      abline(v = lim, col = col, lty = 2)
-    } else {
-      rect(lim[1], -1, lim[2], 2, col = adjustcolor(col, 0.15), border = NA)
-    }
-    abline(v = marks$estimate[i], col = col, lwd = 2)
-    if (marks$metric[i] == "NSEC") {
-      abline(h = marks$reference[i], col = col, lty = 3)
-    }
-  }
-  polygon(exp(c(x_vec, rev(x_vec))), c(q[2, ], rev(q[3, ])),
-          col = adjustcolor("black", 0.2), border = NA)
-  lines(exp(x_vec), q[1, ], lwd = 2)
-}
+est_cols <- toxval_plot_colours()[c(
+  "EC10 decreasing", "NSEC decreasing", "EC10 increasing", "NSEC increasing"
+)]
 ```
 
 ```{r}
@@ -419,10 +384,10 @@ plot_fit <- function(x_vec, curve, x, y, marks, main = NULL) {
 #| fig-height: 4.5
 #| fig-width: 7
 pred_single <- toxval_predict(fit_single, x_var = "log_x")
-
 op <- par(mar = c(4.5, 4.5, 1, 1))
-plot_fit(pred_single$x_vec, pred_single$curves[[1]],
-         exp(plates$log_x), plates$y, marks_of(ecx_single, nsec_single))
+plot(pred_single, estimates = list(ecx_single, nsec_single), xform = exp,
+     data = data.frame(x = exp(plates$log_x), y = plates$y),
+     log = "x", ylim = c(0, 1), xlab = "Concentration")
 legend(8, 0.8, legend = names(est_cols), col = est_cols, lwd = 2,
        bty = "n", cex = 0.8)
 par(op)
@@ -522,8 +487,7 @@ controls range from `r fmt(min(dec_nsec$control), 3)` to
 `r fmt(min(dec_nsec$reference), 3)` to `r fmt(max(dec_nsec$reference), 3)`.
 
 For the grouped fit, `toxval_predict()` returns one curve for each plate in
-`curves`, and the plate of each curve is given in `keys$group`. Below we draw
-each plate with its own curve and estimates, using the functions defined above.
+`curves`, and the plate of each curve is given in `keys$group`. Below `plot()` draws each plate with its own curve and estimates.
 
 ```{r}
 #| label: fig-plates
@@ -531,19 +495,17 @@ each plate with its own curve and estimates, using the functions defined above.
 #| fig-height: 7
 #| fig-width: 8
 pred_grouped <- toxval_predict(fit_grouped, x_var = "log_x", group_var = "plateRep")
-
-op <- par(mfrow = c(2, 2), mar = c(4.2, 4.2, 2, 0.8))
-for (i in seq_along(pred_grouped$curves)) {
-  level <- as.character(pred_grouped$keys$group[i])
-  in_plate <- plates$plateRep == level
-  plot_fit(pred_grouped$x_vec, pred_grouped$curves[[i]],
-           exp(plates$log_x[in_plate]), plates$y[in_plate],
-           marks_of(ecx_grouped, nsec_grouped, level), main = level)
-  if (i == 1) {
-    legend(90, 0.8, xjust = 1, legend = names(est_cols), col = est_cols, lwd = 2,
-           bty = "n", cex = 0.75)
-  }
-}
+op <- par(mar = c(4.2, 4.2, 2, 0.8))
+plot(pred_grouped, estimates = list(ecx_grouped, nsec_grouped), xform = exp,
+     data = data.frame(x = exp(plates$log_x), y = plates$y,
+                       group = plates$plateRep),
+     log = "x", ylim = c(0, 1), xlab = "Concentration",
+     cex.main = 0.95, font.main = 1)
+par(mfrow = c(2, 2), mfg = c(1, 1), new = TRUE)
+plot.new()
+plot.window(xlim = range(exp(pred_grouped$x_vec)), ylim = c(0, 1), log = "x")
+legend(90, 0.8, xjust = 1, legend = names(est_cols), col = est_cols,
+       lwd = 2, bty = "n", cex = 0.75)
 par(op)
 ```
 
