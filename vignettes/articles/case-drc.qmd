@@ -29,9 +29,10 @@ library(ggplot2)
 
 The `drc` package fits concentration-response curves with `drm()`, and
 estimates effect concentrations from a fitted curve with `ED()`. toxval's
-`ecx()` and `nsec()` also accept a `drm()` fit, so a fitted curve can be
-summarised with either package. Here we fit two datasets shipped with `drc` and
-compare the estimates from each package: `ryegrass`, a continuous response
+`ecx()` and `nsec()` also accept a `drm()` fit, and `group_contrast()` compares
+an estimate between the curves of a grouped fit. Here we fit two datasets
+shipped with `drc` and compare the estimates from each package: `ryegrass`, a
+continuous response
 described by one curve, and `daphnids`, a binomial response described by one
 curve for each of two exposure times. The definitions used by toxval are given
 in the articles on the [ECx](https://open-aims.github.io/toxval/articles/ecx-definition.html)
@@ -365,11 +366,13 @@ zero.
 `daphnids` contains the number of immobile daphnids out of 20 at
 `r length(unique(drc::daphnids$dose))` concentrations of a toxic substance, from
 `r min(drc::daphnids$dose)` to `r fmt(max(drc::daphnids$dose), 0)`, counted
-after 24 h and again (in the same animals) after 48 h. Because the response is a
-count out of a known total, we fitted the two-parameter log-logistic equation
-`LL.2()` with `type = "binomial"` and the total as weights, with one curve per
-exposure time (`curveid = time`). `LL.2()` fixes the lower limit at 0 and the
-upper limit at 1, so the fitted response is the proportion immobile.
+after 24 h and again (in the same animals) after 48 h. The data include no
+control group without the substance. Because the response is a count out of a
+known total, we fitted the two-parameter log-logistic equation `LL.2()` with
+`type = "binomial"` and the total as weights, with one curve per exposure time
+(`curveid = time`). `LL.2()` fixes the lower limit at 0 and the upper limit at
+1, so the fitted response is the proportion immobile, and the fitted proportion
+immobile without the substance is 0.
 
 ```{r}
 #| label: fit-daphnids
@@ -385,66 +388,84 @@ fit_daph <- drc::drm(
 ed_daph <- drc::ED(fit_daph, c(10, 50), interval = "delta")
 ```
 
+```{r}
+#| label: ecx-daphnids-control
+#| include: false
+ecx_daph_low <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", seed = 42)
+inc_low <- ecx_daph_low[ecx_daph_low$direction == "increasing", ]
+control_low <- tapply(inc_low$control, as.character(inc_low$group), unique)
+```
+
 In `ecx()`, the column passed to `drm()` as `curveid` is given in `group_var`,
 and the result has one set of rows per curve, identified by the `group` column.
+By default, `ecx()` measures the effect from the control, the predicted response
+at the lowest concentration in the data. For `daphnids` that concentration
+(`r min(daphnids$dose)`) is a treatment, at which the fitted proportion immobile
+is `r fmt(control_low[["24h"]], 4)` at 24 h and `r fmt(control_low[["48h"]], 4)`
+at 48 h. Because these data have no control group and `LL.2()` fixes the
+response without the substance at 0, we set `x_control = 0`. The effect is then
+measured from 0, as in `ED()`, which takes an increasing effect as a proportion
+of the difference between the lower and upper limits, here 0 and 1.
 
 ```{r}
 #| label: ecx-daphnids
-ecx_daph <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", seed = 42)
-ecx_daph
-```
-
-```{r}
-#| label: ecx-daphnids-relative
-#| include: false
-ecx_daph_rel <- ecx(
-  fit_daph,
-  proportion = c(0.1, 0.5),
-  group_var = "time",
-  type = "relative",
-  seed = 42
-)
-stopifnot(
-  identical(ecx_daph_rel$estimate, ecx_daph$estimate),
-  identical(ecx_daph_rel$conf.low, ecx_daph$conf.low),
-  identical(ecx_daph_rel$conf.high, ecx_daph$conf.high),
-  all(ecx_daph_rel$asymptote[ecx_daph_rel$direction == "increasing"] == 1)
-)
-```
-
-Because the proportion immobile rises with concentration, the estimates are in
-the increasing rows. `ED()` takes the increasing effect as a proportion of the
-difference between `c` and `d`, which `LL.2()` fixes at 0 and 1. Unlike the
-`ryegrass` fit, this fit does not need `type = "relative"` for `ecx()` and
-`ED()` to agree. For `ryegrass` the packages differed in the value the response
-falls towards (0 for the default `ecx()` and `c` for `ED()`), and
-`type = "relative"` replaced 0 by `c`. Here, for a response on the proportion
-scale, the default `type = "absolute"` already takes the value the response
-rises towards as 1, which is also the upper limit `d` of `LL.2()`, so
-`type = "relative"` returns identical estimates and intervals. The packages
-differ instead in the value the response rises from. `ecx()` starts from the
-control, the predicted proportion immobile at the lowest tested concentration
-(`r min(daphnids$dose)`), which is `r fmt(ecx_daph$control[2], 4)` at 24 h and
-`r fmt(ecx_daph$control[6], 4)` at 48 h, whereas `ED()` starts from `c` = 0.
-The `type` argument does not change the control, but `x_control` does:
-supplying `x_control = 0` predicts the control at a concentration of 0, where
-`LL.2()` equals 0, and the definitions then coincide.
-
-```{r}
-#| label: ecx-daphnids-zero
-ecx_daph0 <- ecx(
+ecx_daph <- ecx(
   fit_daph,
   proportion = c(0.1, 0.5),
   group_var = "time",
   x_control = 0,
   seed = 42
 )
-ecx_daph0[c("direction", "group", "proportion", "excluded")]
+ecx_daph
 ```
 
-The call warns that 0 is outside the tested concentrations, so the control
-is a prediction beyond the data. The decreasing rows have no reference because
-a proportion cannot fall below a control of 0; their `excluded` share is 1.
+```{r}
+#| label: ecx-daphnids-checks
+#| include: false
+ecx_daph_rel <- ecx(
+  fit_daph,
+  proportion = c(0.1, 0.5),
+  group_var = "time",
+  x_control = 0,
+  type = "relative",
+  seed = 42
+)
+inc0 <- ecx_daph[ecx_daph$direction == "increasing", ]
+ec10_24 <- c(
+  zero = inc0$estimate[inc0$group == "24h" & inc0$proportion == 0.1],
+  low = inc_low$estimate[inc_low$group == "24h" & inc_low$proportion == 0.1]
+)
+stopifnot(
+  identical(ecx_daph_rel$estimate, ecx_daph$estimate),
+  identical(ecx_daph_rel$conf.low, ecx_daph$conf.low),
+  identical(ecx_daph_rel$conf.high, ecx_daph$conf.high),
+  all(ecx_daph_rel$asymptote[ecx_daph_rel$direction == "increasing"] == 1),
+  identical(sort(names(control_low)), c("24h", "48h")),
+  all(control_low > 0),
+  all(inc0$control == 0),
+  all(is.na(ecx_daph$estimate[ecx_daph$direction == "decreasing"])),
+  all(ecx_daph$excluded[ecx_daph$direction == "decreasing"] == 1),
+  ec10_24[["low"]] > ec10_24[["zero"]]
+)
+```
+
+The call warns that 0 is outside the tested concentrations, so the control is a
+prediction beyond the data. Because the proportion immobile rises with
+concentration, the estimates are in the increasing rows. The decreasing rows
+have no reference, because a proportion cannot fall below a control of 0, and
+their `excluded` share is 1. For a response on the proportion scale, the default
+`type = "absolute"` measures the rise towards 1, which is also the upper limit
+of `LL.2()`. Unlike for `ryegrass`, `type = "relative"` therefore returns
+identical estimates and intervals. Measured from the lowest tested concentration
+instead, as by default, the 24 h EC10 would be `r fmt(ec10_24[["low"]], 0)`
+rather than `r fmt(ec10_24[["zero"]], 0)`, because the proportion immobile at
+that concentration raises the response at which the EC10 is read.
+
+We did not estimate the NSEC for these data. `nsec()` compares the curve with
+the uncertainty in the control response, and without control animals that
+uncertainty is not estimated: under `LL.2()` the response at a concentration of
+0 is exactly 0 in every realisation. The `ryegrass` data, which include
+`r n_control` controls, show the NSEC of a `drm()` fit.
 
 ```{r}
 #| label: ec-daphnids
@@ -469,8 +490,7 @@ ec_daph <- rbind(
     upper = ed_daph[, "Upper"],
     row.names = NULL
   ),
-  from_ecx_group(ecx_daph, "ecx()"),
-  from_ecx_group(ecx_daph0, "ecx(), x_control = 0")
+  from_ecx_group(ecx_daph, "ecx()")
 )
 ec_daph <- ec_daph[order(ec_daph$time, ec_daph$effect), ]
 ec_daph
@@ -479,24 +499,22 @@ ec_daph
 ```{r}
 #| label: ec-daphnids-values
 #| include: false
-gap <- function(method, effect) {
+gap <- function(effect) {
   ed_rows <- ec_daph[ec_daph$method == "ED()" & ec_daph$effect == effect, ]
-  tx_rows <- ec_daph[ec_daph$method == method & ec_daph$effect == effect, ]
+  tx_rows <- ec_daph[ec_daph$method == "ecx()" & ec_daph$effect == effect, ]
   stopifnot(identical(as.character(ed_rows$time), as.character(tx_rows$time)))
   max(abs(tx_rows$estimate / ed_rows$estimate - 1))
 }
-gap0 <- c(EC10 = gap("ecx(), x_control = 0", "EC10"), EC50 = gap("ecx(), x_control = 0", "EC50"))
-gap_default <- c(EC10 = gap("ecx()", "EC10"), EC50 = gap("ecx()", "EC50"))
+gap_ed <- c(EC10 = gap("EC10"), EC50 = gap("EC50"))
 row_of <- function(time, method, effect) {
   ec_daph[ec_daph$time == time & ec_daph$method == method & ec_daph$effect == effect, ]
 }
 ed50_24 <- row_of("24h", "ED()", "EC50")
-tx50_24 <- row_of("24h", "ecx(), x_control = 0", "EC50")
+tx50_24 <- row_of("24h", "ecx()", "EC50")
 stopifnot(
-  identical(as.character(ecx_daph$group[c(2, 6)]), c("24h", "48h")),
-  all(is.na(ecx_daph$estimate[ecx_daph$direction == "decreasing"])),
-  gap0[["EC50"]] < 0.01,
-  gap0[["EC10"]] < gap_default[["EC10"]],
+  nrow(ec_daph) == 8,
+  gap_ed[["EC50"]] < 0.01,
+  gap_ed[["EC10"]] < 0.05,
   tx50_24$upper > ed50_24$upper,
   tx50_24$upper - tx50_24$estimate > tx50_24$estimate - tx50_24$lower,
   abs((ed50_24$upper - ed50_24$estimate) - (ed50_24$estimate - ed50_24$lower)) < 1e-6
@@ -574,8 +592,8 @@ proportion is near 0.
 
 ```{r}
 #| label: fig-ec-daphnids
-#| fig-cap: "The EC10 and EC50 of the `LL.2()` fits to `daphnids` at 24 h (top) and 48 h (bottom), from `ED()` and from `ecx()` with the control at the lowest tested concentration and at 0. Points: the estimates. Lines: the 95% intervals, from the delta method for `ED()` and from the 2.5 and 97.5 percentiles of 1000 realisations for `ecx()`."
-#| fig-height: 4.2
+#| fig-cap: "The EC10 and EC50 of the `LL.2()` fits to `daphnids` at 24 h (top) and 48 h (bottom), from `ED()` and from `ecx()` with the control at 0. Points: the estimates. Lines: the 95% intervals, from the delta method for `ED()` and from the 2.5 and 97.5 percentiles of 1000 realisations for `ecx()`."
+#| fig-height: 3.4
 ggplot(ec_daph, aes(estimate, method)) +
   geom_pointrange(aes(xmin = lower, xmax = upper)) +
   facet_wrap(~ time + effect, scales = "free_x", ncol = 2, labeller = label_wrap_gen(multi_line = FALSE)) +
@@ -584,19 +602,82 @@ ggplot(ec_daph, aes(estimate, method)) +
   theme_bw()
 ```
 
-With the control at 0, the `ecx()` EC50s are within
-`r pct(gap0[["EC50"]], 1)` of the `ED()` values and the EC10s within
-`r pct(gap0[["EC10"]], 1)` (@fig-ec-daphnids). The remaining difference is
-likely to come from the point estimate, which for `ecx()` is the median of the
-realisations. With the control at the lowest tested concentration, the EC10s
-differ from `ED()` by up to `r pct(gap_default[["EC10"]], 1)`, because the small
-proportion immobile at that concentration raises the response at which the EC10
-is read. The intervals differ in shape as for `ryegrass`. For example, the 24 h
-EC50 interval from `ecx()` with the control at 0 runs from
+The `ecx()` EC50s are within `r pct(gap_ed[["EC50"]], 1)` of the `ED()` values
+and the EC10s within `r pct(gap_ed[["EC10"]], 1)` (@fig-ec-daphnids). The
+remaining difference is likely to come from the point estimate, which for
+`ecx()` is the median of the realisations. The intervals differ in shape as for
+`ryegrass`. For example, the 24 h EC50 interval from `ecx()` runs from
 `r fmt(tx50_24$lower, 0)` to `r fmt(tx50_24$upper, 0)`, and extends further
 above the estimate than below it, whereas the delta-method interval from `ED()`
 runs from `r fmt(ed50_24$lower, 0)` to `r fmt(ed50_24$upper, 0)` and is
 symmetric.
+
+### The EC50 contrast between exposure times
+
+`group_contrast()` divides the 24 h EC50 by the 48 h EC50, and subtracts one
+from the other, within each bootstrap realisation. Both curves of a realisation
+are predicted from one bootstrap parameter vector, so the two EC50s of a
+realisation form a pair. We used the settings of the EC50s in
+@fig-ec-daphnids and compared the ratio with that from `drc::EDcomp()`, whose
+interval is from the delta method.
+
+```{r}
+#| label: contrast-daphnids
+#| warning: false
+contrast_daph <- group_contrast(
+  fit_daph, c("24h", "48h"),
+  group_var = "time", proportion = 0.5, x_control = 0, seed = 42
+)
+contrast_daph
+edcomp_daph <- drc::EDcomp(fit_daph, c(50, 50), interval = "delta")
+```
+
+```{r}
+#| label: contrast-daphnids-values
+#| include: false
+ratio_daph <- contrast_daph[
+  contrast_daph$direction == "increasing" & contrast_daph$contrast == "ratio",
+]
+diff_daph <- contrast_daph[
+  contrast_daph$direction == "increasing" & contrast_daph$contrast == "difference",
+]
+ratio_draws <- ratio_daph$draws[[1]]$value.draw
+delta <- edcomp_daph[1, c("Estimate", "Lower", "Upper")]
+stopifnot(
+  nrow(ratio_daph) == 1,
+  identical(ratio_daph$group_numerator, "24h"),
+  identical(ratio_daph$group_denominator, "48h"),
+  all(contrast_daph$excluded[contrast_daph$direction == "decreasing"] == 1),
+  ratio_daph$conf.low > 1,
+  diff_daph$conf.low > 0,
+  abs(ratio_daph$estimate / delta[["Estimate"]] - 1) < 0.05,
+  ratio_daph$conf.high - ratio_daph$estimate > ratio_daph$estimate - ratio_daph$conf.low,
+  abs((delta[["Upper"]] - delta[["Estimate"]]) - (delta[["Estimate"]] - delta[["Lower"]])) < 1e-6,
+  ratio_daph$censored == mean(is.infinite(ratio_draws)),
+  all(ratio_draws[is.infinite(ratio_draws)] > 0),
+  ratio_daph$censored > 0,
+  ratio_daph$censored < (1 - 0.975),
+  is.finite(ratio_daph$conf.high)
+)
+```
+
+The decreasing rows are empty, as for the EC50s. The 24 h EC50 was
+`r fmt(ratio_daph$estimate)` times the 48 h EC50 (95% interval
+`r fmt(ratio_daph$conf.low)` to `r fmt(ratio_daph$conf.high)`), and
+`r fmt(diff_daph$estimate, 0)` higher (`r fmt(diff_daph$conf.low, 0)` to
+`r fmt(diff_daph$conf.high, 0)`). Neither interval includes the value for equal
+EC50s (1 for the ratio and 0 for the difference), so the EC50 was lower after
+48 h of exposure than after 24 h.
+`EDcomp()` estimated a ratio of `r fmt(delta[["Estimate"]])` (95% interval
+`r fmt(delta[["Lower"]])` to `r fmt(delta[["Upper"]])`). As for the 24 h EC50,
+the interval from the realisations extends further above the estimate than
+below it, whereas the delta-method interval is symmetric. In
+`r sum(is.infinite(ratio_draws))` of the `r length(ratio_draws)` realisations,
+the 24 h EC50 lay above the highest tested concentration, the end of the
+evaluated range, so the ratio is censored (the `censored` column). A censored
+ratio ranks above every finite ratio. With `r pct(ratio_daph$censored, 1)` of
+the ratios censored, the upper limit of the interval is still a finite
+ratio.
 
 ## Provenance
 

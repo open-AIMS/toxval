@@ -878,10 +878,12 @@ test_that("summarise_metric adds a draws list column when draws = TRUE", {
   )
 
   expect_identical(names(result)[ncol(result)], "draws")
-  expect_equal(
+  expect_identical(
     result$draws[[1]],
     dplyr::tibble(.draw = 1:2, value.draw = c(1, Inf))
   )
+  expect_null(attr(result$draws[[1]], "censored"))
+  expect_null(attr(result$draws[[1]], "bounds"))
 })
 
 test_that("summarise_metric gives a censored realisation -Inf in draws under a decreasing xform (#69)", {
@@ -896,10 +898,12 @@ test_that("summarise_metric gives a censored realisation -Inf in draws under a d
     draws = TRUE
   ))
 
-  expect_equal(
+  expect_identical(
     result$draws[[1]],
     dplyr::tibble(.draw = 1:2, value.draw = c(-1, -Inf))
   )
+  expect_null(attr(result$draws[[1]], "censored"))
+  expect_null(attr(result$draws[[1]], "bounds"))
 })
 
 test_that("summarise_metric has no draws column by default", {

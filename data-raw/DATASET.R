@@ -220,6 +220,37 @@ save(
 )
 strip_stanmodel("tests/testthat/fixtures/brms_model_7.rda")
 
+# Two responses with different concentration effects in each level of a
+# population-level factor, to test matching groups within each response.
+data <- data.frame(
+  x = rep(rep(0:5, each = 2), 2),
+  group = factor(rep(c("A", "B"), each = 12))
+)
+offset <- rep(c(-0.15, 0.15), 12)
+data$growth <- ifelse(data$group == "A", 10 - 1.2 * data$x, 11 - 0.7 * data$x) +
+  offset
+data$survival <- ifelse(data$group == "A", 20 - 2 * data$x, 18 - 1.4 * data$x) +
+  2 * offset
+
+brms_model_8 <-
+  brms::brm(
+    brms::bf(growth ~ x * group) +
+      brms::bf(survival ~ x * group) +
+      brms::set_rescor(FALSE),
+    data = data,
+    chains = 2,
+    iter = 2000,
+    thin = 2,
+    seed = 108,
+    backend = "cmdstanr"
+  )
+save(
+  brms_model_8,
+  file = "tests/testthat/fixtures/brms_model_8.rda",
+  compress = "xz"
+)
+strip_stanmodel("tests/testthat/fixtures/brms_model_8.rda")
+
 # bnecfit -----------------------------------------------------------------
 
 data <- data.frame(

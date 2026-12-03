@@ -11,15 +11,21 @@ reference:
   - ecx
   - nsec
   - nsec_multi
+- title: Comparing estimates
+  contents:
+  - group_contrast
+  - exceedance
 - title: Predictions and plots
   contents:
   - toxval_predict
   - new_toxval_pred
   - plot.toxval_pred
   - toxval_plot_colours
-- title: Data
+  - toxval_params
+- title: Data and package
   contents:
   - oa_seep_cover
+  - toxval-package
 
 articles:
 - title: Definitions
