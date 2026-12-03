@@ -454,7 +454,8 @@ gene total as the number of trials*.
 
 The curves in @fig-curves are drawn with `autoplot()` from
 `toxval_predict(fit, x_var = "log_x")`, the same predictions that `nsec()` and
-`ecx()` evaluate above.
+`ecx()` evaluate above. The key names each visible estimate by metric and
+direction.
 
 ```{r}
 #| label: fig-curves
@@ -462,9 +463,6 @@ The curves in @fig-curves are drawn with `autoplot()` from
 #| fig-cap: !expr paste0("Each gene's share of its total count in each sample (grey points), the posterior median curve at one trial (black line) and its 95% credible band (grey). Solid vertical lines mark the medians of the decreasing NSEC (vermillion), the increasing NSEC (orange) and the decreasing EC10 (blue). A 95% interval is shaded in the colour of its estimate, or bounded by dashed lines where it reaches the highest concentration, ", fmt(x_max), " µg/L; a line at that concentration is an estimate whose median draw does not cross its reference within the tested range. The increasing EC10 of each gene, and the increasing NSEC of ", other_na, ", are NA and are not drawn. The concentration axis is logarithmic; the controls are plotted at ", fmt(x_control, 1), " µg/L.")
 #| fig-width: 8
 #| fig-height: 6.2
-est_cols <- unname(toxval_plot_colours()[c(
-  "NSEC decreasing", "NSEC increasing", "EC10 decreasing"
-)])
 plot_observations <- fit$data |>
   tibble::as_tibble() |>
   dplyr::select(log_x, dplyr::all_of(c(paste0("gene_", genes), paste0("n_", genes)))) |>
@@ -473,29 +471,14 @@ plot_observations <- fit$data |>
   dplyr::transmute(x = exp(log_x), y = gene / n,
                     response = response_names[id])
 panel_names <- paste0(genes, ", ", gene_direction)
-legend_marks <- dplyr::bind_rows(nsec_genes, ec10) |>
-  dplyr::filter(is.finite(estimate),
-                (metric == "nsec") | (metric == "ecx" & direction == "decreasing")) |>
-  dplyr::mutate(
-    panel = factor(panel_names[match(response, response_names)], levels = panel_names),
-    label = ifelse(metric == "nsec", paste("NSEC,", direction), "EC10, decreasing")
-  )
 ggplot2::autoplot(
   pred, estimates = list(nsec_genes, ec10), xform = exp,
   data = plot_observations, reference = "none", ncol = 3,
   panel_labels = panel_names,
   xlab = "1-MN (µg/L)", ylab = "Share of total count"
 ) +
-  geom_vline(data = legend_marks,
-             aes(xintercept = estimate, colour = label), show.legend = TRUE) +
-  scale_colour_manual(values = c(
-    "NSEC, decreasing" = est_cols[1],
-    "NSEC, increasing" = est_cols[2],
-    "EC10, decreasing" = est_cols[3]
-  )) +
   scale_x_log10(breaks = c(x_control, 1, 10, 100, x_max),
-                labels = signif(c(x_control, 1, 10, 100, x_max), 3)) +
-  labs(colour = NULL) + theme(legend.position = "bottom")
+                labels = signif(c(x_control, 1, 10, 100, x_max), 3))
 ```
 
 ```{r}

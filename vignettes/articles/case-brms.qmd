@@ -358,15 +358,8 @@ responses, with one row for each posterior draw and one column for each value of
 the grid `x_vec` (on the `log_x` scale). We use `autoplot()` for this figure and
 for the figure of the plates. It draws the data, the posterior median curve
 with its 95 per cent credible band, each estimate with its interval, and the
-reference of each NSEC.
-
-```{r}
-#| label: plot-helpers
-
-est_cols <- toxval_plot_colours()[c(
-  "EC10 decreasing", "NSEC decreasing", "EC10 increasing", "NSEC increasing"
-)]
-```
+reference of each NSEC. The key names each visible estimate by metric and
+direction.
 
 ```{r}
 #| label: fig-single
@@ -374,22 +367,12 @@ est_cols <- toxval_plot_colours()[c(
 #| fig-height: 4.5
 #| fig-width: 7
 pred_single <- toxval_predict(fit_single, x_var = "log_x")
-single_marks <- dplyr::bind_rows(ecx_single, nsec_single) |>
-  dplyr::filter(is.finite(estimate)) |>
-  dplyr::mutate(label = paste0(
-    ifelse(metric == "ecx", paste0("EC", 100 * proportion), "NSEC"),
-    " ", direction
-  ))
 ggplot2::autoplot(
   pred_single, estimates = list(ecx_single, nsec_single), xform = exp,
   data = plates |> dplyr::transmute(x = exp(log_x), y),
   xlab = "Concentration"
 ) +
-  geom_vline(data = single_marks, aes(xintercept = estimate, colour = label),
-             show.legend = TRUE) +
-  scale_colour_manual(values = est_cols) +
-  scale_x_log10() + coord_cartesian(ylim = c(0, 1)) +
-  labs(colour = NULL)
+  scale_x_log10() + coord_cartesian(ylim = c(0, 1))
 ```
 
 ```{r}
@@ -494,22 +477,12 @@ For the grouped fit, `toxval_predict()` returns one curve for each plate in
 #| fig-height: 7
 #| fig-width: 8
 pred_grouped <- toxval_predict(fit_grouped, x_var = "log_x", group_var = "plateRep")
-grouped_marks <- dplyr::bind_rows(ecx_grouped, nsec_grouped) |>
-  dplyr::filter(is.finite(estimate)) |>
-  dplyr::mutate(label = paste0(
-    ifelse(metric == "ecx", paste0("EC", 100 * proportion), "NSEC"),
-    " ", direction
-  ), panel = group)
 ggplot2::autoplot(
   pred_grouped, estimates = list(ecx_grouped, nsec_grouped), xform = exp,
   data = plates |> dplyr::transmute(x = exp(log_x), y, group = plateRep),
   xlab = "Concentration"
 ) +
-  geom_vline(data = grouped_marks, aes(xintercept = estimate, colour = label),
-             show.legend = TRUE) +
-  scale_colour_manual(values = est_cols) +
-  scale_x_log10() + coord_cartesian(ylim = c(0, 1)) +
-  labs(colour = NULL) + theme(legend.position = "bottom")
+  scale_x_log10() + coord_cartesian(ylim = c(0, 1))
 ```
 
 ```{r}
@@ -610,7 +583,7 @@ pooled_nsec[, c("direction", "group", "estimate", "conf.low", "conf.high", "pool
 #| fig-cap: "The data of all four plates (grey points) and the posterior median curve of each plate from the grouped fit (black, one line type per plate), with the decreasing NSEC of each plate (open circles, on its curve). The median of the pooled decreasing NSEC is marked by the vermillion line, and its 95 per cent interval by the vermillion band. The concentration axis is logarithmic."
 #| fig-height: 4.5
 #| fig-width: 7
-nsec_col <- est_cols[["NSEC decreasing"]]
+nsec_col <- toxval_plot_colours()[["NSEC decreasing"]]
 median_curves <- lapply(pred_grouped$curves, apply, 2, stats::median)
 names(median_curves) <- as.character(pred_grouped$keys$group)
 curve_lines <- dplyr::bind_rows(lapply(names(median_curves), function(level) {

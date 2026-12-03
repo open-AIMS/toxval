@@ -201,7 +201,8 @@ stopifnot(
 ```
 
 The averaged curve has `r n_set` realisations, each drawn from a single
-equation.
+equation. In this figure and the single-equation figure below, the key names
+each visible estimate by metric and direction.
 
 ```{r}
 #| label: fig-set
@@ -212,18 +213,11 @@ plot_data <- data.frame(x = ametryn$concentration, y = ametryn$fvfm)
 fig_set_ecx <- ecx(pred_set, proportion = c(0.1, 0.5))
 fig_set_nsec <- nsec(pred_set)
 band <- apply(pred_set$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975))
-fig_marks <- dplyr::bind_rows(fig_set_ecx, fig_set_nsec) |>
-  dplyr::filter(direction == "decreasing") |>
-  dplyr::mutate(label = ifelse(metric == "nsec", "NSEC", paste0("EC", 100 * proportion)))
 ggplot2::autoplot(pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
                   reference = "none", data = plot_data,
                   xlab = "Concentration (µg/L)",
                   ylab = "Maximum effective quantum yield") +
-  geom_vline(data = fig_marks, aes(xintercept = estimate, colour = label),
-             show.legend = TRUE) +
-  scale_colour_manual(values = c(EC10 = col_ec10, EC50 = col_ec50, NSEC = col_nsec)) +
-  scale_x_log10() + coord_cartesian(ylim = c(0, 0.75)) +
-  labs(colour = NULL)
+  scale_x_log10() + coord_cartesian(ylim = c(0, 0.75))
 ```
 
 ```{r}
@@ -321,18 +315,11 @@ default that sets it, is described in the
 #| fig-cap: "The ametryn series (grey points), with the posterior median of the `ecx4param` curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of `ecx4param`, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale."
 #| fig-height: 4
 pred_single <- toxval_predict(ametryn_single)
-single_marks <- dplyr::bind_rows(single_ecx, single_nsec) |>
-  dplyr::filter(direction == "decreasing") |>
-  dplyr::mutate(label = ifelse(metric == "nsec", "NSEC", paste0("EC", 100 * proportion)))
 ggplot2::autoplot(pred_single, estimates = list(single_ecx, single_nsec),
                   reference = "none", data = plot_data,
                   xlab = "Concentration (µg/L)",
                   ylab = "Maximum effective quantum yield") +
-  geom_vline(data = single_marks, aes(xintercept = estimate, colour = label),
-             show.legend = TRUE) +
-  scale_colour_manual(values = c(EC10 = col_ec10, EC50 = col_ec50, NSEC = col_nsec)) +
-  scale_x_log10() + coord_cartesian(ylim = c(0, 0.75)) +
-  labs(colour = NULL)
+  scale_x_log10() + coord_cartesian(ylim = c(0, 0.75))
 ```
 
 ```{r}
@@ -704,7 +691,7 @@ panels <- list(
 for (p in panels) {
   tv <- rows[[p$row]]$tv
   plot(p$pred, estimates = tv, data = plot_data, interval = "lines",
-       reference = "none", log = "x", xlim = p$xlim,
+       reference = "none", legend = "none", log = "x", xlim = p$xlim,
        xlab = "Concentration (µg/L)",
        ylab = "Maximum effective quantum yield", ylim = c(0, 0.75), main = p$row)
   if (p$row == "NSEC, model set") {
