@@ -359,6 +359,85 @@ test_that("single base keys preserve the active panel in user layouts", {
   )
 })
 
+test_that("the next base frame uses the user's margins after a single key", {
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  for (two_panels in c(FALSE, TRUE)) {
+    local({
+      withr::local_pdf(
+        tempfile(fileext = ".pdf"),
+        width = 7,
+        height = if (two_panels) 4 else 7
+      )
+      if (two_panels) {
+        graphics::par(mfrow = c(1, 2))
+      }
+      expected_plt <- graphics::par("plt")
+      original_mar <- graphics::par("mar")
+      plot(pred, estimates = est)
+      expect_equal(graphics::par("mar"), original_mar)
+      expect_gt(graphics::par("plt")[3], expected_plt[3])
+      graphics::plot.new()
+      expect_equal(graphics::par("plt"), expected_plt)
+      if (two_panels) expect_equal(graphics::par("mfg")[1:2], c(1, 2))
+    })
+  }
+})
+
+test_that("a single key retains panel coordinates for later base marks", {
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  withr::local_pdf(tempfile(fileext = ".pdf"), width = 7, height = 7)
+  plot(pred, estimates = est, legend = "none")
+  expected_usr <- graphics::par("usr")
+  plain_plt <- graphics::par("plt")
+  plot(pred, estimates = est)
+  panel_usr <- graphics::par("usr")
+  panel_plt <- graphics::par("plt")
+  expect_equal(panel_usr, expected_usr)
+  expect_gt(panel_plt[3], plain_plt[3])
+  expect_no_error(graphics::abline(v = 1.5))
+  expect_equal(graphics::par("usr"), panel_usr)
+  expect_equal(graphics::par("plt"), panel_plt)
+})
+
+test_that("the one-shot region reset is specific to its device", {
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  exercise <- function() {
+    old_hooks <- base::getHook("before.plot.new")
+    on.exit(base::setHook("before.plot.new", old_hooks, "replace"))
+    calls <- 0L
+    other_hook <- function() calls <<- calls + 1L
+    base::setHook("before.plot.new", other_hook, "replace")
+
+    grDevices::pdf(tempfile(fileext = ".pdf"), width = 7, height = 7)
+    first_device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(first_device), add = TRUE)
+    expected_plt <- graphics::par("plt")
+    plot(pred, estimates = est)
+    hooks <- base::getHook("before.plot.new")
+    expect_length(hooks, 2L)
+    expect_true(any(vapply(hooks, identical, logical(1), other_hook)))
+
+    grDevices::pdf(tempfile(fileext = ".pdf"), width = 7, height = 7)
+    second_device <- grDevices::dev.cur()
+    on.exit(grDevices::dev.off(second_device), add = TRUE)
+    custom_plt <- c(0.2, 0.8, 0.25, 0.75)
+    graphics::par(plt = custom_plt)
+    graphics::plot.new()
+    expect_equal(graphics::par("plt"), custom_plt)
+    expect_length(base::getHook("before.plot.new"), 2L)
+
+    grDevices::dev.set(first_device)
+    graphics::plot.new()
+    expect_equal(graphics::par("plt"), expected_plt)
+    expect_identical(base::getHook("before.plot.new"), list(other_hook))
+    expect_equal(calls, 3L)
+  }
+  exercise()
+})
+
 test_that("single base keys work inside a four-panel layout", {
   pred <- plot_pred()
   est <- plot_estimate(pred)
@@ -445,14 +524,15 @@ test_that("single keys with four or six entries fit square devices and layouts",
 test_that("single keys occupy reserved figure margins at every position", {
   pred <- plot_pred()
   est <- plot_many_estimates(pred, 4L)
-  rows <- unique(prepare_toxval_plot(
-    pred,
-    est,
-    NULL,
-    identity,
-    c(0.5, 0.025, 0.975)
-  )$marks[c("label", "colour")])
   for (position in c("bottom", "top", "left", "right")) {
+    est_at <- if (position == "top") plot_many_estimates(pred, 6L) else est
+    rows <- unique(prepare_toxval_plot(
+      pred,
+      est_at,
+      NULL,
+      identity,
+      c(0.5, 0.025, 0.975)
+    )$marks[c("label", "colour")])
     local({
       withr::local_png(
         tempfile(fileext = ".png"),
@@ -463,7 +543,7 @@ test_that("single keys occupy reserved figure margins at every position", {
       )
       original_mar <- c(4, 4, 2, 0.5)
       graphics::par(mar = original_mar)
-      plot(pred, estimates = est, legend = position, main = "Example")
+      plot(pred, estimates = est_at, legend = position, main = "Example")
       expect_equal(graphics::par("mar"), original_mar)
       horizontal <- position %in% c("bottom", "top")
       key <- graphics::legend(
@@ -527,9 +607,30 @@ test_that("single keys occupy reserved figure margins at every position", {
       expect_true(all(bounds >= -0.001 & bounds <= 1.001), info = position)
       if (position == "bottom") {
         expect_true(bounds[4] <= plt[3], info = position)
+        x_title <- plt[3] -
+          graphics::par("mgp")[1] *
+            graphics::par("csi") *
+            graphics::par("mex") /
+            graphics::par("fin")[2]
+        expect_true(bounds[4] < x_title, info = position)
       }
       if (position == "top") {
         expect_true(bounds[3] >= plt[4], info = position)
+        expect_gte(
+          ceiling(
+            nrow(rows) /
+              plot_legend_columns(
+                rows,
+                position,
+                graphics::par("fin")[1],
+                max_columns = nrow(rows),
+                cex = 0.7
+              )
+          ),
+          2L
+        )
+        main_line <- (plt[4] + 1) / 2
+        expect_true(bounds[3] > main_line, info = position)
       }
       if (position == "left") {
         expect_true(bounds[2] <= plt[1], info = position)

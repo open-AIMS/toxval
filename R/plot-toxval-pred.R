@@ -126,7 +126,10 @@ plot.toxval_pred <- function(
     on.exit(
       {
         graphics::par(mar = old_mar)
-        if (!is.null(panel_plt)) graphics::par(plt = panel_plt)
+        if (!is.null(panel_plt)) {
+          graphics::par(plt = panel_plt)
+          plot_reset_margin_on_next_plot(grDevices::dev.cur(), panel_plt)
+        }
       },
       add = TRUE
     )
@@ -574,6 +577,39 @@ plot_visible_marks <- function(marks, xlim) {
 }
 
 #' @noRd
+plot_reset_margin_on_next_plot <- function(device, panel_plt) {
+  # A lazy device argument would read whichever device is active at the next plot.
+  force(device)
+  force(panel_plt)
+  reset <- function() {
+    remove_reset <- function() {
+      hooks <- base::getHook("before.plot.new")
+      hooks <- Filter(function(hook) !identical(hook, reset), hooks)
+      base::setHook(
+        "before.plot.new",
+        if (length(hooks)) hooks else NULL,
+        "replace"
+      )
+    }
+    if (!device %in% grDevices::dev.list()) {
+      remove_reset()
+      return(invisible(NULL))
+    }
+    if (grDevices::dev.cur() != device) {
+      return(invisible(NULL))
+    }
+    # Keep the drawn panel for low-level marks, then clear its plt before the next frame.
+    if (isTRUE(all.equal(unname(graphics::par("plt")), unname(panel_plt)))) {
+      graphics::par(mar = graphics::par("mar"))
+    }
+    remove_reset()
+    invisible(NULL)
+  }
+  base::setHook("before.plot.new", reset, "prepend")
+  invisible(NULL)
+}
+
+#' @noRd
 plot_legend_columns <- function(
   rows,
   position,
@@ -599,7 +635,7 @@ plot_legend_columns <- function(
       },
       numeric(1)
     )
-    # Each column needs a line sample and gaps totaling about 0.55 inches at cex 0.8.
+    # Each column needs a line sample and gaps totalling about 0.55 inches at cex 0.8.
     if (sum(column_width) + 0.55 * cex / 0.8 * columns < width) {
       return(columns)
     }
