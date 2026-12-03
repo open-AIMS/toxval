@@ -130,7 +130,8 @@ p_ryegrass <- ggplot(bands, aes(conc)) +
   scale_x_continuous(transform = scales::pseudo_log_trans(sigma = 0.1),
     breaks = c(0, 0.3, 1, 3, 10, 30),
     labels = c("0", "0.3", "1", "3", "10", "30")) +
-  scale_fill_manual(values = c(drc = "grey50")) +
+  # Without an order, ggplot2 can swap the two legends from one render to the next.
+  scale_fill_manual(values = c(drc = "grey50"), guide = guide_legend(order = 1)) +
   scale_colour_manual(values = c(toxval = "#0072B2")) +
   labs(x = "Ferulic acid (mM)", y = "Root length (cm)",
        fill = "95% band", colour = NULL) +
@@ -313,7 +314,8 @@ stopifnot(
 #| label: fig-nsec-ryegrass
 #| fig-cap: "@fig-bands-ryegrass with the decreasing NSEC from `nsec()` (vermillion line) and its 95% interval (vermillion shading), and the reference response used by `nsec()` (dotted line)."
 #| fig-height: 4
-nsec_col <- toxval_plot_colours()[["NSEC decreasing"]]
+# toxval draws a decreasing NSEC in Okabe-Ito vermillion.
+nsec_col <- palette.colors(palette = "Okabe-Ito")[7]
 p_ryegrass +
   annotate("rect", xmin = ns_dec$conf.low, xmax = ns_dec$conf.high,
            ymin = -Inf, ymax = Inf, fill = nsec_col, alpha = 0.15) +
@@ -528,7 +530,8 @@ ggplot(bands_daph, aes(dose)) +
   facet_wrap(~ time) +
   scale_x_log10(breaks = c(100, 300, 1000, 3000),
                 labels = scales::label_comma()) +
-  scale_fill_manual(values = c(drc = "grey50")) +
+  # Without an order, ggplot2 can swap the two legends from one render to the next.
+  scale_fill_manual(values = c(drc = "grey50"), guide = guide_legend(order = 1)) +
   scale_colour_manual(values = c(toxval = "#0072B2")) +
   labs(x = "Concentration", y = "Proportion immobile",
        fill = "95% band", colour = NULL) +

@@ -586,7 +586,8 @@ pooled_nsec[, c("direction", "group", "estimate", "conf.low", "conf.high", "pool
 #| fig-cap: "The data of all four plates (grey points) and the posterior median curve of each plate from the grouped fit (black, one line type per plate), with the decreasing NSEC of each plate (open circles, on its curve). The median of the pooled decreasing NSEC is marked by the vermillion line, and its 95 per cent interval by the vermillion band. The concentration axis is logarithmic."
 #| fig-height: 4.5
 #| fig-width: 7
-nsec_col <- toxval_plot_colours()[["NSEC decreasing"]]
+# toxval draws a decreasing NSEC in Okabe-Ito vermillion.
+nsec_col <- palette.colors(palette = "Okabe-Ito")[7]
 median_curves <- lapply(pred_grouped$curves, apply, 2, stats::median)
 names(median_curves) <- as.character(pred_grouped$keys$group)
 curve_lines <- tibble::as_tibble(median_curves) |>

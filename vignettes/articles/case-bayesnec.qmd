@@ -44,10 +44,13 @@ est_bn <- function(x, digits = 3) {
 ```{r}
 #| label: figure-helpers
 #| include: false
-col_ec10 <- toxval_plot_colours()[["EC10 decreasing"]]
-col_ec50 <- toxval_plot_colours()[["EC50 decreasing"]]
-col_nsec <- toxval_plot_colours()[["NSEC decreasing"]]
-col_def <- c("#009E73", "#CC79A7", "#E69F00")
+# toxval draws the decreasing EC10, EC50 and NSEC in Okabe-Ito blue, sky blue
+# and vermillion; bluish green marks the bayesnec::nec() estimate.
+okabe_ito <- palette.colors(palette = "Okabe-Ito")
+col_ec10 <- okabe_ito[6]
+col_ec50 <- okabe_ito[3]
+col_nsec <- okabe_ito[7]
+col_nec <- okabe_ito[4]
 ```
 
 ```{r}
@@ -696,15 +699,15 @@ for (p in panels) {
        xlab = "Concentration (µg/L)",
        ylab = "Maximum effective quantum yield", ylim = c(0, 0.75), main = p$row)
   if (p$row == "NSEC, model set") {
-    abline(v = nec_summary[2:3], col = col_def[1], lty = 2)
-    abline(v = nec_summary[1], col = col_def[1], lwd = 2)
+    abline(v = nec_summary[2:3], col = col_nec, lty = 2)
+    abline(v = nec_summary[1], col = col_nec, lwd = 2)
   }
 }
 par(mar = c(0, 0, 0, 0))
 plot.new()
 legend("center", c("EC10, toxval", "EC50, toxval", "NSEC, toxval",
                    "N(S)EC, bayesnec::nec()", "95 per cent interval"),
-       col = c(col_ec10, col_ec50, col_nsec, col_def[1], "black"),
+       col = c(col_ec10, col_ec50, col_nsec, col_nec, "black"),
        lty = c(1, 1, 1, 1, 2), lwd = 2, ncol = 2, bty = "n", cex = 0.8)
 par(op)
 ```
