@@ -52,6 +52,8 @@
 #'   tibble of the realisations with columns `.draw` and `value.draw`, and
 #'   `ecnsec.draw` for an NSEC. A censored realisation is `Inf`, or `-Inf`
 #'   where `xform` is decreasing, and an excluded one `NA`.
+#' @param capture An internal environment for the per-row censoring flags and
+#'   the evaluated range bounds, or `NULL` for an ordinary estimator call.
 #'
 #' @return An object of class `toxval`.
 #'
@@ -62,7 +64,8 @@ summarise_metric <- function(
   metric,
   prob_vals = c(0.5, 0.025, 0.975),
   xform = identity,
-  draws = FALSE
+  draws = FALSE,
+  capture = getOption("toxval.exceedance_capture")
 ) {
   chk::chk_s3_class(pred, "toxval_pred")
   chk::chk_string(metric)
@@ -99,12 +102,17 @@ summarise_metric <- function(
     out$draws <- lapply(summaries, function(s) s$draws)
   }
 
-  warn_censored(
-    out,
-    c(key_cols, names(arguments)),
-    summaries,
-    extrapolated = !is.null(pred$meta$x_original_range)
-  )
+  if (is.null(capture)) {
+    warn_censored(
+      out,
+      c(key_cols, names(arguments)),
+      summaries,
+      extrapolated = !is.null(pred$meta$x_original_range)
+    )
+  } else {
+    capture$censoring <- lapply(summaries, function(s) s$censoring)
+    capture$bounds <- sort(xform(range(pred$x_vec)))
+  }
   new_toxval(out, pred$meta)
 }
 
@@ -260,6 +268,7 @@ summarise_row <- function(
     n = length(values),
     n_censored = sum(censored),
     n_excluded = sum(excluded),
+    censoring = censored,
     censored = quantile_censored,
     classified = list(
       excluded = excluded,

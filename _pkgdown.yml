@@ -6,19 +6,24 @@ development:
   mode: auto
 
 reference:
-- title: Toxicity metrics
+- title: Estimates
   contents:
   - ecx
   - nsec
+  - nsec_multi
+- title: Comparing estimates
+  contents:
   - group_contrast
-- title: Predictions and compatibility
+  - exceedance
+- title: Predictions and results
   contents:
   - toxval_predict
   - new_toxval_pred
-  - nsec_multi
-- title: Data
+  - toxval_params
+- title: Data and package
   contents:
   - oa_seep_cover
+  - toxval-package
 
 articles:
 - title: Definitions

@@ -398,6 +398,46 @@ fall as ΩAr falls and their curve crosses the reference at no ΩAr. A higher
 limit also leaves the interval unchanged, because fewer than 2.5% of the
 realisations are censored at ΩAr 0.5.
 
+## Threshold comparison
+
+We compared the decreasing NSEC with an illustrative threshold of ΩAr 2.5,
+on the scale returned after `xform`, using the same bootstrap settings.
+
+```{r}
+#| label: exceedance-glm
+ex <- exceedance(
+  fit, threshold = 2.5, estimate = "nsec",
+  x_var = "om_deficit", x_control = 0, sig_val = 0.005,
+  n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
+)
+ex_dec <- ex[ex$direction == "decreasing", ]
+ex_display <- ex_dec[, c("threshold", "prob", "prob_lower", "prob_upper", "n_below", "n_draws")]
+ex_display
+```
+
+```{r}
+#| label: exceedance-checks
+#| include: false
+evaluated_omega <- range(3.5 - pred$x_vec)
+stopifnot(
+  nrow(ex_display) == 1L,
+  !is.na(ex_display$prob),
+  identical(ex_display$prob_lower, ex_display$prob_upper),
+  ex_display$n_draws == 4000L,
+  evaluated_omega[1] < 2.5,
+  2.5 < evaluated_omega[2],
+  ex_display$prob > 0.5,
+  ex_display$prob < 1,
+  isTRUE(all.equal(ex_display$n_below / ex_display$n_draws, ns_dec$censored))
+)
+```
+
+Of the 4,000 bootstrap realisations, `r pct(ex_display$prob)` have a
+decreasing NSEC above ΩAr 2.5. The probability is decided, not a range,
+because all `r ex_display$n_below` realisations censored at the lower ΩAr end
+are below the threshold. This bootstrap proportion is approximately a one-sided
+confidence level, not a posterior probability or a *p*-value.
+
 ## Provenance
 
 ```{r}
