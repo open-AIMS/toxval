@@ -10,6 +10,7 @@ knitr:
 #| label: setup
 #| message: false
 library(toxval)
+library(ggplot2)
 ```
 
 ```{r}
@@ -54,21 +55,19 @@ head(plates[c("log_x", "plateRep", "y")])
 #| label: data-summary
 #| echo: false
 conc <- sort(unique(exp(plates$log_x)))
-wells <- table(plates$plateRep, plates$log_x)
-stopifnot(length(unique(c(wells))) == 1)
 plate_levels <- levels(plates$plateRep)
 plate_cols <- grDevices::palette.colors(length(plate_levels), "Okabe-Ito")
 names(plate_cols) <- plate_levels
 low_x <- min(plates$log_x)
 high_x <- max(plates$log_x)
-mean_low <- tapply(plates$y[plates$log_x == low_x],
-                   plates$plateRep[plates$log_x == low_x], mean)
-mean_high <- tapply(plates$y[plates$log_x == high_x],
-                    plates$plateRep[plates$log_x == high_x], mean)
-peak_at <- tapply(seq_len(nrow(plates)), plates$plateRep, function(i) {
-  means <- tapply(plates$y[i], plates$log_x[i], mean)
-  which.max(means)
-})
+plate_summary <- plates |>
+  dplyr::group_by(plateRep, log_x) |>
+  dplyr::summarise(wells = dplyr::n(), mean_y = mean(y), .groups = "drop")
+stopifnot(dplyr::n_distinct(plate_summary$wells) == 1)
+wells_per_concentration <- plate_summary$wells[1]
+mean_low <- setNames(plate_summary$mean_y[plate_summary$log_x == low_x], plate_levels)
+mean_high <- setNames(plate_summary$mean_y[plate_summary$log_x == high_x], plate_levels)
+peak_at <- tapply(plate_summary$mean_y, plate_summary$plateRep, which.max)
 # the readings equal to the largest response, and the concentrations they are at
 y_max <- max(plates$y)
 at_max <- plates$y == y_max
@@ -86,7 +85,7 @@ ordinal <- c("first", "second", "third", "fourth", "fifth", "sixth", "seventh")
 ```
 
 The data contain `r nrow(plates)` observations (`r length(plate_levels)`
-plates, each with `r wells[1, 1]` wells at each of `r length(conc)`
+plates, each with `r wells_per_concentration` wells at each of `r length(conc)`
 concentrations from `r conc[1]` to `r max(conc)`). Concentration is stored as
 its natural logarithm in `log_x`, and the response `y` is a proportion on the
 open interval (0, 1). Each plate held artificial seawater controls and a series
@@ -104,14 +103,14 @@ prediction grid.
 #| fig-cap: "The response of each well against concentration (log axis), coloured by plate."
 #| fig-height: 4.5
 #| fig-width: 7
-op <- par(mar = c(4.5, 4.5, 1, 1))
-plot(
-  exp(plates$log_x), plates$y,
-  log = "x", pch = 16, col = adjustcolor(plate_cols[plates$plateRep], 0.7),
-  xlab = "Concentration", ylab = "Response"
-)
-legend("topright", legend = plate_levels, col = plate_cols, pch = 16, bty = "n")
-par(op)
+plates |>
+  dplyr::mutate(concentration = exp(log_x)) |>
+  ggplot(aes(concentration, y, colour = plateRep)) +
+  geom_point(alpha = 0.7) +
+  scale_x_log10() +
+  scale_colour_manual(values = plate_cols) +
+  labs(x = "Concentration", y = "Response", colour = NULL) +
+  theme_bw()
 ```
 
 On each plate the response at the control was near `r fmt(mean(mean_low))`, and
@@ -304,7 +303,7 @@ stopifnot(
   nsec_s_dec$anchor == "model", is.na(nsec_s_dec$asymptote),
   length(x_steps) == 499, diff(range(x_steps)) < 1e-8
 )
-columns <- data.frame(
+columns <- tibble::tibble(
   Column = c(
     "`metric`, `direction`", "`estimate`, `conf.low`, `conf.high`",
     "`sig_val`", "`control`", "`reference`", "`type`",
@@ -343,8 +342,7 @@ columns <- data.frame(
     "`x_range = NULL`: the range of the data",
     "The predicted control at `x_control`",
     "`resolution = 500`; `x_range = NULL`: the range of the data"
-  ),
-  check.names = FALSE
+  )
 )
 knitr::kable(columns)
 ```
@@ -357,7 +355,7 @@ To show these estimates against the fitted curve, we predicted the curve with
 `toxval_predict()`. Called with the same `x_var`, it gives the curve from which
 `ecx()` and `nsec()` obtained the estimates above: a matrix of predicted
 responses, with one row for each posterior draw and one column for each value of
-the grid `x_vec` (on the `log_x` scale). We use `plot()` for this figure and
+the grid `x_vec` (on the `log_x` scale). We use `autoplot()` for this figure and
 for the figure of the plates. It draws the data, the posterior median curve
 with its 95 per cent credible band, each estimate with its interval, and the
 reference of each NSEC.
@@ -376,13 +374,22 @@ est_cols <- toxval_plot_colours()[c(
 #| fig-height: 4.5
 #| fig-width: 7
 pred_single <- toxval_predict(fit_single, x_var = "log_x")
-op <- par(mar = c(4.5, 4.5, 1, 1))
-plot(pred_single, estimates = list(ecx_single, nsec_single), xform = exp,
-     data = data.frame(x = exp(plates$log_x), y = plates$y),
-     log = "x", ylim = c(0, 1), xlab = "Concentration")
-legend(8, 0.8, legend = names(est_cols), col = est_cols, lwd = 2,
-       bty = "n", cex = 0.8)
-par(op)
+single_marks <- dplyr::bind_rows(ecx_single, nsec_single) |>
+  dplyr::filter(is.finite(estimate)) |>
+  dplyr::mutate(label = paste0(
+    ifelse(metric == "ecx", paste0("EC", 100 * proportion), "NSEC"),
+    " ", direction
+  ))
+ggplot2::autoplot(
+  pred_single, estimates = list(ecx_single, nsec_single), xform = exp,
+  data = plates |> dplyr::transmute(x = exp(log_x), y),
+  xlab = "Concentration"
+) +
+  geom_vline(data = single_marks, aes(xintercept = estimate, colour = label),
+             show.legend = TRUE) +
+  scale_colour_manual(values = est_cols) +
+  scale_x_log10() + coord_cartesian(ylim = c(0, 1)) +
+  labs(colour = NULL)
 ```
 
 ```{r}
@@ -460,8 +467,8 @@ nsec_grouped[, c("direction", "group", "estimate", "control", "reference", "ecns
 ```{r}
 #| label: grouped-controls
 #| echo: false
-dec_nsec <- nsec_grouped[nsec_grouped$direction == "decreasing", ]
-inc_nsec <- nsec_grouped[nsec_grouped$direction == "increasing", ]
+dec_nsec <- nsec_grouped |> dplyr::filter(direction == "decreasing")
+inc_nsec <- nsec_grouped |> dplyr::filter(direction == "increasing")
 stopifnot(
   identical(dec_nsec$control, inc_nsec$control),
   all(dec_nsec$reference < dec_nsec$control),
@@ -479,7 +486,7 @@ controls range from `r fmt(min(dec_nsec$control), 3)` to
 `r fmt(min(dec_nsec$reference), 3)` to `r fmt(max(dec_nsec$reference), 3)`.
 
 For the grouped fit, `toxval_predict()` returns one curve for each plate in
-`curves`, and the plate of each curve is given in `keys$group`. Below `plot()` draws each plate with its own curve and estimates.
+`curves`, and the plate of each curve is given in `keys$group`. Below `autoplot()` draws each plate with its own curve and estimates.
 
 ```{r}
 #| label: fig-plates
@@ -487,27 +494,31 @@ For the grouped fit, `toxval_predict()` returns one curve for each plate in
 #| fig-height: 7
 #| fig-width: 8
 pred_grouped <- toxval_predict(fit_grouped, x_var = "log_x", group_var = "plateRep")
-op <- par(mar = c(4.2, 4.2, 2, 0.8))
-plot(pred_grouped, estimates = list(ecx_grouped, nsec_grouped), xform = exp,
-     data = data.frame(x = exp(plates$log_x), y = plates$y,
-                       group = plates$plateRep),
-     log = "x", ylim = c(0, 1), xlab = "Concentration",
-     cex.main = 0.95, font.main = 1)
-par(mfrow = c(2, 2), mfg = c(1, 1), new = TRUE)
-plot.new()
-plot.window(xlim = range(exp(pred_grouped$x_vec)), ylim = c(0, 1), log = "x")
-legend(90, 0.8, xjust = 1, legend = names(est_cols), col = est_cols,
-       lwd = 2, bty = "n", cex = 0.75)
-par(op)
+grouped_marks <- dplyr::bind_rows(ecx_grouped, nsec_grouped) |>
+  dplyr::filter(is.finite(estimate)) |>
+  dplyr::mutate(label = paste0(
+    ifelse(metric == "ecx", paste0("EC", 100 * proportion), "NSEC"),
+    " ", direction
+  ), panel = group)
+ggplot2::autoplot(
+  pred_grouped, estimates = list(ecx_grouped, nsec_grouped), xform = exp,
+  data = plates |> dplyr::transmute(x = exp(log_x), y, group = plateRep),
+  xlab = "Concentration"
+) +
+  geom_vline(data = grouped_marks, aes(xintercept = estimate, colour = label),
+             show.legend = TRUE) +
+  scale_colour_manual(values = est_cols) +
+  scale_x_log10() + coord_cartesian(ylim = c(0, 1)) +
+  labs(colour = NULL) + theme(legend.position = "bottom")
 ```
 
 ```{r}
 #| label: grouped-read
 #| echo: false
-dec_ecx <- ecx_grouped[ecx_grouped$direction == "decreasing", ]
-dec_nsec <- nsec_grouped[nsec_grouped$direction == "decreasing", ]
-inc_nsec <- nsec_grouped[nsec_grouped$direction == "increasing", ]
-inc_ecx <- ecx_grouped[ecx_grouped$direction == "increasing", ]
+dec_ecx <- ecx_grouped |> dplyr::filter(direction == "decreasing")
+dec_nsec <- nsec_grouped |> dplyr::filter(direction == "decreasing")
+inc_nsec <- nsec_grouped |> dplyr::filter(direction == "increasing")
+inc_ecx <- ecx_grouped |> dplyr::filter(direction == "increasing")
 end_single <- apply(
   pred_single$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975)
 )[, length(pred_single$x_vec)]
@@ -588,7 +599,7 @@ pooled_nsec <- nsec(
   x_var = "log_x", group_var = "plateRep", pool = "mixture",
   xform = exp, draws = TRUE
 )
-pooled_dec <- pooled_nsec[pooled_nsec$direction == "decreasing", ]
+pooled_dec <- pooled_nsec |> dplyr::filter(direction == "decreasing")
 pooled <- pooled_dec$draws[[1]]$value.draw
 pooled_q <- unlist(pooled_dec[1, c("estimate", "conf.low", "conf.high")], use.names = FALSE)
 pooled_nsec[, c("direction", "group", "estimate", "conf.low", "conf.high", "pool")]
@@ -600,23 +611,34 @@ pooled_nsec[, c("direction", "group", "estimate", "conf.low", "conf.high", "pool
 #| fig-height: 4.5
 #| fig-width: 7
 nsec_col <- est_cols[["NSEC decreasing"]]
-op <- par(mar = c(4.5, 4.5, 1, 1))
-plot(exp(plates$log_x), plates$y, log = "x", ylim = c(0, 1), pch = 16,
-     col = adjustcolor("grey60", 0.7), xlab = "Concentration", ylab = "Response")
-rect(pooled_q[2], -1, pooled_q[3], 2, col = adjustcolor(nsec_col, 0.15), border = NA)
-abline(v = pooled_q[1], col = nsec_col, lwd = 2)
-for (i in seq_along(pred_grouped$curves)) {
-  median_curve <- apply(pred_grouped$curves[[i]], 2, median)
-  lines(exp(pred_grouped$x_vec), median_curve, lty = i, lwd = 2)
-  level <- as.character(pred_grouped$keys$group[i])
-  at <- dec_nsec$estimate[dec_nsec$group == level]
-  points(at, approx(exp(pred_grouped$x_vec), median_curve, at)$y, cex = 1.3, lwd = 2)
-}
-legend("topright", bty = "n", cex = 0.8, lwd = 2,
-       legend = c(as.character(pred_grouped$keys$group), "Pooled NSEC, decreasing"),
-       lty = c(seq_along(pred_grouped$curves), 1),
-       col = c(rep("black", length(pred_grouped$curves)), nsec_col))
-par(op)
+median_curves <- lapply(pred_grouped$curves, apply, 2, stats::median)
+names(median_curves) <- as.character(pred_grouped$keys$group)
+curve_lines <- dplyr::bind_rows(lapply(names(median_curves), function(level) {
+  tibble::tibble(x = exp(pred_grouped$x_vec), y = median_curves[[level]], plate = level)
+}))
+curve_points <- dec_nsec |>
+  dplyr::transmute(plate = as.character(group), x = estimate) |>
+  dplyr::rowwise() |>
+  dplyr::mutate(y = stats::approx(exp(pred_grouped$x_vec),
+                                  median_curves[[plate]], x)$y) |>
+  dplyr::ungroup()
+legend_labels <- c(plate_levels, "Pooled NSEC, decreasing")
+ggplot() +
+  annotate("rect", xmin = pooled_q[2], xmax = pooled_q[3],
+           ymin = -Inf, ymax = Inf, fill = nsec_col, alpha = 0.15) +
+  geom_point(data = plates, aes(x = exp(log_x), y = y),
+             colour = "grey60", alpha = 0.7) +
+  geom_line(data = curve_lines, aes(x, y, colour = plate, linetype = plate),
+            linewidth = 0.7) +
+  geom_point(data = curve_points, aes(x, y), shape = 1, size = 3) +
+  geom_vline(data = tibble::tibble(x = pooled_q[1], plate = legend_labels[5]),
+             aes(xintercept = x, colour = plate, linetype = plate),
+             linewidth = 0.7) +
+  scale_colour_manual(values = stats::setNames(c(rep("black", 4), nsec_col), legend_labels)) +
+  scale_linetype_manual(values = stats::setNames(c(1:4, 1), legend_labels)) +
+  scale_x_log10() + coord_cartesian(ylim = c(0, 1)) +
+  labs(x = "Concentration", y = "Response", colour = NULL, linetype = NULL) +
+  theme_bw()
 ```
 
 ```{r}
@@ -692,25 +714,34 @@ stopifnot(
 #| fig-cap: "The median and 95 per cent interval of the `nec` parameter (grey) and of the decreasing NSEC (vermillion), for the single fit, for each plate of the grouped fit, and for the realisations of the four plates pooled. The concentration axis is logarithmic."
 #| fig-height: 3.8
 #| fig-width: 7
-nec_rows <- rbind("Single fit" = nec_s_q, t(nec_g_q), "Plates pooled" = nec_pool_q)
-nsec_rows <- rbind(
-  unlist(nsec_s_dec[c("estimate", "conf.low", "conf.high")]),
-  as.matrix(dec_nsec[match(plate_levels, dec_nsec$group),
-                     c("estimate", "conf.low", "conf.high")]),
-  pooled_q
+nec_rows <- dplyr::bind_rows(
+  tibble::tibble(fit = "Single fit", estimate = nec_s_q[1],
+                 conf.low = nec_s_q[2], conf.high = nec_s_q[3]),
+  tibble::as_tibble(t(nec_g_q), .name_repair = "minimal") |>
+    dplyr::mutate(fit = plate_levels) |>
+    dplyr::relocate(fit) |>
+    dplyr::rename_with(~c("fit", "estimate", "conf.low", "conf.high")),
+  tibble::tibble(fit = "Plates pooled", estimate = nec_pool_q[1],
+                 conf.low = nec_pool_q[2], conf.high = nec_pool_q[3])
 )
-at <- rev(seq_len(nrow(nec_rows)))
-op <- par(mar = c(4.5, 11, 1, 1))
-plot(NA, log = "x", xlim = range(nec_rows, nsec_rows), ylim = c(0.5, max(at) + 1),
-     yaxt = "n", xlab = "Concentration", ylab = "")
-axis(2, at = at, labels = rownames(nec_rows), las = 1, cex.axis = 0.8)
-segments(nec_rows[, 2], at + 0.12, nec_rows[, 3], at + 0.12, col = "grey40", lwd = 2)
-points(nec_rows[, 1], at + 0.12, pch = 16, col = "grey40")
-segments(nsec_rows[, 2], at - 0.12, nsec_rows[, 3], at - 0.12, col = nsec_col, lwd = 2)
-points(nsec_rows[, 1], at - 0.12, pch = 16, col = nsec_col)
-legend("top", horiz = TRUE, bty = "n", cex = 0.8, pch = 16, lwd = 2,
-       col = c("grey40", nsec_col), legend = c("nec parameter", "NSEC, decreasing"))
-par(op)
+nsec_rows <- dplyr::bind_rows(
+  dplyr::mutate(nsec_s_dec, fit = "Single fit"),
+  dplyr::mutate(dec_nsec, fit = as.character(group)),
+  tibble::tibble(fit = "Plates pooled", estimate = pooled_q[1],
+                 conf.low = pooled_q[2], conf.high = pooled_q[3])
+) |>
+  dplyr::select(fit, estimate, conf.low, conf.high)
+dplyr::bind_rows("nec parameter" = nec_rows,
+                 "NSEC, decreasing" = nsec_rows, .id = "measure") |>
+  ggplot(aes(estimate, fit, colour = measure)) +
+  geom_pointrange(aes(xmin = conf.low, xmax = conf.high),
+                  position = position_dodge(width = 0.5)) +
+  scale_x_log10() +
+  scale_y_discrete(limits = rev(c("Single fit", plate_levels, "Plates pooled"))) +
+  scale_colour_manual(values = c("nec parameter" = "grey40",
+                                 "NSEC, decreasing" = nsec_col)) +
+  labs(x = "Concentration", y = NULL, colour = NULL) +
+  theme_bw()
 ```
 
 For the single fit the `nec` parameter is `r fmt(nec_s_q[1])`

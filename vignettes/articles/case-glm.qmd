@@ -10,6 +10,7 @@ knitr:
 #| label: setup
 #| include: false
 library(toxval)
+library(ggplot2)
 paper_year <- 2025L
 paper_volume <- 8L
 paper_article <- 1518L
@@ -144,8 +145,8 @@ ns[, c("direction", "estimate", "conf.low", "conf.high", "reference", "censored"
 ```{r}
 #| label: nsec-checks
 #| include: false
-ns_dec <- ns[ns$direction == "decreasing", ]
-ns_inc <- ns[ns$direction == "increasing", ]
+ns_dec <- ns |> dplyr::filter(direction == "decreasing")
+ns_inc <- ns |> dplyr::filter(direction == "increasing")
 stopifnot(
   nrow(ns_dec) == 1L,
   ns_dec$reference < ns_dec$control,
@@ -218,7 +219,7 @@ ns_figure <- nsec(
   n_boot = 4000, seed = 42, extrapolate = 3,
   xform = function(d) 3.5 - d
 )
-ns_figure <- ns_figure[ns_figure$direction == "decreasing", ]
+ns_figure <- ns_figure |> dplyr::filter(direction == "decreasing")
 stopifnot(
   identical(pred$x_vec[1], 0),
   isTRUE(all.equal(max(pred$x_vec), max(seep$om_deficit))),
@@ -246,8 +247,8 @@ nsec_lines <- data.frame(
   )
 )
 nsec_lines$what <- factor(nsec_lines$what, levels = unique(nsec_lines$what))
-stations_part <- curve_extended[curve_extended$part == "stations", ]
-extrapolated_part <- curve_extended[curve_extended$part == "extrapolated", ]
+stations_part <- curve_extended |> dplyr::filter(part == "stations")
+extrapolated_part <- curve_extended |> dplyr::filter(part == "extrapolated")
 ggplot2::ggplot(mapping = ggplot2::aes(omega)) +
   ggplot2::geom_line(ggplot2::aes(y = lower), data = stations_part, linetype = 2) +
   ggplot2::geom_line(ggplot2::aes(y = upper), data = stations_part, linetype = 2) +
@@ -347,8 +348,8 @@ ns_extended[ns_extended$direction == "decreasing",
 ```{r}
 #| label: nsec-extended-checks
 #| include: false
-ns_extended_dec <- ns_extended[ns_extended$direction == "decreasing", ]
-ns_extended_inc <- ns_extended[ns_extended$direction == "increasing", ]
+ns_extended_dec <- ns_extended |> dplyr::filter(direction == "decreasing")
+ns_extended_inc <- ns_extended |> dplyr::filter(direction == "increasing")
 stopifnot(
   nrow(ns_extended_dec) == 1L,
   nrow(ns_extended_inc) == 1L,
@@ -407,7 +408,7 @@ ex <- exceedance(
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
-ex_dec <- ex[ex$direction == "decreasing", ]
+ex_dec <- ex |> dplyr::filter(direction == "decreasing")
 ex_display <- ex_dec[, c("threshold", "prob", "prob_lower", "prob_upper", "n_below", "n_draws")]
 ex_display
 ```

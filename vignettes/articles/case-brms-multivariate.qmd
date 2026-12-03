@@ -10,6 +10,7 @@ knitr:
 #| label: setup
 #| include: false
 library(toxval)
+library(ggplot2)
 # The commit is that of the checkout the article is rendered from. The site
 # build installs toxval from the same checkout.
 toxval_commit <- tryCatch(
@@ -154,16 +155,9 @@ of trials of the `r n_genes_all`.
 #| label: tbl-genes
 #| echo: false
 #| tbl-cap: !expr paste0("The six genes, the direction for which the original analysis retained each, and the number of trials (the gene's total count over the ", nrow(metadata), " samples).")
-knitr::kable(
-  data.frame(
-    Gene = genes,
-    `Retained direction` = gene_direction,
-    Trials = count(trials),
-    check.names = FALSE
-  ),
-  align = "llr",
-  row.names = FALSE
-)
+tibble::tibble(Gene = genes, `Retained direction` = gene_direction,
+               Trials = count(trials)) |>
+  knitr::kable(align = "llr", row.names = FALSE)
 ```
 
 ## The fit
@@ -278,18 +272,14 @@ pred <- toxval_predict(fit, x_var = "log_x")
 x_max <- exp(max(pred$x_vec))
 x_control <- exp(pred$meta$x_control)
 opposite <- c(decreasing = "increasing", increasing = "decreasing")
-other_rows <- do.call(
-  rbind,
-  lapply(seq_along(genes), function(k) {
-    dplyr::filter(
-      nsec_genes,
-      response == response_names[[genes[k]]],
-      direction == opposite[[gene_direction[k]]]
-    )
-  })
-)
+other_rows <- tibble::tibble(
+  gene = genes,
+  response = unname(response_names[genes]),
+  direction = unname(opposite[gene_direction])
+) |>
+  dplyr::left_join(nsec_genes, by = c("response", "direction"))
 other_censored <- other_rows$censored
-other_na <- genes[is.na(other_rows$estimate)]
+other_na <- other_rows$gene[is.na(other_rows$estimate)]
 # Only rows with an estimate can have a censored reported quantile.
 listed_censored <- other_censored[!is.na(other_rows$estimate)]
 na_row <- dplyr::filter(
@@ -333,13 +323,9 @@ the user can apply it as a filter on the result returned with `draws = TRUE`:
 ```{r}
 #| label: lower
 lower <- nsec_genes |>
-  dplyr::mutate(
-    at_criterion = vapply(
-      draws,
-      \(d) quantile(d$value.draw, 0.8, na.rm = TRUE),
-      numeric(1)
-    )
-  ) |>
+  dplyr::rowwise() |>
+  dplyr::mutate(at_criterion = quantile(draws$value.draw, 0.8, na.rm = TRUE)) |>
+  dplyr::ungroup() |>
   dplyr::group_by(response) |>
   dplyr::slice_min(at_criterion, n = 1, with_ties = FALSE) |>
   dplyr::ungroup()
@@ -466,7 +452,7 @@ gene total as the number of trials*.
 
 ## Fitted curves and estimates
 
-The curves in @fig-curves are drawn with `plot()` from
+The curves in @fig-curves are drawn with `autoplot()` from
 `toxval_predict(fit, x_var = "log_x")`, the same predictions that `nsec()` and
 `ecx()` evaluate above.
 
@@ -479,42 +465,48 @@ The curves in @fig-curves are drawn with `plot()` from
 est_cols <- unname(toxval_plot_colours()[c(
   "NSEC decreasing", "NSEC increasing", "EC10 decreasing"
 )])
-plot_observations <- do.call(rbind, lapply(genes, function(g) {
-  data.frame(x = exp(fit$data$log_x),
-             y = fit$data[[paste0("gene_", g)]] / fit$data[[paste0("n_", g)]],
-             response = response_names[[g]])
-}))
-op <- par(oma = c(2, 0, 0, 0), mar = c(4, 4.2, 2, 0.5),
-          mgp = c(2.4, 0.7, 0))
-plot(pred, estimates = list(nsec_genes, ec10), xform = exp,
-     data = plot_observations, log = "x", reference = "none", ncol = 3,
-     panel_labels = paste0(genes, ", ", gene_direction),
-     x_breaks = c(x_control, 1, 10, 100, x_max),
-     xlab = "1-MN (µg/L)", ylab = "Share of total count",
-     cex.main = 0.95, cex = 0.7)
-par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
-plot.new()
-legend("bottom", ncol = 3, bty = "n", lwd = 1.5, col = est_cols,
-       cex = 0.85,
-       legend = c("NSEC, decreasing", "NSEC, increasing", "EC10, decreasing"))
-par(op)
+plot_observations <- fit$data |>
+  tibble::as_tibble() |>
+  dplyr::select(log_x, dplyr::all_of(c(paste0("gene_", genes), paste0("n_", genes)))) |>
+  tidyr::pivot_longer(-log_x, names_to = c(".value", "id"),
+                      names_pattern = "^(gene|n)_(.*)$") |>
+  dplyr::transmute(x = exp(log_x), y = gene / n,
+                    response = response_names[id])
+panel_names <- paste0(genes, ", ", gene_direction)
+legend_marks <- dplyr::bind_rows(nsec_genes, ec10) |>
+  dplyr::filter(is.finite(estimate),
+                (metric == "nsec") | (metric == "ecx" & direction == "decreasing")) |>
+  dplyr::mutate(
+    panel = factor(panel_names[match(response, response_names)], levels = panel_names),
+    label = ifelse(metric == "nsec", paste("NSEC,", direction), "EC10, decreasing")
+  )
+ggplot2::autoplot(
+  pred, estimates = list(nsec_genes, ec10), xform = exp,
+  data = plot_observations, reference = "none", ncol = 3,
+  panel_labels = panel_names,
+  xlab = "1-MN (µg/L)", ylab = "Share of total count"
+) +
+  geom_vline(data = legend_marks,
+             aes(xintercept = estimate, colour = label), show.legend = TRUE) +
+  scale_colour_manual(values = c(
+    "NSEC, decreasing" = est_cols[1],
+    "NSEC, increasing" = est_cols[2],
+    "EC10, decreasing" = est_cols[3]
+  )) +
+  scale_x_log10(breaks = c(x_control, 1, 10, 100, x_max),
+                labels = signif(c(x_control, 1, 10, 100, x_max), 3)) +
+  labs(colour = NULL) + theme(legend.position = "bottom")
 ```
 
 ```{r}
 #| label: fig-curves-read
 #| include: false
-dec_nsec_rows <- do.call(
-  rbind,
-  lapply(genes[dec], function(g) {
-    dplyr::filter(nsec_genes, response == response_names[[g]], direction == "decreasing")
-  })
-)
-inc_nsec_rows <- do.call(
-  rbind,
-  lapply(genes[!dec], function(g) {
-    dplyr::filter(nsec_genes, response == response_names[[g]], direction == "increasing")
-  })
-)
+dec_nsec_rows <- nsec_genes |>
+  dplyr::filter(response %in% response_names[genes[dec]], direction == "decreasing") |>
+  dplyr::slice(match(response_names[genes[dec]], response))
+inc_nsec_rows <- nsec_genes |>
+  dplyr::filter(response %in% response_names[genes[!dec]], direction == "increasing") |>
+  dplyr::slice(match(response_names[genes[!dec]], response))
 peak_x <- vapply(medians, function(m) exp(pred$x_vec[which.max(m)]), numeric(1))
 stopifnot(
   all(dec_ec10$estimate < dec_nsec_rows$estimate),
@@ -609,22 +601,20 @@ set beside relative deviation and the decreasing `ecnsec`.
 #| label: tbl-trials
 #| echo: false
 #| tbl-cap: !expr paste0("The effect at the NSEC (`ecnsec`) of each gene, as the posterior median per cent of its span. Trials is the gene's total count over the ", nrow(metadata), " samples, and the control is the posterior median of the predicted control as a share of that total. The decreasing `ecnsec` and the increasing `ecnsec` under extra risk are as `nsec()` returns them; the increasing `ecnsec` under relative deviation is computed from the result of `nsec()` as above.")
-trials_rows <- do.call(
-  rbind,
-  lapply(genes, function(g) {
-    row <- increasing[increasing$response == response_names[[g]], ]
-    data.frame(
-      gene = g,
-      trials = trials[[g]],
-      control = row$control,
-      decreasing = dplyr::filter(
-        nsec_genes, response == response_names[[g]], direction == "decreasing"
-      )$ecnsec,
-      extra_risk = row$ecnsec,
-      relative_deviation = row$relative_deviation
-    )
-  })
-)
+trials_rows <- increasing |>
+  dplyr::select(response, control, extra_risk = ecnsec, relative_deviation) |>
+  dplyr::left_join(
+    nsec_genes |>
+      dplyr::filter(direction == "decreasing") |>
+      dplyr::transmute(response, decreasing = ecnsec),
+    by = "response"
+  ) |>
+  dplyr::mutate(
+    gene = genes[match(response, response_names[genes])],
+    trials = unname(trials[gene])
+  ) |>
+  dplyr::arrange(match(gene, genes)) |>
+  dplyr::select(gene, trials, control, decreasing, extra_risk, relative_deviation)
 ratio <- trials_rows$relative_deviation / trials_rows$extra_risk
 span_ratio <- (1 - trials_rows$control) / trials_rows$control
 stopifnot(
@@ -633,18 +623,16 @@ stopifnot(
   diff(range(log(trials_rows$relative_deviation))) >
     diff(range(log(trials_rows$extra_risk)))
 )
-knitr::kable(
-  data.frame(
-    Gene = trials_rows$gene,
-    Trials = count(trials_rows$trials),
-    `Control share` = fmt(trials_rows$control),
-    Decreasing = pct(trials_rows$decreasing),
-    `Increasing, extra risk` = pct(trials_rows$extra_risk),
-    `Increasing, relative deviation` = pct(trials_rows$relative_deviation),
-    check.names = FALSE
-  ),
-  align = "lrrrrr"
-)
+trials_rows |>
+  dplyr::transmute(
+    Gene = gene,
+    Trials = count(trials),
+    `Control share` = fmt(control),
+    Decreasing = pct(decreasing),
+    `Increasing, extra risk` = pct(extra_risk),
+    `Increasing, relative deviation` = pct(relative_deviation)
+  ) |>
+  knitr::kable(align = "lrrrrr")
 ```
 
 Under extra risk, the increasing `ecnsec` of the six genes (whose trials range

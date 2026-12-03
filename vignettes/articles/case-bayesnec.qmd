@@ -11,6 +11,7 @@ knitr:
 #| include: false
 has_bayesnec <- requireNamespace("bayesnec", quietly = TRUE)
 library(toxval)
+library(ggplot2)
 # The commit is that of the checkout the article is rendered from. The site
 # build installs toxval from the same checkout.
 toxval_commit <- tryCatch(
@@ -211,11 +212,18 @@ plot_data <- data.frame(x = ametryn$concentration, y = ametryn$fvfm)
 fig_set_ecx <- ecx(pred_set, proportion = c(0.1, 0.5))
 fig_set_nsec <- nsec(pred_set)
 band <- apply(pred_set$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975))
-plot(pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
-     reference = "none", data = plot_data, log = "x", xlab = "Concentration (µg/L)",
-     ylab = "Maximum effective quantum yield", ylim = c(0, 0.75))
-legend("topright", c("EC10", "EC50", "NSEC"),
-       col = c(col_ec10, col_ec50, col_nsec), lwd = 2, bty = "n")
+fig_marks <- dplyr::bind_rows(fig_set_ecx, fig_set_nsec) |>
+  dplyr::filter(direction == "decreasing") |>
+  dplyr::mutate(label = ifelse(metric == "nsec", "NSEC", paste0("EC", 100 * proportion)))
+ggplot2::autoplot(pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
+                  reference = "none", data = plot_data,
+                  xlab = "Concentration (µg/L)",
+                  ylab = "Maximum effective quantum yield") +
+  geom_vline(data = fig_marks, aes(xintercept = estimate, colour = label),
+             show.legend = TRUE) +
+  scale_colour_manual(values = c(EC10 = col_ec10, EC50 = col_ec50, NSEC = col_nsec)) +
+  scale_x_log10() + coord_cartesian(ylim = c(0, 0.75)) +
+  labs(colour = NULL)
 ```
 
 ```{r}
@@ -313,11 +321,18 @@ default that sets it, is described in the
 #| fig-cap: "The ametryn series (grey points), with the posterior median of the `ecx4param` curve (black line) and its 95 per cent credible band (grey). Vertical lines mark the medians of the decreasing EC10 (dark blue), EC50 (light blue) and NSEC (vermillion) of `ecx4param`, and the shaded bands of the same colours their 95 per cent credible intervals. Concentration is on a log scale."
 #| fig-height: 4
 pred_single <- toxval_predict(ametryn_single)
-plot(pred_single, estimates = list(single_ecx, single_nsec),
-     reference = "none", data = plot_data, log = "x", xlab = "Concentration (µg/L)",
-     ylab = "Maximum effective quantum yield", ylim = c(0, 0.75))
-legend("topright", c("EC10", "EC50", "NSEC"),
-       col = c(col_ec10, col_ec50, col_nsec), lwd = 2, bty = "n")
+single_marks <- dplyr::bind_rows(single_ecx, single_nsec) |>
+  dplyr::filter(direction == "decreasing") |>
+  dplyr::mutate(label = ifelse(metric == "nsec", "NSEC", paste0("EC", 100 * proportion)))
+ggplot2::autoplot(pred_single, estimates = list(single_ecx, single_nsec),
+                  reference = "none", data = plot_data,
+                  xlab = "Concentration (µg/L)",
+                  ylab = "Maximum effective quantum yield") +
+  geom_vline(data = single_marks, aes(xintercept = estimate, colour = label),
+             show.legend = TRUE) +
+  scale_colour_manual(values = c(EC10 = col_ec10, EC50 = col_ec50, NSEC = col_nsec)) +
+  scale_x_log10() + coord_cartesian(ylim = c(0, 0.75)) +
+  labs(colour = NULL)
 ```
 
 ```{r}
@@ -502,27 +517,36 @@ and the model set.
 
 ```{r}
 #| label: realisations
-draws_of <- function(x, ...) dplyr::filter(x, direction == "decreasing", ...)$draws[[1]]$value.draw
 set_draws <- ecx(pred_set, proportion = c(0.1, 0.5), draws = TRUE)
 pairs <- list(
   `EC10, ecx4param` = list(
-    tv = draws_of(ecx(ametryn_single, draws = TRUE)),
+    tv = dplyr::filter(
+      ecx(ametryn_single, draws = TRUE), direction == "decreasing"
+    )$draws[[1]]$value.draw,
     bn = bayesnec::ecx(ametryn_single, ecx_val = 10, posterior = TRUE)
   ),
   `NSEC, ecx4param` = list(
-    tv = draws_of(nsec(ametryn_single, draws = TRUE)),
+    tv = dplyr::filter(
+      nsec(ametryn_single, draws = TRUE), direction == "decreasing"
+    )$draws[[1]]$value.draw,
     bn = bayesnec::nsec(ametryn_single, posterior = TRUE)
   ),
   `EC10, model set` = list(
-    tv = draws_of(set_draws, proportion == 0.1),
+    tv = dplyr::filter(
+      set_draws, direction == "decreasing", proportion == 0.1
+    )$draws[[1]]$value.draw,
     bn = bayesnec::ecx(ametryn_set, ecx_val = 10, posterior = TRUE)
   ),
   `EC50, model set` = list(
-    tv = draws_of(set_draws, proportion == 0.5),
+    tv = dplyr::filter(
+      set_draws, direction == "decreasing", proportion == 0.5
+    )$draws[[1]]$value.draw,
     bn = bayesnec::ecx(ametryn_set, ecx_val = 50, posterior = TRUE)
   ),
   `NSEC, model set` = list(
-    tv = draws_of(nsec(pred_set, draws = TRUE)),
+    tv = dplyr::filter(
+      nsec(pred_set, draws = TRUE), direction == "decreasing"
+    )$draws[[1]]$value.draw,
     bn = bayesnec::nsec(ametryn_set, posterior = TRUE)
   )
 )

@@ -186,25 +186,18 @@ read, and the `control` column the response it is measured from.
 
 ```{r}
 #| label: ec-ryegrass
-ecx_dec <- ecx_ryegrass[ecx_ryegrass$direction == "decreasing", ]
-ec_ryegrass <- rbind(
-  data.frame(
-    method = "ED()",
-    effect = c("EC10", "EC50"),
-    estimate = ed[, "Estimate"],
-    lower = ed[, "Lower"],
-    upper = ed[, "Upper"],
-    row.names = NULL
-  ),
-  data.frame(
-    method = paste0("ecx(), ", ecx_dec$type),
-    effect = paste0("EC", 100 * ecx_dec$proportion),
-    estimate = ecx_dec$estimate,
-    lower = ecx_dec$conf.low,
-    upper = ecx_dec$conf.high
-  )
+ecx_dec <- ecx_ryegrass |> dplyr::filter(direction == "decreasing")
+ec_ryegrass <- dplyr::bind_rows(
+  tibble::as_tibble(ed) |>
+    dplyr::mutate(method = "ED()", effect = c("EC10", "EC50")) |>
+    dplyr::transmute(method, effect, estimate = Estimate,
+                      lower = Lower, upper = Upper),
+  ecx_dec |>
+    dplyr::transmute(method = paste0("ecx(), ", type),
+                      effect = paste0("EC", 100 * proportion),
+                      estimate, lower = conf.low, upper = conf.high)
 )
-ec_ryegrass
+as.data.frame(ec_ryegrass)
 ```
 
 ```{r}
@@ -216,10 +209,10 @@ rel10 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC10
 rel50 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC50")
 abs10 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC10")
 abs50 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC50")
-ecx_rel <- ecx_ryegrass[ecx_ryegrass$type == "relative", ]
-ecx_abs <- ecx_ryegrass[ecx_ryegrass$type == "absolute", ]
-ref_rel <- ecx_rel$reference[ecx_rel$direction == "decreasing"][1]
-ref_abs <- ecx_abs$reference[ecx_abs$direction == "decreasing"][1]
+ecx_rel <- ecx_ryegrass |> dplyr::filter(type == "relative")
+ecx_abs <- ecx_ryegrass |> dplyr::filter(type == "absolute")
+ref_rel <- ecx_rel$reference[ecx_rel$direction == "decreasing" & ecx_rel$proportion == 0.1]
+ref_abs <- ecx_abs$reference[ecx_abs$direction == "decreasing" & ecx_abs$proportion == 0.1]
 rel_gap <- max(abs(c(rel10$estimate / ed10$estimate, rel50$estimate / ed50$estimate) - 1))
 stopifnot(
   all(is.na(ecx_rel$estimate[ecx_rel$direction == "increasing"])),
@@ -307,7 +300,7 @@ realisation crosses that reference, and summarises these concentrations as for
 #| label: nsec-ryegrass
 ns <- nsec(fit, seed = 42)
 ns
-ns_dec <- ns[ns$direction == "decreasing", ]
+ns_dec <- ns |> dplyr::filter(direction == "decreasing")
 ```
 
 ```{r}
@@ -379,7 +372,7 @@ ed_daph <- drc::ED(fit_daph, c(10, 50), interval = "delta")
 #| label: ecx-daphnids-control
 #| include: false
 ecx_daph_low <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", seed = 42)
-inc_low <- ecx_daph_low[ecx_daph_low$direction == "increasing", ]
+inc_low <- ecx_daph_low |> dplyr::filter(direction == "increasing")
 control_low <- tapply(inc_low$control, as.character(inc_low$group), unique)
 ```
 
@@ -417,7 +410,7 @@ ecx_daph_rel <- ecx(
   type = "relative",
   seed = 42
 )
-inc0 <- ecx_daph[ecx_daph$direction == "increasing", ]
+inc0 <- ecx_daph |> dplyr::filter(direction == "increasing")
 ec10_24 <- c(
   zero = inc0$estimate[inc0$group == "24h" & inc0$proportion == 0.1],
   low = inc_low$estimate[inc_low$group == "24h" & inc_low$proportion == 0.1]
@@ -456,35 +449,29 @@ uncertainty is not estimated: under `LL.2()` the response at a concentration of
 
 ```{r}
 #| label: ec-daphnids
-inc_daph <- ecx_daph[ecx_daph$direction == "increasing", ]
-ec_daph <- rbind(
-  data.frame(
-    time = sub("e:(.*):.*", "\\1", rownames(ed_daph)),
-    method = "ED()",
-    effect = paste0("EC", sub(".*:", "", rownames(ed_daph))),
-    estimate = ed_daph[, "Estimate"],
-    lower = ed_daph[, "Lower"],
-    upper = ed_daph[, "Upper"],
-    row.names = NULL
-  ),
-  data.frame(
-    time = inc_daph$group,
-    method = "ecx()",
-    effect = paste0("EC", 100 * inc_daph$proportion),
-    estimate = inc_daph$estimate,
-    lower = inc_daph$conf.low,
-    upper = inc_daph$conf.high
-  )
-)
-ec_daph <- ec_daph[order(ec_daph$time, ec_daph$effect), ]
-ec_daph
+inc_daph <- ecx_daph |> dplyr::filter(direction == "increasing")
+ec_daph <- dplyr::bind_rows(
+  tibble::as_tibble(ed_daph, rownames = "row") |>
+    dplyr::transmute(
+      time = sub("e:(.*):.*", "\\1", row), method = "ED()",
+      effect = paste0("EC", sub(".*:", "", row)),
+      estimate = Estimate, lower = Lower, upper = Upper
+    ),
+  inc_daph |>
+    dplyr::transmute(time = as.character(group), method = "ecx()",
+                      effect = paste0("EC", 100 * proportion),
+                      estimate, lower = conf.low, upper = conf.high)
+) |>
+  dplyr::mutate(row = as.character(dplyr::row_number())) |>
+  dplyr::arrange(time, effect)
+ec_daph |> tibble::column_to_rownames("row")
 ```
 
 ```{r}
 #| label: ec-daphnids-values
 #| include: false
-ed_rows <- ec_daph[ec_daph$method == "ED()", ]
-tx_rows <- ec_daph[ec_daph$method == "ecx()", ]
+ed_rows <- ec_daph |> dplyr::filter(method == "ED()")
+tx_rows <- ec_daph |> dplyr::filter(method == "ecx()")
 stopifnot(
   identical(as.character(ed_rows$time), as.character(tx_rows$time)),
   identical(ed_rows$effect, tx_rows$effect)
@@ -522,15 +509,14 @@ bands_daph <- do.call(rbind, lapply(seq_along(pred_daph$curves), function(i) {
 ```{r}
 #| label: bands-daphnids-values
 #| include: false
-at_low <- bands_daph[bands_daph$dose == min(daphnids$dose), ]
-upper_at_low <- setNames(
-  lapply(split(at_low, at_low$time), function(r) c(drc = r$Upper, toxval = r$toxval_upper)),
-  sort(unique(at_low$time))
-)
+at_low <- bands_daph |> dplyr::filter(dose == min(daphnids$dose))
+upper_at_low <- at_low |>
+  dplyr::select(time, drc = Upper, toxval = toxval_upper) |>
+  tidyr::pivot_wider(names_from = time, values_from = c(drc, toxval))
 stopifnot(
   nrow(at_low) == 2,
-  upper_at_low[["24h"]][["toxval"]] > upper_at_low[["24h"]][["drc"]],
-  upper_at_low[["48h"]][["toxval"]] > upper_at_low[["48h"]][["drc"]]
+  upper_at_low$toxval_24h > upper_at_low$drc_24h,
+  upper_at_low$toxval_48h > upper_at_low$drc_48h
 )
 ```
 
@@ -556,8 +542,8 @@ ggplot(bands_daph, aes(dose)) +
 
 The `drc` and toxval bands are close in the steep part of each curve
 (@fig-bands-daphnids). However, at the lowest concentration the upper limit of
-the toxval band is higher, at `r fmt(upper_at_low[["24h"]][["toxval"]], 3)`
-compared with `r fmt(upper_at_low[["24h"]][["drc"]], 3)` at 24 h. This appears
+the toxval band is higher, at `r fmt(upper_at_low$toxval_24h, 3)`
+compared with `r fmt(upper_at_low$drc_24h, 3)` at 24 h. This appears
 to be because the delta-method band is symmetric about the curve, whereas the
 realisations are bounded below by 0 and skewed upwards where the fitted
 proportion is near 0.
