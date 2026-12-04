@@ -398,43 +398,30 @@ realisations are censored at ΩAr 0.5.
 
 ## Threshold comparison
 
-```{r}
-#| label: threshold-values
-#| include: false
-omega_ssp245 <- 3.0
-omega_ssp370 <- 2.5
-scenario_ssp245 <- "SSP2-4.5"
-scenario_ssp370 <- "SSP3-7.0"
-projection_year <- 2100L
-```
-
-Noonan et al. (`r paper_year`) described ΩAr `r fmt(omega_ssp245, 1)` under
-`r scenario_ssp245` and ΩAr `r fmt(omega_ssp370, 1)` under
-`r scenario_ssp370` as approximately representing what is projected for
-tropical coral reefs in the region by `r projection_year`. We compared the
-decreasing *Acropora* NSEC with these values on the ΩAr scale returned after
-`xform`, using the bootstrap settings above.
+Noonan et al. (`r paper_year`) took ΩAr 3.0 and 2.5 as approximately
+representing what is projected for tropical coral reefs in the region of the
+seeps by 2100 under the Intergovernmental Panel on Climate Change's shared
+socio-economic pathways (emission scenarios) SSP2-4.5 and SSP3-7.0,
+respectively. We compared the decreasing *Acropora* NSEC with both values on
+the ΩAr scale returned after `xform`, using the bootstrap settings above. For
+a realisation whose NSEC is above a threshold, cover first differs
+significantly from cover at ambient before ΩAr falls to that threshold.
 
 ```{r}
 #| label: exceedance-glm
 ex_ssp245 <- exceedance(
-  fit, threshold = omega_ssp245, estimate = "nsec",
+  fit, threshold = 3.0, estimate = "nsec",
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
 ex_ssp370 <- exceedance(
-  fit, threshold = omega_ssp370, estimate = "nsec",
+  fit, threshold = 2.5, estimate = "nsec",
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
 ex_display <- dplyr::bind_rows(ex_ssp245, ex_ssp370) |>
   dplyr::filter(direction == "decreasing") |>
   dplyr::select(threshold, prob, prob_lower, prob_upper, n_below, n_draws)
-fitted_cover <- stats::predict(
-  fit, newdata = data.frame(om_deficit = c(0, 3.5 - omega_ssp245)),
-  type = "response"
-)
-fitted_decline_ssp245 <- 1 - fitted_cover[2] / fitted_cover[1]
 ex_display
 ```
 
@@ -442,13 +429,19 @@ ex_display
 #| label: exceedance-checks
 #| include: false
 evaluated_omega <- range(3.5 - pred$x_vec)
+fitted_cover <- stats::predict(
+  fit, newdata = data.frame(om_deficit = c(0, 0.5)), type = "response"
+)
+fitted_decline <- 1 - fitted_cover[2] / fitted_cover[1]
 stopifnot(
   nrow(ex_display) == 2L,
-  identical(ex_display$threshold, c(omega_ssp245, omega_ssp370)),
+  identical(ex_display$threshold, c(3.0, 2.5)),
   all(!is.na(ex_display$prob)),
   identical(ex_display$prob_lower, ex_display$prob_upper),
   all(ex_display$n_draws == 4000L),
-  ex_display$prob[1] < ex_display$prob[2],
+  ex_display$prob[1] < 0.5,
+  ns_dec$estimate < 3.0,
+  fitted_decline < 1 - ns_dec$reference / ns_dec$control,
   all(ex_display$n_below == round(ns_dec$censored * ex_display$n_draws)),
   all(ex_display$threshold > evaluated_omega[1]),
   all(ex_display$threshold < evaluated_omega[2]),
@@ -457,17 +450,16 @@ stopifnot(
 ```
 
 Of the `r format(ex_display$n_draws[1], big.mark = ",")` bootstrap realisations,
-`r pct(ex_display$prob[1])` have a decreasing NSEC above ΩAr
-`r fmt(omega_ssp245, 1)`, compared with `r pct(ex_display$prob[2])` above ΩAr
-`r fmt(omega_ssp370, 1)`. An NSEC above either threshold means that a
-significant decline in *Acropora* cover begins before ΩAr falls to the
-approximately projected value. Although fitted cover at ΩAr
-`r fmt(omega_ssp245, 1)` is `r pct(fitted_decline_ssp245, 0)` below its fitted
-value at ambient, the wide NSEC interval means that most realisations do not
-cross the significance reference by this ΩAr. Both probabilities are single
-values because all `r ex_display$n_below[1]` realisations censored at the lower
-ΩAr end are below these thresholds. Each bootstrap proportion is approximately
-a one-sided confidence level, not a posterior probability or a *p*-value.
+`r pct(ex_display$prob[1])` have a decreasing NSEC above ΩAr 3.0, compared
+with `r pct(ex_display$prob[2])` above ΩAr 2.5. Although fitted cover at ΩAr
+3.0 is `r pct(fitted_decline, 0)` below its fitted value at ambient, the
+reference is `r pct(1 - ns_dec$reference / ns_dec$control, 0)` below the median
+simulated cover at ambient. The fitted curve falls to the reference near the
+NSEC estimate of ΩAr `r fmt(ns_dec$estimate)`, which accounts for the low
+probability at ΩAr 3.0. `prob_lower` and `prob_upper` equal `prob` because all
+`r ex_display$n_below[1]` realisations censored at the lowest observed ΩAr are
+below both thresholds. Each bootstrap proportion is approximately a one-sided
+confidence level, not a posterior probability or a *p*-value.
 
 ## Provenance
 
