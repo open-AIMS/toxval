@@ -1156,6 +1156,23 @@ the estimate is found. Its NSEC reference is the quantile of the averaged
 controls. All three methods use T41's common grid; `range` keeps the original
 span and `extrapolate` extends the crossing search.
 
+## T52 Relative deviation as an explicit span (#136)
+
+Settled 2026-12-04 (RF), on #136. `ecx()` and `nsec()` accept
+`type = "relative_deviation"`. The span is the control in both directions for
+every response family. `type = c("absolute", "relative_deviation")` gives rows
+for both definitions. A control at or below zero leaves the span undefined;
+the default `"absolute"` and its extra-risk increasing span for a response on
+the proportion scale do not change.
+
+A binomial or beta-binomial fit can use trials as a normalising total, such as a
+gene's total count across samples. Under `"absolute"`, its increasing ECx is
+measured against 1 minus the control, which can put the reference beyond the
+curve. The explicit value measures the increase against the control, as in the
+published relative-deviation definition (US EPA BMDS, EFSA 2022 and OECD No.
+54). A response whose trials are a ceiling, such as larvae offered, retains
+extra risk under the default. This resolves the edge case recorded in T26.
+
 ## Still to decide
 
 Listed so they are not mistaken for oversights.

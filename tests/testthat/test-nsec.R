@@ -922,14 +922,22 @@ test_that("nsec of a multivariate toxval_pred matches nsec of the fit", {
   )
 })
 
-test_that("nsec type remains a single value", {
+test_that("nsec returns both types from the same predictions", {
   x_vec <- 0:10
-  pred <- compute_pred(list(rbind(10 - x_vec, 11 - x_vec)), x_vec)
-
-  expect_error(
-    nsec(pred, type = c("absolute", "range")),
-    "`type` must be a string"
+  pred <- compute_pred(
+    list(rbind(0.2 + 0.05 * x_vec, 0.3 + 0.05 * x_vec)),
+    x_vec,
+    family = "beta"
   )
+
+  result <- nsec(pred, type = c("absolute", "relative_deviation"))
+  expect_identical(
+    result$type,
+    c("absolute", "absolute", "relative_deviation", "relative_deviation")
+  )
+  expect_equal(result$estimate[1:2], result$estimate[3:4])
+  expect_equal(result$ecnsec[1], result$ecnsec[3])
+  expect_gt(result$ecnsec[4], result$ecnsec[2])
 })
 
 test_that("invalid nsec type leaves the relative warning for a valid call", {
@@ -944,8 +952,8 @@ test_that("invalid nsec type leaves the relative warning for a valid call", {
   })
 
   expect_no_warning(expect_error(
-    nsec(brms_model_1, x_var = "x", type = c("relative", "absolute")),
-    "`type` must be a string"
+    nsec(brms_model_1, x_var = "x", type = c("relative", "invalid")),
+    "invalid"
   ))
   expect_identical(predict_calls, 0L)
   expect_false(warning_state$warned)

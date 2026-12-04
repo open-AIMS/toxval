@@ -1157,9 +1157,11 @@ fit whose trials are each gene's total count, extra risk measures the change
 against that total. On the 78-gene beta-binomial fit of the #63 comment of
 2026-10-19 the increasing `ecnsec` was then 0.65 to 2.7 per cent for every gene,
 against 26.8 to 110 per cent as relative deviation. That is accepted for phase
-4 as an edge case (RF, 2026-10-19, T26). It is to be handled when #63 is taken
-up, by a span the user names (#63 option 1 in its second form). Relative
-deviation for every family is not a remedy. On simulated mortality data fitted
+4 as an edge case (RF, 2026-10-19, T26). The user can now select
+`type = "relative_deviation"` (#136, T52), which takes the control as the span
+in both directions for any family. The default remains `"absolute"`, since
+relative deviation is unsuitable for every response. On simulated mortality
+data fitted
 with `drc`'s `LL.3u()` (seven concentrations, four replicates of 20, one seed
 per control level, 2026-10-19), it put the EC50 at 2.1 per cent mortality,
 below the lowest tested concentration, when control mortality was 1 per cent.

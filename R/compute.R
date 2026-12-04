@@ -8,6 +8,7 @@
 #' | `type` | decreasing | increasing |
 #' |---|---|---|
 #' | `absolute` | control to 0 | control to 1 for a proportion, otherwise control to twice the control |
+#' | `relative_deviation` | control to 0 | control to twice the control |
 #' | `relative` | control to the lower asymptote | control to the upper asymptote |
 #' | `range` | control to the minimum of the curve | control to the maximum of the curve |
 #' | `direct` | `reference`, a response value | as decreasing |
@@ -24,8 +25,9 @@
 #' @param pred A `toxval_pred`.
 #' @param proportion The effect as a proportion of the span, one or more
 #'   values. Not used under `direct`.
-#' @param type One or more distinct values from `"absolute"`, `"relative"`,
-#'   `"range"` and `"direct"`. `"direct"` must be supplied alone.
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"`, `"range"` and `"direct"`.
+#'   `"direct"` must be supplied alone.
 #' @param reference The response value under `direct`, and `NULL` otherwise.
 #'
 #' @return A tibble with one row per curve, type, proportion and direction: the
@@ -155,7 +157,8 @@ compute_ecx <- function(
 #' @param pred A `toxval_pred`.
 #' @param sig_val The quantile of the control realisations that sets the
 #'   decreasing reference.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`, selecting the
+#' @param type One of `"absolute"`, `"relative_deviation"`, `"relative"` or
+#'   `"range"`, selecting the
 #'   `ecnsec` definition. `"direct"` is refused: its `ecnsec` would be the
 #'   reference itself, which the `reference` column already reports.
 #' @param anchor One of `"model"` or `"component"`, where the reference comes
@@ -541,10 +544,12 @@ curve_family <- function(family, keys, i) {
 #' proportion, so it is returned as `NA`: under
 #' `absolute` that is a control at or below 0, or at or above 1 for a
 #' proportion; under `relative` a control at or beyond the asymptote; under
-#' `range` a curve with no extent in that direction.
+#' `relative_deviation` a control at or below 0; under `range` a curve with no
+#' extent in that direction.
 #'
 #' @param curve A matrix of realisations, one per row.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`.
+#' @param type One of `"absolute"`, `"relative_deviation"`, `"relative"` or
+#'   `"range"`.
 #' @param upper The upper bound from `response_upper_bound()`.
 #' @param asymptote The output of `curve_asymptote()`, used under `relative`.
 #'
@@ -592,6 +597,10 @@ span_extent <- function(curve, type, upper, asymptote = NULL) {
     absolute = list(
       decreasing = control,
       increasing = increasing_absolute
+    ),
+    relative_deviation = list(
+      decreasing = control,
+      increasing = control
     ),
     relative = list(
       decreasing = control - asymptote$decreasing,

@@ -38,9 +38,14 @@ nsec(
 control realisations that sets the decreasing reference; \code{1 - sig_val}
 sets the increasing one.}
 
-\item{type}{One of \code{"absolute"}, \code{"relative"} or \code{"range"}, naming the span
-\code{ecnsec} is a proportion of. The first \code{ecx()} or \code{nsec()} call with
-\code{"relative"} in an R session warns of its changed meaning. See \code{\link[=ecx]{ecx()}}.}
+\item{type}{One or more distinct values from \code{"absolute"},
+\code{"relative_deviation"}, \code{"relative"} and \code{"range"}, naming the span
+\code{ecnsec} is a proportion of. Each value gives its own rows. Under
+\code{"relative_deviation"}, both directions use the control as the span. Use
+it when a binomial fit's trials are a normalising total, such as a gene's
+total count; \code{"absolute"} uses extra risk when trials are a ceiling on the
+response. The first \code{ecx()} or \code{nsec()} call with \code{"relative"} in an R
+session warns of its changed meaning. See \code{\link[=ecx]{ecx()}}.}
 
 \item{anchor}{For a model-averaged fit, the control the reference is taken
 from: \code{"model"} uses the control of the averaged model, and \code{"component"}
@@ -135,7 +140,8 @@ is \code{"relative"}.
 own NSEC, as a proportion of the span named by \code{type}, summarised by
 \code{prob_vals}. The effect is zero for a realisation assigned to the control
 concentration and may be negative at a later crossing or under censoring
-for \code{"absolute"} and \code{"relative"}. Under \code{"range"}, a censored quantile
+for \code{"absolute"}, \code{"relative_deviation"} and \code{"relative"}. Under
+\code{"range"}, a censored quantile
 is reported as 1.
 \item \code{censored}: the share of realisations assigned \code{Inf} (or \code{-Inf} after a
 decreasing \code{xform}) because they do not reach the reference in the
@@ -147,7 +153,8 @@ control is non-finite.
 \code{value.draw}, the NSEC of each realisation after \code{xform}, and
 \code{ecnsec.draw}, its effect at that NSEC. A control-assigned realisation
 has an effect of exactly zero. A later crossing or a censored realisation
-under \code{"absolute"} or \code{"relative"} keeps the signed formula value.
+under \code{"absolute"}, \code{"relative_deviation"} or \code{"relative"} keeps the
+signed formula value.
 Under \code{"range"}, a censored effect or one above 1 is \code{Inf}. A realisation
 that does not reach the reference is \code{Inf} in \code{value.draw}, or \code{-Inf}
 where \code{xform} is decreasing, and one excluded from the summary is \code{NA}.
@@ -225,8 +232,9 @@ For \code{type = "range"}, the response span is taken over the original grid.
 the span named by \code{type}. A realisation assigned to the control concentration
 has zero effect. Otherwise the signed difference from that realisation's
 control to the reference is divided by its span. The effect can be negative
-at a later crossing or when a realisation is censored under \code{"absolute"} or
-\code{"relative"}. Under \code{"range"}, a censored effect is \code{Inf} per realisation;
+at a later crossing or when a realisation is censored under \code{"absolute"},
+\code{"relative_deviation"} or \code{"relative"}. Under \code{"range"}, a censored effect
+is \code{Inf} per realisation;
 a summary quantile there is reported at the bound, 1.
 }
 \section{Fits from bayesnec}{
@@ -258,6 +266,8 @@ nsec(fit, seed = 42)
 nsec(fit, sig_val = 0.05, seed = 42)
 
 nsec(fit, type = "range", seed = 42)
+
+nsec(fit, type = c("absolute", "relative_deviation"), seed = 42)
 
 # 80\% interval
 nsec(fit, prob_vals = c(0.5, 0.1, 0.9), seed = 42)

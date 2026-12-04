@@ -67,8 +67,9 @@
 #' the span named by `type`. A realisation assigned to the control concentration
 #' has zero effect. Otherwise the signed difference from that realisation's
 #' control to the reference is divided by its span. The effect can be negative
-#' at a later crossing or when a realisation is censored under `"absolute"` or
-#' `"relative"`. Under `"range"`, a censored effect is `Inf` per realisation;
+#' at a later crossing or when a realisation is censored under `"absolute"`,
+#' `"relative_deviation"` or `"relative"`. Under `"range"`, a censored effect
+#' is `Inf` per realisation;
 #' a summary quantile there is reported at the bound, 1.
 #'
 #' @section Fits from bayesnec:
@@ -91,9 +92,14 @@
 #' @param sig_val A number strictly between 0 and 0.5, the quantile of the
 #'   control realisations that sets the decreasing reference; `1 - sig_val`
 #'   sets the increasing one.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`, naming the span
-#'   `ecnsec` is a proportion of. The first `ecx()` or `nsec()` call with
-#'   `"relative"` in an R session warns of its changed meaning. See [ecx()].
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"` and `"range"`, naming the span
+#'   `ecnsec` is a proportion of. Each value gives its own rows. Under
+#'   `"relative_deviation"`, both directions use the control as the span. Use
+#'   it when a binomial fit's trials are a normalising total, such as a gene's
+#'   total count; `"absolute"` uses extra risk when trials are a ceiling on the
+#'   response. The first `ecx()` or `nsec()` call with `"relative"` in an R
+#'   session warns of its changed meaning. See [ecx()].
 #' @param anchor For a model-averaged fit, the control the reference is taken
 #'   from: `"model"` uses the control of the averaged model, and `"component"`
 #'   uses the control of each component model over every draw of its fit. The
@@ -125,7 +131,8 @@
 #'     own NSEC, as a proportion of the span named by `type`, summarised by
 #'     `prob_vals`. The effect is zero for a realisation assigned to the control
 #'     concentration and may be negative at a later crossing or under censoring
-#'     for `"absolute"` and `"relative"`. Under `"range"`, a censored quantile
+#'     for `"absolute"`, `"relative_deviation"` and `"relative"`. Under
+#'     `"range"`, a censored quantile
 #'     is reported as 1.
 #'   - `censored`: the share of realisations assigned `Inf` (or `-Inf` after a
 #'     decreasing `xform`) because they do not reach the reference in the
@@ -137,7 +144,8 @@
 #'     `value.draw`, the NSEC of each realisation after `xform`, and
 #'     `ecnsec.draw`, its effect at that NSEC. A control-assigned realisation
 #'     has an effect of exactly zero. A later crossing or a censored realisation
-#'     under `"absolute"` or `"relative"` keeps the signed formula value.
+#'     under `"absolute"`, `"relative_deviation"` or `"relative"` keeps the
+#'     signed formula value.
 #'     Under `"range"`, a censored effect or one above 1 is `Inf`. A realisation
 #'     that does not reach the reference is `Inf` in `value.draw`, or `-Inf`
 #'     where `xform` is decreasing, and one excluded from the summary is `NA`.
@@ -154,6 +162,8 @@
 #' nsec(fit, sig_val = 0.05, seed = 42)
 #'
 #' nsec(fit, type = "range", seed = 42)
+#'
+#' nsec(fit, type = c("absolute", "relative_deviation"), seed = 42)
 #'
 #' # 80% interval
 #' nsec(fit, prob_vals = c(0.5, 0.1, 0.9), seed = 42)
@@ -193,7 +203,7 @@ nsec <- function(
   by_group = lifecycle::deprecated(),
   curveid = lifecycle::deprecated()
 ) {
-  chk_type(type)
+  chk_ecx_types(type)
   pool <- chk_pool(pool)
   # recorded before any argument is reassigned, which `missing()` would miss
   predict_args <- c(
@@ -310,7 +320,9 @@ nsec <- function(
     }
   }
 
-  rows <- compute_nsec(pred, sig_val = sig_val, type = type, anchor = anchor)
+  rows <- dplyr::bind_rows(lapply(type, function(one_type) {
+    compute_nsec(pred, sig_val = sig_val, type = one_type, anchor = anchor)
+  }))
   rows$pool <- pool
   if (pool %in% c("mixture", "mean_estimate")) {
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)

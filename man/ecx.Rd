@@ -38,8 +38,9 @@ ecx(
 named by \code{type}; 0.1 is the EC10. Each value gives its own rows. Not
 supplied under \code{type = "direct"}.}
 
-\item{type}{One or more distinct values from \code{"absolute"}, \code{"relative"},
-\code{"range"} and \code{"direct"}. Each value gives its own rows, in the order
+\item{type}{One or more distinct values from \code{"absolute"},
+\code{"relative_deviation"}, \code{"relative"}, \code{"range"} and \code{"direct"}.
+Each value gives its own rows, in the order
 supplied. \code{"direct"} must be supplied alone. See Details.}
 
 \item{reference}{A number, the response value whose crossing is sought under
@@ -186,6 +187,13 @@ concentration in the data (see \code{\link[=toxval_predict]{toxval_predict()}}):
 \item \code{"absolute"} (the default): decreasing, the control down to 0; increasing,
 the control up to 1 for a response on the proportion scale, and otherwise
 up to twice the control.
+\item \code{"relative_deviation"}: the control is the span in both directions,
+whatever the response family. The increasing reference is the control
+multiplied by \code{1 + proportion}. Use this when a binomial fit's trials are
+a normalising total, such as a gene's total count. Use \code{"absolute"} when
+trials are a ceiling on the response, such as the number of larvae offered.
+A reference above 1 on the proportion scale is censored if the curve
+cannot reach it.
 \item \code{"relative"}: the control to the lower (decreasing) or upper (increasing)
 asymptote of the curve, a parameter of the fitted equation. It is
 available where the fit supplies the asymptote: from the limits of a \code{drc}
@@ -205,8 +213,9 @@ ranks above the highest concentration, and an interval limit that falls
 among such realisations is reported as the highest concentration, with a
 warning. When any realisation is censored, the reported quantiles are
 observed order statistics. Under \code{"range"} this includes a realisation that
-never falls below, or rises above, its control. Under \code{"absolute"} and
-\code{"relative"}, a realisation with nothing to take the proportion of, such as
+never falls below, or rises above, its control. Under \code{"absolute"},
+\code{"relative_deviation"} and \code{"relative"}, a realisation with nothing to
+take the proportion of, such as
 a control at or below 0 or a missing asymptote, is excluded from the
 summary. The \code{censored} and \code{excluded} columns give the share of all
 realisations in each row. A warning names the \code{censored} column when a
@@ -244,6 +253,9 @@ ecx(fit, type = "relative", seed = 42)
 
 # EC10 under two definitions from the same realisations
 ecx(fit, type = c("absolute", "relative"), seed = 42)
+
+# EC10 as a relative deviation from the control in both directions
+ecx(fit, type = "relative_deviation", seed = 42)
 
 # EC10 of the span from the control to the lowest predicted response
 ecx(fit, type = "range", seed = 42)

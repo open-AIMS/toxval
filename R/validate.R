@@ -8,7 +8,7 @@ chk_type <- function(type) {
   chk::chk_string(type, x_name = "`type`")
   chk::chk_subset(
     type,
-    c("absolute", "relative", "range", "direct"),
+    c("absolute", "relative", "relative_deviation", "range", "direct"),
     x_name = "`type`"
   )
   invisible(type)
@@ -26,11 +26,11 @@ chk_ecx_types <- function(type) {
     chk::abort_chk("`type` must have at least one value.")
   }
   chk::chk_not_any_na(type, x_name = "`type`")
-  allowed <- c("absolute", "relative", "range", "direct")
+  allowed <- c("absolute", "relative", "relative_deviation", "range", "direct")
   invalid <- unique(type[!type %in% allowed])
   if (length(invalid)) {
     chk::abort_chk(
-      "`type` must match 'absolute', 'direct', 'range' or 'relative', not ",
+      "`type` must match 'absolute', 'direct', 'range', 'relative' or 'relative_deviation', not ",
       chk::cc(invalid, conj = " or "),
       "."
     )

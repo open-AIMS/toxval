@@ -252,7 +252,7 @@ test_that("type = direct and value passed to trigger NAN catch", {
 test_that("type errors for an unsupported value and accepts distinct values", {
   expect_error(
     ecx(brms_model_1, x_var = "x", type = "something"),
-    regex = "`type` must match 'absolute', 'direct', 'range' or 'relative', not 'something'"
+    regex = "`type` must match 'absolute', 'direct', 'range', 'relative' or 'relative_deviation', not 'something'"
   )
 
   output <- suppressWarnings(
@@ -1027,9 +1027,11 @@ test_that("ecx and nsec share one relative warning per session", {
   )
 
   expect_no_warning(ecx(pred, type = "absolute"))
+  expect_no_warning(ecx(pred, type = "relative_deviation"))
   expect_no_warning(ecx(pred, type = "range"))
   expect_no_warning(ecx(pred, type = "direct", reference = 9))
   expect_no_warning(nsec(pred, type = "absolute"))
+  expect_no_warning(nsec(pred, type = "relative_deviation"))
   expect_no_warning(nsec(pred, type = "range"))
 
   message <- '`type = "relative"` now measures from the control to the asymptote'
