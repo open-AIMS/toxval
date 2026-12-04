@@ -1,6 +1,6 @@
-## Fits the bayesnec model set used by vignettes/articles/case-bayesnec.qmd and
-## stores it in vignettes/articles/fits/, so that the article renders without a
-## Stan toolchain and without the time it takes to sample.
+## Fits the bayesnec models used by vignettes/articles/case-bayesnec.qmd and
+## stores them in vignettes/articles/fits/, so that the article renders without
+## a Stan toolchain and without the time it takes to sample.
 ##
 ## Run from the package root:
 ##
@@ -163,4 +163,83 @@ message(sprintf(
   out_file,
   file.size(out_file) / 1024^2,
   fit_seconds
+))
+
+# The fitted predictor is log(conc + 0.1), so the offset includes the control.
+lettuce <- utils::read.csv(system.file(
+  "extdata",
+  "hormesis_lettuce_1993.csv",
+  package = "bayesnec"
+))
+hormesis_seed <- 17
+set.seed(hormesis_seed)
+started <- proc.time()[["elapsed"]]
+hormesis_fit <- bayesnec::bnec(
+  weight ~ crf(log(conc + 0.1), model = "nechorme"),
+  data = lettuce,
+  family = stats::gaussian(),
+  chains = 4,
+  iter = 10000,
+  warmup = 8000,
+  thin = 4,
+  seed = hormesis_seed,
+  control = list(adapt_delta = 0.99, max_treedepth = 12)
+)
+hormesis_seconds <- proc.time()[["elapsed"]] - started
+hormesis_sampling <- bayesnec::check_sampling(
+  hormesis_fit,
+  divergence_cutoff = 0
+)
+stopifnot(!any(hormesis_sampling$failed))
+
+hormesis_before <- hormesis_fit$fit
+hormesis_fit$fit$fit <- drop_warmup(hormesis_fit$fit$fit)
+hormesis_fit$fit$fit@stanmodel <- methods::new("stanmodel")
+stopifnot(
+  identical(
+    as.matrix(brms::as_draws_matrix(hormesis_before)),
+    as.matrix(brms::as_draws_matrix(hormesis_fit$fit))
+  ),
+  identical(
+    brms::nuts_params(hormesis_before),
+    brms::nuts_params(hormesis_fit$fit)
+  ),
+  identical(
+    hormesis_sampling,
+    bayesnec::check_sampling(hormesis_fit, divergence_cutoff = 0)
+  )
+)
+
+hormesis_provenance <- list(
+  seed = hormesis_seed,
+  fitted_on = Sys.time(),
+  fit_seconds = hormesis_seconds,
+  r_version = R.version.string,
+  packages = package_versions,
+  backend = "rstan",
+  toxval_commit = toxval_commit,
+  data = "bayesnec/extdata/hormesis_lettuce_1993.csv",
+  formula = "weight ~ crf(log(conc + 0.1), model = \"nechorme\")",
+  settings = list(
+    model = "nechorme",
+    family = "gaussian(identity)",
+    iter = 10000,
+    warmup = 8000,
+    chains = 4,
+    thin = 4,
+    control = list(adapt_delta = 0.99, max_treedepth = 12)
+  ),
+  sampling = hormesis_sampling
+)
+hormesis_file <- file.path(out_dir, "bayesnec_lettuce_nechorme.rds")
+saveRDS(
+  list(fit = hormesis_fit, provenance = hormesis_provenance),
+  hormesis_file,
+  compress = "xz"
+)
+message(sprintf(
+  "wrote %s (%.2f MB) after %.0f s of fitting",
+  hormesis_file,
+  file.size(hormesis_file) / 1024^2,
+  hormesis_seconds
 ))
