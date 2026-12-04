@@ -1040,6 +1040,76 @@ test_that("relative ECx on a logit link agrees with bayesnec per draw", {
   }
 })
 
+test_that("an ogl population intercept changes the asymptote with the curve", {
+  for (link in c("logit", "identity")) {
+    fit <- get(paste0("bayesnec_ogl_", link))
+    pred <- toxval_predict(fit, resolution = 200)
+    bot <- unname(as.matrix(fit$fit, variable = "b_bot_Intercept")[, 1])
+    offset <- unname(as.matrix(fit$fit, variable = "b_ogl_Intercept")[, 1])
+    expected <- if (link == "logit") {
+      stats::plogis(bot + offset)
+    } else {
+      bot * exp(offset) / (1 - bot + bot * exp(offset))
+    }
+    expect_equal(pred$asymptote[[1]]$decreasing, expected, info = link)
+
+    far_data <- toxval:::bnec_grid(fit, 1e4)
+    curve_limit <- unname(brms::posterior_epred(
+      fit$fit,
+      newdata = far_data,
+      re_formula = NA
+    )[, 1])
+    expect_equal(
+      pred$asymptote[[1]]$decreasing,
+      curve_limit,
+      tolerance = 1e-12,
+      info = link
+    )
+
+    actual <- suppressWarnings(ecx(
+      fit,
+      type = "relative",
+      proportion = 0.1,
+      resolution = 200,
+      draws = TRUE
+    ))$draws[[1]]$value.draw
+    pred$asymptote[[1]]$decreasing <- curve_limit
+    from_limit <- suppressWarnings(ecx(
+      pred,
+      type = "relative",
+      proportion = 0.1,
+      draws = TRUE
+    ))$draws[[1]]$value.draw
+    expect_equal(actual, from_limit, tolerance = 1e-12, info = link)
+  }
+})
+
+test_that("an unrecognised ogl formula supplies no relative asymptote", {
+  fit <- bayesnec_ogl_logit
+  altered <- fit$fit
+  altered$formula$formula[[3]] <- quote(top + ogl)
+  asymptote <- toxval:::bnec_asymptote(altered)
+  expect_true(all(is.na(unlist(asymptote))))
+
+  pred <- toxval_predict(fit, resolution = 50)
+  pred$asymptote[[1]] <- asymptote
+  expect_error(
+    suppressWarnings(ecx(pred, type = "relative")),
+    "must not be 'relative' when `object` supplies no asymptote"
+  )
+})
+
+test_that("the multiplicative ogl form changes a bot asymptote", {
+  altered <- bayesnec_ogl_identity$fit
+  altered$formula$formula[[3]] <- quote(bnecmu * exp(ogl))
+  bot <- unname(as.matrix(altered, variable = "b_bot_Intercept")[, 1])
+  offset <- unname(as.matrix(altered, variable = "b_ogl_Intercept")[, 1])
+  expect_equal(
+    toxval:::bnec_asymptote(altered)$decreasing,
+    bot * exp(offset)
+  )
+})
+
 test_that("toxval_predict on a bayesmanecfit takes each realisation's asymptote from its model", {
   fit <- bayesnec_manec_example
   pred <- toxval_predict(fit, resolution = 50)

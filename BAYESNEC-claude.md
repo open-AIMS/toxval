@@ -609,10 +609,13 @@ Per realisation, from the equation that produced it:
 The equations with `bot` are found from the draws rather than from a list. The
 result matches the nine named in `REFACTOR-claude.md` §3.10 and
 `mod_groups$bot_free` (`data-raw/sysdata.R:20-23`). Under a link other than
-identity `bot` is on the link scale (`hurdle_family.R:45-49`). `bnec()` uses the
-identity link unless the user wrote one (`bayesnecformula.R:253-257`), so a
-non-identity link sets the asymptote to `NA` and `relative` then refuses the
-fit, as §3.10 specifies for an undefined asymptote.
+identity `bot` is on the link scale (`hurdle_family.R:45-49`), so the fitted
+mean's inverse link puts its asymptote on the response scale. `bnec()` uses the
+identity link unless the user wrote one (`bayesnecformula.R:253-257`). Where an
+`ogl()` term was fitted, the population intercept `b_ogl_Intercept` changes the
+asymptote in the same form as the fitted mean, with group deviations excluded.
+An unrecognised `ogl()` form supplies no asymptote. `relative` is refused for
+a single fit, and its draws are excluded from a model set.
 
 On a model set the slot is filled from each equation's rows at the index, so
 alignment holds by construction. Dropping the equations whose asymptote is `NA`

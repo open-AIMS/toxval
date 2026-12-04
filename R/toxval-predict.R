@@ -548,6 +548,7 @@ glm_curves <- function(object, data, x_vec, x_var, group_var, n_boot, seed) {
 #'   `type = "relative"` are the `bot` parameter on the response scale, or 0
 #'   for an equation without one under a family bounded below, and 1 for a
 #'   proportion. An asymptote is `NA` where the family has no such bound.
+#'   An `ogl()` term applies its population intercept to the lower asymptote.
 #'   A control recorded at fitting is read in units of `x`, including for
 #'   `crf(log(x))`.
 #' @order 6

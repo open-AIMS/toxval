@@ -190,8 +190,9 @@ up to twice the control.
 asymptote of the curve, a parameter of the fitted equation. It is
 available where the fit supplies the asymptote: from the limits of a \code{drc}
 fit, for a \code{brmsfit} from the parameters named by \code{asymptote}, and for a
-\code{bayesnec} fit from its \code{bot} parameter or bounded response (see
-\code{\link[=toxval_predict]{toxval_predict()}}). An asymptote outside the observed responses is an
+\code{bayesnec} fit from its \code{bot} parameter, or the bound of its response
+(0 for an equation without \code{bot}, 1 for a proportion). See
+\code{\link[=toxval_predict]{toxval_predict()}}. An asymptote outside the observed responses is an
 extrapolation, and \code{relative} inherits its uncertainty. Before toxval
 2.0.0 \code{"relative"} meant what is now \code{"range"}. The first call to
 \code{ecx()} or \code{nsec()} with \code{"relative"} in an R session warns of this change.

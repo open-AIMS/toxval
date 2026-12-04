@@ -258,6 +258,7 @@ trial, so its curve is a proportion. The asymptotes used by
 \code{type = "relative"} are the \code{bot} parameter on the response scale, or 0
 for an equation without one under a family bounded below, and 1 for a
 proportion. An asymptote is \code{NA} where the family has no such bound.
+An \code{ogl()} term applies its population intercept to the lower asymptote.
 A control recorded at fitting is read in units of \code{x}, including for
 \code{crf(log(x))}.
 
