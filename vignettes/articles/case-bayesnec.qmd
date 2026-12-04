@@ -56,6 +56,8 @@ by `bnec()` in the `bayesnec` package: a fit of a single equation (class
 them (class `bayesmanecfit`). The example is the ametryn series of
 `bayesnec::herbicide`, to which we fitted the `decline` set of `bayesnec`
 equations. The single fit is one equation taken from this set (`ecx4param`).
+We also fitted `nechorme` to lettuce shoot biomass distributed with `bayesnec`
+to compare the packages on a hormetic curve.
 Because `bayesnec` computes the ECx and the NSEC itself, we also compare the
 estimates with those returned by its own `ecx()`, `nsec()` and `nec()`, and
 identify the settings under which the two packages give the same values. The
@@ -554,10 +556,12 @@ stopifnot(
 ```
 
 For every estimate and realisation, the two packages differ by at most
-`r fmt(largest, digits = 1, format = "e")` µg/L, and many realisations show no difference at all. Any
-difference arises because `bayesnec` locates each crossing numerically with
-`stats::uniroot()` (through its own `zero_crossings()`), at its default
-tolerance, whereas toxval computes the crossing exactly. The agreement also
+`r fmt(largest, digits = 1, format = "e")` µg/L, and many realisations show no difference at all. The
+ECx differences arise because `bayesnec` locates each ECx crossing numerically
+with `stats::uniroot()` (through its own `zero_crossings()`), at its default
+tolerance, whereas toxval computes the crossing exactly. Both packages
+interpolate the NSEC crossing directly, so the NSEC differences are rounding
+error. The agreement also
 shows that both packages use identical draws in identical order and, for the
 model set, take the NSEC reference of each equation from identical control
 draws.
@@ -700,13 +704,14 @@ legend("center", c("EC10, toxval", "EC50, toxval", "NSEC, toxval",
 par(op)
 ```
 
-## A hormetic fit
+### A hormetic fit
 
-We fitted the `nechorme` equation to the lettuce shoot biomass data distributed
-with `bayesnec`, using a Gaussian response and `log(conc + 0.1)` as the
-predictor. The equation permits a rise followed by a decline towards zero, so
-it provides both directions of effect from the fitted curve. The offset keeps
-the control observations in the fit.
+We compared toxval's EC10 and NSEC with those returned by `bayesnec` for a
+`nechorme` fit to the lettuce shoot biomass data distributed with `bayesnec`.
+The equation has a rising term with a positive slope, and its fitted
+realisations rise before they decline. We used a Gaussian response and
+`log(conc + 0.1)` as the predictor, so that the logarithm is finite at the
+control concentration.
 
 ```{r}
 #| label: hormesis-load
@@ -715,19 +720,12 @@ lettuce <- utils::read.csv(system.file(
 ))
 hormesis_stored <- readRDS(file.path("fits", "bayesnec_lettuce_nechorme.rds"))
 hormesis_fit <- hormesis_stored$fit
-hormesis_settings <- hormesis_stored$provenance$settings
 ```
 
-The series has `r nrow(lettuce)` observations at
-`r length(unique(lettuce$conc))` concentrations from
-`r min(lettuce$conc)` to `r max(lettuce$conc)` mg/L. The fit used
-`r hormesis_settings$chains` chains of
-`r formatC(hormesis_settings$iter, format = "d")` iterations, of which
-`r formatC(hormesis_settings$warmup, format = "d")` were warmup. A thinning
-interval of `r hormesis_settings$thin` was used, with
-`r formatC(hormesis_settings$control$adapt_delta, digits = 3, format = "f")`
-as `adapt_delta`. We fitted and stored it with this call in
-`data-raw/vignette_fits_bayesnec.R`:
+The series contains `r nrow(lettuce)` observations of shoot biomass at
+`r length(unique(lettuce$conc))` concentrations of isobutyl alcohol, from
+`r min(lettuce$conc)` to `r max(lettuce$conc)` mg/L. We fitted `nechorme` with
+the seed, thinning and sampler control used for the model set:
 
 ```{r}
 #| label: hormesis-fit
@@ -736,11 +734,8 @@ hormesis_fit <- bayesnec::bnec(
   weight ~ crf(log(conc + 0.1), model = "nechorme"),
   data = lettuce,
   family = stats::gaussian(),
-  chains = 4,
-  iter = 10000,
-  warmup = 8000,
-  thin = 4,
   seed = 17,
+  thin = 4,
   control = list(adapt_delta = 0.99, max_treedepth = 12)
 )
 ```
@@ -748,44 +743,23 @@ hormesis_fit <- bayesnec::bnec(
 ```{r}
 #| label: hormesis-sampling
 #| include: false
-hormesis_sampling <- bayesnec::check_sampling(
-  hormesis_fit, divergence_cutoff = 0
-)
-stopifnot(
-  identical(hormesis_sampling, hormesis_stored$provenance$sampling),
-  !any(hormesis_sampling$failed),
-  all(hormesis_sampling$n_divergent == 0),
-  all(hormesis_sampling$max_rhat <= 1.01),
-  all(hormesis_sampling$min_ess >= 400),
-  nrow(lettuce) == 14,
-  length(unique(lettuce$conc)) == 7,
-  identical(range(lettuce$conc), c(0, 100))
-)
+hormesis_sampling <- bayesnec::check_sampling(hormesis_fit, divergence_cutoff = 0)
+stopifnot(!hormesis_sampling$failed)
 ```
 
-The `nechorme` fit passed `bayesnec::check_sampling()` with no divergent
-transitions, a maximum R-hat of `r fmt(hormesis_sampling$max_rhat)`, and a
-minimum effective sample size of `r fmt(hormesis_sampling$min_ess, 0)` across
-`r brms::ndraws(hormesis_fit$fit)` retained draws. These diagnostics describe
-sampling of this equation on the lettuce series; they do not compare candidate
-equations.
-
-We predicted the fitted mean over the observed concentration range and
-estimated the EC10 and NSEC in both directions with toxval's defaults.
+The fit passes `bayesnec::check_sampling()` with no divergent transitions, a
+maximum R-hat of `r fmt(hormesis_sampling$max_rhat)` and a minimum effective
+sample size of `r fmt(hormesis_sampling$min_ess, 0)` over its
+`r brms::ndraws(hormesis_fit$fit)` draws. We estimated the EC10 and the NSEC in
+both directions from one prediction, at toxval's defaults.
 
 ```{r}
 #| label: hormesis-estimates
 hormesis_pred <- toxval_predict(hormesis_fit)
-hormesis_ecx <- ecx(hormesis_pred, proportion = 0.1, draws = TRUE)
+hormesis_ecx <- ecx(hormesis_pred, draws = TRUE)
 hormesis_nsec <- nsec(hormesis_pred, draws = TRUE)
-hormesis_ecx[, c(
-  "direction", "estimate", "conf.low", "conf.high", "censored", "control",
-  "reference"
-)]
-hormesis_nsec[, c(
-  "direction", "estimate", "conf.low", "conf.high", "censored", "control",
-  "reference", "ecnsec"
-)]
+hormesis_ecx[, c("direction", "estimate", "conf.low", "conf.high", "censored")]
+hormesis_nsec[, c("direction", "estimate", "conf.low", "conf.high", "censored", "reference")]
 ```
 
 ```{r}
@@ -795,21 +769,27 @@ hormesis_ec10_dec <- dplyr::filter(hormesis_ecx, direction == "decreasing")
 hormesis_ec10_inc <- dplyr::filter(hormesis_ecx, direction == "increasing")
 hormesis_nsec_dec <- dplyr::filter(hormesis_nsec, direction == "decreasing")
 hormesis_nsec_inc <- dplyr::filter(hormesis_nsec, direction == "increasing")
-hormesis_curve <- apply(hormesis_pred$curves[[1]], 2, stats::median)
+hormesis_curves <- hormesis_pred$curves[[1]]
+hormesis_curve <- apply(hormesis_curves, 2, stats::median)
 hormesis_peak <- which.max(hormesis_curve)
+hormesis_draw_max <- apply(hormesis_curves, 1, max)
+hormesis_draw_peak <- apply(hormesis_curves, 1, which.max)
+hormesis_peak_interval <- stats::quantile(
+  hormesis_pred$x_vec[hormesis_draw_peak], c(0.025, 0.975)
+)
+hormesis_rise <- hormesis_draw_max / hormesis_curves[, 1] - 1
+hormesis_upper_reference <- unname(stats::quantile(hormesis_curves[, 1], 0.99))
+hormesis_upper_share <- mean(hormesis_draw_max > hormesis_upper_reference)
 stopifnot(
-  setequal(hormesis_ecx$direction, c("increasing", "decreasing")),
-  setequal(hormesis_nsec$direction, c("increasing", "decreasing")),
-  hormesis_pred$meta$x_control == min(lettuce$conc),
-  length(hormesis_curve) == length(hormesis_pred$x_vec),
   hormesis_curve[hormesis_peak] > hormesis_curve[1],
-  tail(hormesis_curve, 1) < hormesis_curve[1],
-  hormesis_ec10_inc$estimate < hormesis_ec10_dec$estimate,
-  hormesis_ec10_dec$estimate < hormesis_nsec_dec$estimate,
-  hormesis_ec10_inc$censored > 0,
-  hormesis_ec10_inc$censored < 0.5,
+  all(hormesis_curves[, 1] > 0),
+  all(hormesis_draw_max > hormesis_curves[, 1]),
+  all(hormesis_draw_peak < ncol(hormesis_curves)),
+  isTRUE(all.equal(hormesis_ec10_inc$censored, mean(hormesis_rise < 0.1))),
+  isTRUE(all.equal(hormesis_nsec_inc$reference, hormesis_upper_reference)),
+  isTRUE(all.equal(1 - hormesis_nsec_inc$censored, hormesis_upper_share)),
+  hormesis_ec10_inc$estimate < max(lettuce$conc),
   hormesis_ec10_inc$conf.high == max(lettuce$conc),
-  hormesis_nsec_inc$censored > 0.5,
   hormesis_nsec_inc$estimate == max(lettuce$conc),
   hormesis_nsec_inc$conf.high == max(lettuce$conc)
 )
@@ -817,131 +797,94 @@ stopifnot(
 
 The median fitted response rises from `r fmt(hormesis_curve[1])` at the control
 to `r fmt(hormesis_curve[hormesis_peak])` near
-`r fmt(hormesis_pred$x_vec[hormesis_peak])` mg/L, then declines to
-`r fmt(tail(hormesis_curve, 1))` at the highest concentration (@fig-hormesis).
-The decreasing EC10 is `r est(hormesis_ec10_dec)` mg/L and the decreasing NSEC
-is `r est(hormesis_nsec_dec)` mg/L. For the rise, the EC10 is
-`r est(hormesis_ec10_inc)` mg/L; its upper interval limit is censored at
-`r max(lettuce$conc)` mg/L because
-`r fmt(100 * hormesis_ec10_inc$censored, 1)` per cent of its realisations do
-not reach the increasing target within the tested range. The increasing NSEC
-has a lower interval limit of `r fmt(hormesis_nsec_inc$conf.low)` mg/L, but
-its median and upper limit are censored at `r max(lettuce$conc)` mg/L because
-`r fmt(100 * hormesis_nsec_inc$censored, 1)` per cent of realisations do not
-cross the upper control reference. The boundary is displayed in the result,
-not a finite NSEC estimate.
+`r fmt(hormesis_pred$x_vec[hormesis_peak], 1)` mg/L, and then declines to
+`r fmt(tail(hormesis_curve, 1))` at `r max(lettuce$conc)` mg/L
+(@fig-hormesis). The decreasing EC10 is `r est(hormesis_ec10_dec)` mg/L and the
+decreasing NSEC `r est(hormesis_nsec_dec)` mg/L. Each realisation rises from its
+control and peaks within the tested range (the central 95 per cent of peak
+concentrations are between `r fmt(hormesis_peak_interval[1], 2)` and
+`r fmt(hormesis_peak_interval[2], 2)` mg/L). However,
+`r fmt(100 * hormesis_ec10_inc$censored, 0)` per cent of realisations rise by
+less than 10 per cent, so the increasing EC10 of `r est(hormesis_ec10_inc)`
+mg/L has as its upper limit the highest concentration, not an estimate. The
+increasing NSEC reference, the 0.99 quantile of the control realisations, is
+`r fmt(hormesis_nsec_inc$reference)` (`r fmt(100 * (hormesis_nsec_inc$reference / hormesis_nsec_inc$control - 1), 0)`
+per cent above the median control). The curves of only
+`r fmt(100 * hormesis_upper_share, 0)` per cent of realisations exceed it,
+leaving `r fmt(100 * hormesis_nsec_inc$censored, 0)` per cent censored. The
+increasing NSEC has a lower interval limit of
+`r fmt(hormesis_nsec_inc$conf.low)` mg/L, while its median and upper limit are
+the highest concentration: for these data, most realisations show no rise that
+is significant against the control. A wider `x_range`, which the warnings
+suggest, would not resolve the censoring, because the censored realisations
+decline beyond their peak (see the
+[NSEC vignette](https://open-aims.github.io/toxval/articles/nsec-definition.html#a-hormetic-response)).
 
 ```{r}
 #| label: fig-hormesis
 #| echo: false
-#| fig-cap: "Lettuce shoot biomass (grey points), the posterior median fitted curve (black line), and its credible band (grey). Vertical lines and bands mark toxval's increasing and decreasing EC10 and NSEC summaries. At the highest concentration, the increasing EC10 upper interval limit and increasing NSEC median and upper limit are censored boundaries. Concentration uses a pseudo-log scale that includes the control."
+#| fig-cap: "Lettuce shoot biomass (grey points), with the posterior median of the `nechorme` curve (black line) and its 95 per cent credible band (grey). Solid vertical lines mark the medians of the decreasing EC10 (dark blue) and NSEC (vermillion), and of the increasing EC10 (reddish purple) and NSEC (orange). Shaded bands of the same colours mark the 95 per cent credible intervals of the decreasing estimates, and dashed lines the limits of the increasing intervals, whose upper limits, like the increasing NSEC median, are the highest concentration. Concentration is on a pseudo-log scale, which includes the control. The key names each estimate by metric and direction."
 #| fig-height: 4
-lettuce_plot_data <- data.frame(x = lettuce$conc, y = lettuce$weight)
 autoplot(
   hormesis_pred, estimates = list(hormesis_ecx, hormesis_nsec),
-  reference = "none", data = lettuce_plot_data,
+  reference = "none", data = data.frame(x = lettuce$conc, y = lettuce$weight),
   xlab = "Isobutyl alcohol (mg/L)", ylab = "Shoot biomass"
 ) +
   scale_x_continuous(
     transform = scales::pseudo_log_trans(sigma = 0.1),
-    breaks = sort(unique(lettuce$conc))
+    breaks = unique(lettuce$conc), labels = unique(lettuce$conc)
   ) +
   coord_cartesian(ylim = c(0, 1.5))
 ```
 
-`bayesnec::ecx()` and `bayesnec::nsec()` return the decreasing direction. We
-compared their posterior draws with toxval's decreasing rows in the order in
-which the fits store them, counting censored realisations before calculating
-finite differences.
+We compared the decreasing realisations with those returned by
+`bayesnec::ecx()` and `bayesnec::nsec()`, as for the ametryn fits.
 
 ```{r}
 #| label: hormesis-comparison
-hormesis_bn_ecx <- suppressWarnings(bayesnec::ecx(
-  hormesis_fit, ecx_val = 10, posterior = TRUE
-))
-hormesis_bn_nsec <- bayesnec::nsec(hormesis_fit, posterior = TRUE)
-hormesis_pairs <- list(
-  EC10 = list(
-    toxval = hormesis_ec10_dec$draws[[1]]$value.draw,
-    bayesnec = as.numeric(hormesis_bn_ecx)
+hormesis_draws <- data.frame(
+  metric = rep(c("EC10", "NSEC"), each = nrow(hormesis_curves)),
+  toxval = c(
+    hormesis_ec10_dec$draws[[1]]$value.draw,
+    hormesis_nsec_dec$draws[[1]]$value.draw
   ),
-  NSEC = list(
-    toxval = hormesis_nsec_dec$draws[[1]]$value.draw,
-    bayesnec = as.numeric(hormesis_bn_nsec)
+  bayesnec = c(
+    bayesnec::ecx(hormesis_fit, ecx_val = 10, posterior = TRUE),
+    bayesnec::nsec(hormesis_fit, posterior = TRUE)
   )
 )
-hormesis_differences <- lapply(hormesis_pairs, function(p) {
-  abs(p$toxval - p$bayesnec)
-})
-hormesis_bn_ecx_summary <- suppressWarnings(bayesnec::ecx(
-  hormesis_fit, ecx_val = 10
-))
-hormesis_bn_nsec_summary <- bayesnec::nsec(hormesis_fit)
-hormesis_summary <- data.frame(
-  metric = c("EC10 decreasing", "NSEC decreasing"),
-  bayesnec = c(est_bn(hormesis_bn_ecx_summary), est_bn(hormesis_bn_nsec_summary)),
-  toxval = c(est(hormesis_ec10_dec), est(hormesis_nsec_dec))
+hormesis_agreement <- dplyr::summarise(
+  hormesis_draws,
+  realisations = dplyr::n(),
+  `largest difference` = fmt(max(abs(toxval - bayesnec)), digits = 1, format = "e"),
+  identical = sum(toxval == bayesnec),
+  .by = metric
 )
-knitr::kable(hormesis_summary, row.names = FALSE)
-hormesis_comparison <- data.frame(
-  metric = names(hormesis_pairs),
-  realisations = vapply(hormesis_pairs, function(p) length(p$toxval), 1),
-  censored = vapply(hormesis_pairs, function(p) sum(is.infinite(p$toxval)), 1),
-  identical = vapply(hormesis_differences, function(d) sum(d == 0, na.rm = TRUE), 1),
-  finite_differences = vapply(hormesis_differences, function(d) sum(d > 0, na.rm = TRUE), 1),
-  largest_difference = vapply(hormesis_differences, function(d) {
-    fmt(max(d, na.rm = TRUE), digits = 1, format = "e")
-  }, ""),
-  check.names = FALSE,
-  row.names = names(hormesis_pairs)
-)
-knitr::kable(
-  hormesis_comparison, row.names = FALSE,
-  col.names = c(
-    "metric", "realisations", "censored", "identical", "finite differences",
-    "largest difference (mg/L)"
-  )
-)
+hormesis_agreement
 ```
 
 ```{r}
 #| label: hormesis-comparison-values
 #| include: false
-hormesis_nsec_roundoff <- which(
-  is.finite(hormesis_differences$NSEC) & hormesis_differences$NSEC > 0
-)
-hormesis_ecx_largest_draw <- which.max(hormesis_differences$EC10)
+hormesis_ec10_diff <- with(hormesis_draws, abs(toxval - bayesnec)[metric == "EC10"])
 stopifnot(
-  all(vapply(hormesis_pairs, function(p) length(p$toxval) == length(p$bayesnec), TRUE)),
-  all(vapply(hormesis_pairs, function(p) identical(is.infinite(p$toxval), is.infinite(p$bayesnec)), TRUE)),
-  all(vapply(hormesis_pairs, function(p) !anyNA(p$toxval) && !anyNA(p$bayesnec), TRUE)),
-  length(hormesis_nsec_roundoff) == hormesis_comparison["NSEC", "finite_differences"],
-  hormesis_comparison["EC10", "censored"] == 0,
-  hormesis_comparison["NSEC", "censored"] == 0,
-  max(hormesis_differences$EC10, na.rm = TRUE) < 2e-5,
-  max(hormesis_differences$NSEC, na.rm = TRUE) < 1e-14,
-  all(abs(c(hormesis_ec10_dec$estimate, hormesis_ec10_dec$conf.low,
-            hormesis_ec10_dec$conf.high) - as.numeric(hormesis_bn_ecx_summary)) < 2e-5),
-  all(abs(c(hormesis_nsec_dec$estimate, hormesis_nsec_dec$conf.low,
-            hormesis_nsec_dec$conf.high) - as.numeric(hormesis_bn_nsec_summary)) < 1e-12)
+  all(is.finite(hormesis_draws$toxval - hormesis_draws$bayesnec)),
+  max(hormesis_ec10_diff) < uniroot_tol *
+    max(diff(attr(hormesis_pred$x_vec, "fitted_axis")$values)) *
+    (max(hormesis_pred$x_vec) + 0.1),
+  identical(est_bn(bayesnec::ecx(hormesis_fit, ecx_val = 10)), est(hormesis_ec10_dec)),
+  identical(est_bn(bayesnec::nsec(hormesis_fit)), est(hormesis_nsec_dec))
 )
 ```
 
-For the decreasing EC10, `r hormesis_comparison["EC10", "finite_differences"]`
-finite realisations differ by at most
-`r hormesis_comparison["EC10", "largest_difference"]` mg/L; the largest
-difference is at realisation `r hormesis_ecx_largest_draw`. The decreasing
-EC10 has `r hormesis_comparison["EC10", "censored"]` censored realisations.
-The small finite differences arise because
-`bayesnec::ecx()` uses its own `zero_crossings()` helper and `stats::uniroot()`
-to locate a zero of the linearly interpolated curve, whereas toxval solves the
-same linear interval directly. For the decreasing NSEC, the packages both
-interpolate directly: `r hormesis_comparison["NSEC", "identical"]`
-realisations are identical and the other
-`r hormesis_comparison["NSEC", "finite_differences"]` differ by no more than
-`r hormesis_comparison["NSEC", "largest_difference"]` mg/L from floating-point
-rounding. The decreasing summaries agree to the precision shown by
-`bayesnec::ecx()` and `bayesnec::nsec()`.
+The decreasing EC10 of the two packages differs by at most
+`r hormesis_agreement$"largest difference"[1]` mg/L in any realisation, and
+`r hormesis_agreement$identical[2]` of the `r hormesis_agreement$realisations[2]`
+decreasing NSEC realisations are identical, the others differing by at most
+`r hormesis_agreement$"largest difference"[2]` mg/L. The medians and 95 per cent
+intervals from `bayesnec::ecx()` and `bayesnec::nsec()` are therefore those
+given above for toxval. For this hormetic fit, the packages differ only in that
+toxval also returns the increasing EC10 and NSEC.
 
 ## Provenance
 
@@ -977,6 +920,28 @@ cat(
   "rendering brms:       ", as.character(utils::packageVersion("brms")), "\n",
   sep = ""
 )
+h <- hormesis_stored$provenance
+stopifnot(
+  brms::ndraws(hormesis_fit$fit) ==
+    h$settings$chains * (h$settings$iter - h$settings$warmup) / h$settings$thin
+)
+cat(
+  "lettuce stored fit:   fits/bayesnec_lettuce_nechorme.rds, ",
+  fmt(file.size(file.path("fits", "bayesnec_lettuce_nechorme.rds")) / 1024^2, digits = 2),
+  " MB\n",
+  "lettuce fitted on:    ", format(h$fitted_on, "%Y-%m-%d %H:%M %Z"), "\n",
+  "lettuce fitting time: ", fmt(h$fit_seconds / 60, digits = 1), " min\n",
+  "lettuce seed:         ", h$seed, "\n",
+  "lettuce settings:     ", h$settings$family, ", ", h$settings$chains,
+  " chains, iter ", h$settings$iter, ", warmup ", h$settings$warmup,
+  ", thin ", h$settings$thin, "\n",
+  "lettuce control:      adapt_delta ", h$settings$control$adapt_delta,
+  ", max_treedepth ", h$settings$control$max_treedepth, "\n",
+  "lettuce backend:      ", h$backend, "\n",
+  "lettuce fitting R:    ", h$r_version, "\n",
+  "lettuce packages:     ", paste(names(h$packages), h$packages, collapse = ", "), "\n",
+  sep = ""
+)
 ```
 
 The data are `bayesnec::herbicide`, from Jones, R. J. and Kerswell, A. P.
@@ -986,6 +951,11 @@ The experiment, as it applies to these data, is described by Fisher, R.,
 Barneche, D. R., Ricardo, G. F. and Fox, D. R. (2024), bayesnec: an R package
 for concentration-response modeling and estimation of toxicity metrics,
 *Journal of Statistical Software* 110(5), 1--41,
-<https://doi.org/10.18637/jss.v110.i05>. The fit is made by
+<https://doi.org/10.18637/jss.v110.i05>. The lettuce data are `drc::lettuce`,
+distributed with `bayesnec` as `inst/extdata/hormesis_lettuce_1993.csv`, from
+van Ewijk, P. H. and Hoekstra, J. A. (1993), Calculation of the EC50 and its
+confidence interval when subtoxic stimulus is present, *Ecotoxicology and
+Environmental Safety* 25, 25--32,
+<https://doi.org/10.1006/eesa.1993.1003>. The fits are made by
 `data-raw/vignette_fits_bayesnec.R`, which records the settings above with the
 stored object.

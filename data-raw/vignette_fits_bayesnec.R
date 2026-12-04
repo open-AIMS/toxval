@@ -6,7 +6,7 @@
 ##
 ##   Rscript data-raw/vignette_fits_bayesnec.R
 ##
-## The example is the ametryn series of `bayesnec::herbicide`, fitted with the
+## The first example is the ametryn series of `bayesnec::herbicide`, fitted with the
 ## `decline` set of equations on `log(concentration)` by the call below, with
 ## `seed = 17`, `adapt_delta = 0.99` and `max_treedepth = 12`. Two further
 ## choices are made:
@@ -21,7 +21,11 @@
 ## The single-equation fit the article uses is `ecx4param`, pulled out of this
 ## set with `bayesnec::pull_out()` at render time. It is not stored separately.
 ##
-## The stored file is `list(fit, provenance)`, saved with `compress = "xz"`,
+## The second example fits `nechorme` to lettuce shoot biomass from
+## `bayesnec`'s hormesis data, using `log(conc + 0.1)` to include the control.
+## It uses the same seed, thinning and sampler control as the ametryn fit.
+##
+## Each stored file is `list(fit, provenance)`, saved with `compress = "xz"`,
 ## following `bayesnec/vignettes/precompile.R` and `fit_store.R`.
 
 seed <- 17
