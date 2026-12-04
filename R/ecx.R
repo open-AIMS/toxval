@@ -44,7 +44,8 @@
 #' - `"relative"`: the control to the lower (decreasing) or upper (increasing)
 #'   asymptote of the curve, a parameter of the fitted equation. It is
 #'   available where the fit supplies the asymptote: from the limits of a `drc`
-#'   fit, and for a `brmsfit` from the parameters named by `asymptote` (see
+#'   fit, for a `brmsfit` from the parameters named by `asymptote`, and for a
+#'   `bayesnec` fit from its `bot` parameter or bounded response (see
 #'   [toxval_predict()]). An asymptote outside the observed responses is an
 #'   extrapolation, and `relative` inherits its uncertainty. Before toxval
 #'   2.0.0 `"relative"` meant what is now `"range"`. The first call to

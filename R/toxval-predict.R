@@ -545,10 +545,11 @@ glm_curves <- function(object, data, x_vec, x_var, group_var, n_boot, seed) {
 #'   as `crf(log(x), ...)`, is reported in units of `x`, so `xform = exp` must
 #'   not be supplied. A binomial or beta-binomial response is predicted at one
 #'   trial, so its curve is a proportion. The asymptotes used by
-#'   `type = "relative"` are the `bot` parameter, or 0 for an equation without
-#'   one, and 1 for a proportion. An asymptote is `NA` where the family has no
-#'   such bound or the link is not identity. A control recorded at fitting is
-#'   read in units of `x`, including for `crf(log(x))`.
+#'   `type = "relative"` are the `bot` parameter on the response scale, or 0
+#'   for an equation without one under a family bounded below, and 1 for a
+#'   proportion. An asymptote is `NA` where the family has no such bound.
+#'   A control recorded at fitting is read in units of `x`, including for
+#'   `crf(log(x))`.
 #' @order 6
 #'
 #' @export

@@ -189,7 +189,8 @@ up to twice the control.
 \item \code{"relative"}: the control to the lower (decreasing) or upper (increasing)
 asymptote of the curve, a parameter of the fitted equation. It is
 available where the fit supplies the asymptote: from the limits of a \code{drc}
-fit, and for a \code{brmsfit} from the parameters named by \code{asymptote} (see
+fit, for a \code{brmsfit} from the parameters named by \code{asymptote}, and for a
+\code{bayesnec} fit from its \code{bot} parameter or bounded response (see
 \code{\link[=toxval_predict]{toxval_predict()}}). An asymptote outside the observed responses is an
 extrapolation, and \code{relative} inherits its uncertainty. Before toxval
 2.0.0 \code{"relative"} meant what is now \code{"range"}. The first call to

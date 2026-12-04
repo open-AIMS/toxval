@@ -605,12 +605,11 @@ chk_one_family <- function(mod_fits) {
 
 #' The asymptotes of a `bnec()` fit at every draw
 #'
-#' The decreasing asymptote is the `bot` draw where the equation has `bot`, 0
-#' where its curve instead tends to zero, and `NA` where the family has no lower
-#' bound. On a link other than identity `bot` is on the link scale, so both
-#' asymptotes are `NA`. No `bayesnec` equation has an upper-asymptote
-#' parameter, so the increasing asymptote is the bound of a proportion, 1, and
-#' otherwise `NA`.
+#' The decreasing asymptote is the `bot` draw transformed from the link scale
+#' to the response scale where the equation has `bot`, 0 where its curve tends
+#' to zero under a family bounded below, and `NA` otherwise. No `bayesnec`
+#' equation has an upper-asymptote parameter, so the increasing asymptote is
+#' the bound of a proportion, 1, and otherwise `NA`.
 #'
 #' @param fit The `brmsfit` of one equation.
 #'
@@ -621,11 +620,14 @@ chk_one_family <- function(mod_fits) {
 bnec_asymptote <- function(fit) {
   n <- brms::ndraws(fit)
   family <- fit$family$family
-  if (!identical(fit$family$link, "identity")) {
-    return(list(decreasing = rep(NA_real_, n), increasing = rep(NA_real_, n)))
-  }
   decreasing <- if ("b_bot_Intercept" %in% brms::variables(fit)) {
-    unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+    bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+    linkinv <- if (is.function(fit$family$linkinv)) {
+      fit$family$linkinv
+    } else {
+      stats::make.link(fit$family$link)$linkinv
+    }
+    linkinv(bot)
   } else if (family %in% c("gaussian", "student")) {
     rep(NA_real_, n)
   } else {

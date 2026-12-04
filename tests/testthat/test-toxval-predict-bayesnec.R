@@ -987,11 +987,57 @@ test_that("a bayesnecfit without bot on an unbounded family has no asymptote", {
   )
 })
 
-test_that("a bayesnecfit on a link other than identity has no asymptote", {
-  fit <- bayesnec_nec4param$fit
-  fit$family$link <- "log"
+test_that("a logit link puts the bayesnec asymptote on the response scale", {
+  with_bot <- bayesnec_logit_ecx4param
+  without_bot <- bayesnec_logit_ecxlin
+  bot <- unname(as.matrix(with_bot$fit, variable = "b_bot_Intercept")[, 1])
+  n <- brms::ndraws(without_bot$fit)
 
-  expect_true(all(is.na(unlist(toxval:::bnec_asymptote(fit)))))
+  expect_identical(
+    toxval_predict(with_bot, resolution = 50)$asymptote[[1]]$decreasing,
+    stats::plogis(bot)
+  )
+  no_linkinv <- with_bot$fit
+  no_linkinv$family$linkinv <- NULL
+  expect_equal(
+    toxval:::bnec_asymptote(no_linkinv)$decreasing,
+    stats::plogis(bot),
+    tolerance = 1e-15
+  )
+  pred <- toxval_predict(without_bot, resolution = 50)
+  expect_identical(pred$asymptote[[1]]$decreasing, rep(0, n))
+  expect_identical(pred$asymptote[[1]]$increasing, rep(1, n))
+})
+
+test_that("relative ECx on a logit link agrees with bayesnec per draw", {
+  for (name in c("bayesnec_logit_ecx4param", "bayesnec_logit_ecxlin")) {
+    fit <- get(name)
+    resolution <- 200
+    pred <- toxval_predict(fit, resolution = resolution)
+    toxval_draws <- suppressWarnings(ecx(
+      fit,
+      type = "relative",
+      proportion = 0.1,
+      resolution = resolution,
+      draws = TRUE
+    ))
+    toxval_draws <- toxval_draws$draws[[1]]$value.draw
+    bayesnec_draws <- as.numeric(suppressWarnings(suppressMessages(
+      bayesnec::ecx(
+        fit,
+        type = "relative",
+        ecx_val = 10,
+        resolution = resolution,
+        posterior = TRUE
+      )
+    )))
+    expect_identical(is.na(toxval_draws), is.na(bayesnec_draws), info = name)
+    crossed <- is.finite(toxval_draws) & is.finite(bayesnec_draws)
+    expect_true(any(crossed), info = name)
+    tolerance <- .Machine$double.eps^0.25 * max(diff(pred$x_vec))
+    difference <- max(abs(toxval_draws[crossed] - bayesnec_draws[crossed]))
+    expect_true(difference <= tolerance, info = name)
+  }
 })
 
 test_that("toxval_predict on a bayesmanecfit takes each realisation's asymptote from its model", {
