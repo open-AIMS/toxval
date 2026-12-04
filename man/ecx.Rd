@@ -189,11 +189,13 @@ the control up to 1 for a response on the proportion scale, and otherwise
 up to twice the control.
 \item \code{"relative_deviation"}: the control is the span in both directions,
 whatever the response family. The increasing reference is the control
-multiplied by \code{1 + proportion}. Use this when a binomial fit's trials are
-a normalising total, such as a gene's total count. Use \code{"absolute"} when
-trials are a ceiling on the response, such as the number of larvae offered.
-A reference above 1 on the proportion scale is censored if the curve
-cannot reach it.
+multiplied by \code{1 + proportion}. Use this for a binomial or beta-binomial
+fit whose trials are a normalising total, such as a gene's total count.
+The two types differ only for a response on the proportion scale; for any
+other response, they are identical. Use \code{"absolute"} when trials are a
+ceiling on the response, such as the number of larvae offered. If a
+relative-deviation reference exceeds 1 on the proportion scale, such a
+realisation is censored.
 \item \code{"relative"}: the control to the lower (decreasing) or upper (increasing)
 asymptote of the curve, a parameter of the fitted equation. It is
 available where the fit supplies the asymptote: from the limits of a \code{drc}
@@ -215,12 +217,12 @@ warning. When any realisation is censored, the reported quantiles are
 observed order statistics. Under \code{"range"} this includes a realisation that
 never falls below, or rises above, its control. Under \code{"absolute"},
 \code{"relative_deviation"} and \code{"relative"}, a realisation with nothing to
-take the proportion of, such as
-a control at or below 0 or a missing asymptote, is excluded from the
-summary. The \code{censored} and \code{excluded} columns give the share of all
-realisations in each row. A warning names the \code{censored} column when a
-reported quantile is censored, and names \code{excluded} when some realisations
-are excluded. A direction with all realisations excluded does not warn when
+take the proportion of, such as a control at or below 0 or a missing
+asymptote, is excluded from the summary. The \code{censored} and \code{excluded}
+columns give the share of all realisations in each row. A warning names
+\code{censored} when a reported quantile is censored, and names \code{excluded} when
+some realisations are excluded. A direction with all realisations excluded
+does not warn when
 the other direction of the same curve and proportion is not wholly excluded,
 even if it has no crossing within the evaluated range.
 A row with no reported quantile does not warn for censoring even if its
@@ -254,7 +256,7 @@ ecx(fit, type = "relative", seed = 42)
 # EC10 under two definitions from the same realisations
 ecx(fit, type = c("absolute", "relative"), seed = 42)
 
-# EC10 as a relative deviation from the control in both directions
+# On this continuous response, relative deviation agrees with absolute
 ecx(fit, type = "relative_deviation", seed = 42)
 
 # EC10 of the span from the control to the lowest predicted response

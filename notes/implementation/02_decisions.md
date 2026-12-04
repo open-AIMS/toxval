@@ -37,6 +37,7 @@ estimate from an altered request may enter a report.
 
 Amended 2026-11-27 (#90): several distinct `type` values are now valid in
 `ecx()`, and the error for two values added under #7 is withdrawn.
+Amended 2026-12-04 (#136): `nsec()` also accepts several distinct `type` values.
 
 Distinguish this from **#6 and #24**, which are about a *valid* estimate landing
 at the edge of the tested range. Those **warn** and return the estimate.
@@ -627,6 +628,7 @@ response then also takes extra risk, which puts its increasing `ecnsec` close to
 0 (#63, comment of 2026-10-19). That is accepted for phase 4 as an edge case
 (RF, 2026-10-19). It is to be handled when #63 is taken up, by a span the user
 names (#63 option 1 in its second form). `REFACTOR-claude.md` §3.10 states it.
+Amended 2026-12-04 (#136): T52 names that span `"relative_deviation"`.
 
 ## T27 — `ecx()` for `drc` fits
 
@@ -1161,9 +1163,11 @@ span and `extrapolate` extends the crossing search.
 Settled 2026-12-04 (RF), on #136. `ecx()` and `nsec()` accept
 `type = "relative_deviation"`. The span is the control in both directions for
 every response family. `type = c("absolute", "relative_deviation")` gives rows
-for both definitions. A control at or below zero leaves the span undefined;
-the default `"absolute"` and its extra-risk increasing span for a response on
-the proportion scale do not change.
+for both definitions. `nsec()` now accepts several distinct types, the choice
+left open by #90, so both effects are calculated from the same control draws
+and NSEC crossings. A control at or below zero leaves the span undefined. The
+default `"absolute"` and its extra-risk increasing span for a response on the
+proportion scale do not change.
 
 A binomial or beta-binomial fit can use trials as a normalising total, such as a
 gene's total count across samples. Under `"absolute"`, its increasing ECx is

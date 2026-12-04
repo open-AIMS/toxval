@@ -169,6 +169,21 @@ test_that("relative deviation can have an increasing reference above one", {
   expect_equal(summary$excluded[2], 0)
 })
 
+test_that("relative deviation accepts a proportion above one", {
+  x_vec <- 0:10
+  y <- 0.2 + 0.05 * x_vec
+  pred <- compute_pred(list(rbind(y, y)), x_vec, family = "beta")
+
+  result <- toxval:::compute_ecx(
+    pred,
+    proportion = 1.5,
+    type = "relative_deviation"
+  )
+
+  expect_equal(result$reference[[2]], c(0.5, 0.5))
+  expect_equal(result$draws[[2]], c(6, 6))
+})
+
 test_that("compute_ecx takes the upper bound from the family of each response", {
   x_vec <- 0:10
   y <- 0.2 + 0.05 * x_vec

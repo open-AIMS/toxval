@@ -88,9 +88,9 @@ and the percentage cannot be interpreted without it.
 
 `type` appears for `nsec` as well as `ecx` because it selects the `ecnsec`
 definition (#49, decision T8), and with it the units of the `ecnsec` columns:
-a percentage under `absolute`, `relative` and `range`, a response value under
-`direct`. Without the column those units are invisible in the result. `type`
-takes four values; see §3.10 for the vocabulary.
+a proportion of the selected span under `absolute`, `relative_deviation`,
+`relative` and `range`. `nsec()` refuses `direct`. Without the column the span
+is invisible in the result. `type` takes five values in `ecx()`; see §3.10.
 
 Optional column:
 
@@ -978,9 +978,8 @@ Those assertions are the `EXPECTED-CHANGE` markers in `test-nsec.R` that name #4
 
 #### Consequences elsewhere
 
-- **`type` becomes a descriptor column for `nsec`** (§3.1). Without it the units
-  of `ecnsec` are invisible — a percentage under `absolute` and `relative`, a
-  response value under `direct`.
+- **`type` becomes a descriptor column for `nsec`** (§3.1). Without it the span
+  used for `ecnsec` is invisible. `nsec()` refuses `direct` (T19).
 - **#32.** Adding `type` to the `nsec` generic is an S3 signature change, so the
   two are done together.
 - **Not decided here.** How `ecx` builds its reference is §3.10's, settled as T9
@@ -999,7 +998,7 @@ diverge. Requested on #49.
 
 ### 3.10 The `ecx` reference and the `type` vocabulary (#19)
 
-**The reference is computed per realisation, and `type` is a four-value
+**The reference is computed per realisation, and `type` is a five-value
 vocabulary naming what the percentage is measured against.** Settled 2026-09-04
 (RF) on #19. This section states the decision; the discussion is on the issue.
 
@@ -1037,6 +1036,7 @@ concentration (T41).
 | `type` | decreasing | increasing |
 |---|---|---|
 | `absolute` *(default)* | control → 0 | control → 1 for a proportion; otherwise control → twice the control (T18) |
+| `relative_deviation` | control → 0 | control → twice the control for every family (T52) |
 | `relative` | control → the equation's theoretical lower asymptote | control → the equation's theoretical upper asymptote |
 | `range` | control → the minimum predicted response over the predictor range | control → the maximum predicted response over the predictor range |
 | `direct` | the response value supplied as `reference` (T32), no proportional change | as decreasing |
@@ -1159,13 +1159,13 @@ against that total. On the 78-gene beta-binomial fit of the #63 comment of
 against 26.8 to 110 per cent as relative deviation. That is accepted for phase
 4 as an edge case (RF, 2026-10-19, T26). The user can now select
 `type = "relative_deviation"` (#136, T52), which takes the control as the span
-in both directions for any family. The default remains `"absolute"`, since
-relative deviation is unsuitable for every response. On simulated mortality
-data fitted
-with `drc`'s `LL.3u()` (seven concentrations, four replicates of 20, one seed
-per control level, 2026-10-19), it put the EC50 at 2.1 per cent mortality,
-below the lowest tested concentration, when control mortality was 1 per cent.
-It gave `NA` when the fitted control was at or below zero.
+in both directions for any family. `"absolute"` remains the default because
+relative deviation is not suitable for every response family. Simulated
+mortality data were fitted with `drc`'s `LL.3u()` (seven concentrations, four
+replicates of 20, one seed per control level, 2026-10-19). At 1 per cent
+control mortality, relative deviation put the EC50 at 2.1 per cent mortality,
+below the lowest tested concentration. It gave `NA` when the fitted control
+was at or below zero.
 
 A span of zero or less gives `NA`, for the reference and for `ecnsec`, in either
 direction. Under `absolute` that is a control at or below 0, or a proportion
@@ -1230,7 +1230,7 @@ equations and their renormalised weights must be recoverable from the result.
   meaning of `relative`. The existing `relative` row becomes the `range` row and
   `relative` gets a new one. Decision T8 itself is unchanged: `ecnsec` inverts
   whatever `ecx` does, under the same `type`.
-- **§3.1.** `type` takes four values, and `asymptote` joins the descriptor
+- **§3.1.** `type` takes five values, and `asymptote` joins the descriptor
   columns.
 - **#12, #14.** `type = "direct"` returning something unexpected, and output
   shape differing across methods, are governed by this section and §3.1.

@@ -940,6 +940,95 @@ test_that("nsec returns both types from the same predictions", {
   expect_gt(result$ecnsec[4], result$ecnsec[2])
 })
 
+test_that("nsec orders several types within each group and preserves single-type draws", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(
+      rbind(0.2 + 0.05 * x_vec, 0.3 + 0.05 * x_vec),
+      rbind(0.1 + 0.04 * x_vec, 0.15 + 0.04 * x_vec)
+    ),
+    x_vec,
+    keys = data.frame(group = factor(c("A", "B"))),
+    group_var = "group",
+    family = "beta"
+  )
+
+  types <- c("absolute", "relative_deviation")
+  both <- suppressWarnings(nsec(pred, type = types, draws = TRUE))
+  absolute <- suppressWarnings(nsec(pred, type = "absolute", draws = TRUE))
+  relative_deviation <- suppressWarnings(nsec(
+    pred,
+    type = "relative_deviation",
+    draws = TRUE
+  ))
+
+  expect_identical(as.character(both$group), rep(c("A", "B"), each = 4))
+  expect_identical(both$type, rep(rep(types, each = 2), 2))
+  expect_identical(both$direction, rep(c("decreasing", "increasing"), 4))
+  for (single in list(absolute, relative_deviation)) {
+    selected <- both[both$type == single$type[1], ]
+    expect_identical(selected$estimate, single$estimate)
+    expect_identical(selected$reference, single$reference)
+    expect_identical(selected$ecnsec, single$ecnsec)
+    expect_identical(selected$draws, single$draws)
+  }
+})
+
+test_that("nsec several types retain their rows through pooling and contrasts", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(
+      rbind(0.2 + 0.05 * x_vec, 0.3 + 0.05 * x_vec),
+      rbind(0.1 + 0.04 * x_vec, 0.15 + 0.04 * x_vec)
+    ),
+    x_vec,
+    keys = data.frame(group = factor(c("A", "B"))),
+    group_var = "group",
+    family = "beta"
+  )
+  pred$meta$group_counts <- c(A = 10, B = 20)
+  types <- c("absolute", "relative_deviation")
+
+  for (pool in c("mixture", "mean_estimate", "mean_curve")) {
+    both <- suppressWarnings(nsec(pred, type = types, pool = pool))
+    expect_identical(both$type, rep(types, each = 2))
+    for (one_type in types) {
+      single <- suppressWarnings(nsec(pred, type = one_type, pool = pool))
+      selected <- both[both$type == one_type, ]
+      expect_equal(selected$estimate, single$estimate)
+      expect_equal(selected$ecnsec, single$ecnsec)
+    }
+  }
+
+  source <- suppressWarnings(nsec(pred, type = types, draws = TRUE))
+  from_fit <- suppressWarnings(group_contrast(
+    pred,
+    c("A", "B"),
+    metric = "nsec",
+    type = types
+  ))
+  from_source <- suppressWarnings(group_contrast(source, c("A", "B")))
+  expect_identical(from_fit, from_source)
+  expect_identical(from_fit$type, rep(rep(types, each = 4), 1))
+})
+
+test_that("nsec refuses direct before prediction, alone or among other types", {
+  object <- structure(list(), class = "unrecognised_fit")
+  message <- "`type` must not be 'direct' for an NSEC"
+
+  expect_error(nsec(object, type = "direct"), message, fixed = TRUE)
+  expect_error(
+    nsec(object, type = c("absolute", "direct")),
+    message,
+    fixed = TRUE
+  )
+  expect_error(
+    nsec(object, type = c("absolute", "invalid")),
+    "'absolute', 'range', 'relative' or 'relative_deviation'",
+    fixed = TRUE
+  )
+})
+
 test_that("invalid nsec type leaves the relative warning for a valid call", {
   warning_state <- toxval:::.relative_warning_state
   was_warned <- warning_state$warned

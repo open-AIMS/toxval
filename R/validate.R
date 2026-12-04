@@ -14,23 +14,45 @@ chk_type <- function(type) {
   invisible(type)
 }
 
-#' Check the distinct types accepted by `ecx()`
+#' Check the distinct types accepted by `ecx()` or `nsec()`
+#'
+#' @param allow_direct Whether `"direct"` is allowed by the metric.
 #'
 #' @noRd
-chk_ecx_types <- function(type) {
+chk_ecx_types <- function(type, allow_direct = TRUE) {
   if (length(type) == 1L) {
-    return(chk_type(type))
+    chk::chk_string(type, x_name = "`type`")
+  } else {
+    chk::chk_character(type, x_name = "`type`")
+    if (!length(type)) {
+      chk::abort_chk("`type` must have at least one value.")
+    }
+    chk::chk_not_any_na(type, x_name = "`type`")
   }
-  chk::chk_character(type, x_name = "`type`")
-  if (!length(type)) {
-    chk::abort_chk("`type` must have at least one value.")
+  if (!allow_direct && "direct" %in% type) {
+    chk::abort_chk(
+      "`type` must not be 'direct' for an NSEC; the response value at the ",
+      "NSEC is reported as `reference`."
+    )
   }
-  chk::chk_not_any_na(type, x_name = "`type`")
-  allowed <- c("absolute", "relative", "relative_deviation", "range", "direct")
+  allowed <- c("absolute", "relative", "relative_deviation", "range")
+  if (allow_direct) {
+    allowed <- c(allowed, "direct")
+  }
+  if (length(type) == 1L) {
+    chk::chk_subset(type, allowed, x_name = "`type`")
+    return(invisible(type))
+  }
   invalid <- unique(type[!type %in% allowed])
   if (length(invalid)) {
     chk::abort_chk(
-      "`type` must match 'absolute', 'direct', 'range', 'relative' or 'relative_deviation', not ",
+      "`type` must match ",
+      if (allow_direct) {
+        "'absolute', 'direct', 'range', 'relative' or 'relative_deviation'"
+      } else {
+        "'absolute', 'range', 'relative' or 'relative_deviation'"
+      },
+      ", not ",
       chk::cc(invalid, conj = " or "),
       "."
     )
@@ -47,8 +69,8 @@ chk_ecx_types <- function(type) {
 #' Check `proportion`
 #'
 #' Capped at 1 under `range` and `relative`, where the reference cannot pass the
-#' curve's extent or asymptote, but not under `absolute`. Several values give
-#' one row each.
+#' curve's extent or asymptote, but not under `absolute` or
+#' `relative_deviation`. Several values give one row each.
 #'
 #' @noRd
 chk_proportion <- function(proportion, type) {
