@@ -766,10 +766,11 @@ model.
 - For a hand-built `toxval_pred`, the asymptote is supplied to
   `new_toxval_pred()`, as above.
 - For a fit from `bayesnec::bnec()`, `toxval_predict()` takes the lower
-  asymptote from the `bot` parameter of the equation (or 0, for an equation
-  without `bot` whose family is bounded below), and the upper asymptote as 1
-  for a proportion. Both are taken only under an identity link, and a fit with
-  any other link has no asymptote in either direction. A direction without an
+  asymptote from the `bot` parameter of the equation, transformed from the
+  link scale to the response scale (or 0, for an equation without `bot` whose
+  family is bounded below), and the upper asymptote as 1 for a proportion.
+  Where the formula includes an `ogl()` term, the lower asymptote includes its
+  population intercept, as the predicted curve does. A direction without an
   asymptote (e.g. the increasing direction of a gaussian fit) has no span, so
   its realisations are excluded and its estimate is `NA`.
 
