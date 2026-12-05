@@ -274,22 +274,34 @@ group_contrast <- function(
   if (n_censored_limits || excluded_rows) {
     messages <- character()
     if (n_censored_limits) {
+      share <- format_share_range(output$censored[censored_limits])
       messages <- c(
         messages,
         paste0(
           n_censored_limits,
           if (n_censored_limits == 1L) " row has" else " rows have",
-          " a reported interval limit among censored contrasts; see the `censored` column. Consider a wider `x_range` or higher `extrapolate` limit."
+          " a reported interval limit among censored contrasts (",
+          share,
+          if (n_censored_limits == 1L) {
+            " of paired realisations)"
+          } else {
+            " of paired realisations per row)"
+          },
+          "; see the `censored` column. Consider a wider `x_range` or higher `extrapolate` limit."
         )
       )
     }
     if (excluded_rows) {
+      share <- format_share_range(output$excluded[warn_excluded])
       messages <- c(
         messages,
         paste0(
           excluded_rows,
           if (excluded_rows == 1L) " row has" else " rows have",
-          " excluded paired realisations; see the `excluded` column."
+          " excluded paired realisations (",
+          share,
+          if (excluded_rows == 1L) ")" else " per row)",
+          "; see the `excluded` column."
         )
       )
     }
