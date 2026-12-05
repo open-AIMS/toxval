@@ -17,7 +17,6 @@ toxval_commit <- tryCatch(
   error = function(e) "not recorded",
   warning = function(w) "not recorded"
 )
-# formatting for inline numbers, so that every value in the prose is computed
 fmt <- function(x, digits = 2) formatC(x, digits = digits, format = "f", big.mark = ",")
 pct <- function(x, digits = 0) paste0(formatC(100 * x, digits = digits, format = "f"), "%")
 ```
@@ -122,31 +121,21 @@ stopifnot(
 #| label: fig-bands-ryegrass
 #| fig-cap: "Root length of ryegrass against the concentration of ferulic acid (points), with the `LL.4()` fit (black line), the 95% confidence band from `predict()` in `drc` (grey) and the 95% band from the toxval realisations (dashed blue lines). The concentration axis is a pseudo-logarithmic scale, which is linear near 0 and logarithmic above about 0.1 mM, so that the controls can be shown."
 #| fig-height: 4
-ryegrass_comparison <- function(estimates = NULL) {
-  p <- ggplot2::autoplot(pred, estimates = estimates, curve = "none",
-    reference = "black", data_style = "black",
-    data = data.frame(x = ryegrass$conc, y = ryegrass$rootl))
-  p +
-    geom_ribbon(data = bands, aes(x = conc, ymin = Lower, ymax = Upper,
-                                   fill = "drc"),
-                inherit.aes = FALSE, alpha = 0.3) +
-    geom_line(data = bands, aes(x = conc, y = toxval_lower,
-                                colour = "toxval"),
-              inherit.aes = FALSE, linetype = 2) +
-    geom_line(data = bands, aes(x = conc, y = toxval_upper,
-                                colour = "toxval"),
-              inherit.aes = FALSE, linetype = 2) +
-    geom_line(data = bands, aes(x = conc, y = Prediction),
-              inherit.aes = FALSE) +
-    scale_x_continuous(transform = scales::pseudo_log_trans(sigma = 0.1),
-      breaks = c(0, 0.3, 1, 3, 10, 30),
-      labels = c("0", "0.3", "1", "3", "10", "30")) +
-    scale_fill_manual(values = c(drc = "grey50")) +
-    scale_colour_manual(values = c(toxval = "#0072B2")) +
-    labs(x = "Ferulic acid (mM)", y = "Root length (cm)",
-         fill = "95% band", colour = NULL)
-}
-p_ryegrass <- ryegrass_comparison()
+p_ryegrass <- ggplot(bands, aes(conc)) +
+  geom_ribbon(aes(ymin = Lower, ymax = Upper, fill = "drc"), alpha = 0.3) +
+  geom_line(aes(y = toxval_lower, colour = "toxval"), linetype = 2) +
+  geom_line(aes(y = toxval_upper, colour = "toxval"), linetype = 2) +
+  geom_line(aes(y = Prediction)) +
+  geom_point(aes(y = rootl), data = ryegrass) +
+  scale_x_continuous(transform = scales::pseudo_log_trans(sigma = 0.1),
+    breaks = c(0, 0.3, 1, 3, 10, 30),
+    labels = c("0", "0.3", "1", "3", "10", "30")) +
+  # Without an order, ggplot2 can swap the two legends from one render to the next.
+  scale_fill_manual(values = c(drc = "grey50"), guide = guide_legend(order = 1)) +
+  scale_colour_manual(values = c(toxval = "#0072B2")) +
+  labs(x = "Ferulic acid (mM)", y = "Root length (cm)",
+       fill = "95% band", colour = NULL) +
+  theme_bw()
 p_ryegrass
 ```
 
@@ -198,49 +187,33 @@ read, and the `control` column the response it is measured from.
 
 ```{r}
 #| label: ec-ryegrass
-from_ecx <- function(res, type) {
-  dec <- res[res$type == type & res$direction == "decreasing", ]
-  data.frame(
-    method = paste0("ecx(), ", type),
-    effect = paste0("EC", 100 * dec$proportion),
-    estimate = dec$estimate,
-    lower = dec$conf.low,
-    upper = dec$conf.high
-  )
-}
-ec_ryegrass <- rbind(
-  data.frame(
-    method = "ED()",
-    effect = c("EC10", "EC50"),
-    estimate = ed[, "Estimate"],
-    lower = ed[, "Lower"],
-    upper = ed[, "Upper"],
-    row.names = NULL
-  ),
-  from_ecx(ecx_ryegrass, "relative"),
-  from_ecx(ecx_ryegrass, "absolute")
+ecx_dec <- ecx_ryegrass |> dplyr::filter(direction == "decreasing")
+ec_ryegrass <- dplyr::bind_rows(
+  tibble::as_tibble(ed) |>
+    dplyr::transmute(method = "ED()", effect = c("EC10", "EC50"), estimate = Estimate,
+                      lower = Lower, upper = Upper),
+  ecx_dec |>
+    dplyr::transmute(method = paste0("ecx(), ", type),
+                      effect = paste0("EC", 100 * proportion),
+                      estimate, lower = conf.low, upper = conf.high)
 )
-ec_ryegrass
+as.data.frame(ec_ryegrass)
 ```
 
 ```{r}
 #| label: ec-ryegrass-values
 #| include: false
-ec <- function(tab, method, effect) tab[tab$method == method & tab$effect == effect, ]
-ed10 <- ec(ec_ryegrass, "ED()", "EC10")
-ed50 <- ec(ec_ryegrass, "ED()", "EC50")
-rel10 <- ec(ec_ryegrass, "ecx(), relative", "EC10")
-rel50 <- ec(ec_ryegrass, "ecx(), relative", "EC50")
-abs10 <- ec(ec_ryegrass, "ecx(), absolute", "EC10")
-abs50 <- ec(ec_ryegrass, "ecx(), absolute", "EC50")
-ecx_rel <- ecx_ryegrass[ecx_ryegrass$type == "relative", ]
-ecx_abs <- ecx_ryegrass[ecx_ryegrass$type == "absolute", ]
-ref_rel <- ecx_rel$reference[ecx_rel$direction == "decreasing"][1]
-ref_abs <- ecx_abs$reference[ecx_abs$direction == "decreasing"][1]
+ed10 <- dplyr::filter(ec_ryegrass, method == "ED()", effect == "EC10")
+ed50 <- dplyr::filter(ec_ryegrass, method == "ED()", effect == "EC50")
+rel10 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC10")
+rel50 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC50")
+abs10 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC10")
+abs50 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC50")
+ref_rel <- dplyr::filter(ecx_dec, type == "relative", proportion == 0.1)$reference
+ref_abs <- dplyr::filter(ecx_dec, type == "absolute", proportion == 0.1)$reference
 rel_gap <- max(abs(c(rel10$estimate / ed10$estimate, rel50$estimate / ed50$estimate) - 1))
 stopifnot(
-  all(is.na(ecx_rel$estimate[ecx_rel$direction == "increasing"])),
-  all(is.na(ecx_abs$estimate[ecx_abs$direction == "increasing"])),
+  all(is.na(dplyr::filter(ecx_ryegrass, direction == "increasing")$estimate)),
   ref_abs < ref_rel,
   abs10$estimate > rel10$estimate,
   abs50$estimate > rel50$estimate,
@@ -277,9 +250,8 @@ both estimates.
 #| label: interval-values
 #| include: false
 t_mult <- qt(0.975, df.residual(fit))
-side <- function(row) c(below = row$estimate - row$lower, above = row$upper - row$estimate)
-ed10_side <- side(ed10)
-rel10_side <- side(rel10)
+ed10_side <- c(below = ed10$estimate - ed10$lower, above = ed10$upper - ed10$estimate)
+rel10_side <- c(below = rel10$estimate - rel10$lower, above = rel10$upper - rel10$estimate)
 stopifnot(
   abs(ed10_side[["below"]] / ed[1, "Std. Error"] - t_mult) < 1e-6,
   abs(ed10_side[["below"]] - ed10_side[["above"]]) < 1e-8,
@@ -325,7 +297,7 @@ realisation crosses that reference, and summarises these concentrations as for
 #| label: nsec-ryegrass
 ns <- nsec(fit, seed = 42)
 ns
-ns_dec <- ns[ns$direction == "decreasing", ]
+ns_dec <- ns |> dplyr::filter(direction == "decreasing")
 ```
 
 ```{r}
@@ -342,14 +314,18 @@ stopifnot(
 #| label: fig-nsec-ryegrass
 #| fig-cap: "@fig-bands-ryegrass with the decreasing NSEC from `nsec()` (vermillion line) and its 95% interval (vermillion shading), and the reference response used by `nsec()` (dotted line)."
 #| fig-height: 4
-ryegrass_comparison(ns_dec)
+p_ryegrass +
+  annotate("rect", xmin = ns_dec$conf.low, xmax = ns_dec$conf.high,
+           ymin = -Inf, ymax = Inf, fill = "#D55E00", alpha = 0.15) +
+  geom_vline(xintercept = ns_dec$estimate, colour = "#D55E00", linewidth = 0.7) +
+  geom_hline(yintercept = ns_dec$reference, linetype = "dotted")
 ```
 
 The NSEC is `r fmt(ns_dec$estimate)` mM (`r fmt(ns_dec$conf.low)` to
 `r fmt(ns_dec$conf.high)`), the concentration at which the curve falls below the
 reference of `r fmt(ns_dec$reference)` cm (@fig-nsec-ryegrass). This is below
 the EC10 of `r fmt(rel10$estimate)` mM, and the `ecnsec` column gives the effect
-at the NSEC as a proportion of the control, here `r pct(ns_dec$ecnsec, 1)`.
+at the NSEC as a proportion of the control, here `r pct(ns_dec$ecnsec, digits = 1)`.
 
 `drc` also provides equations with a threshold (e.g. `NEC.3()`), in which the
 response is constant up to a no-effect concentration (NEC) that is estimated as
@@ -392,7 +368,7 @@ ed_daph <- drc::ED(fit_daph, c(10, 50), interval = "delta")
 #| label: ecx-daphnids-control
 #| include: false
 ecx_daph_low <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", seed = 42)
-inc_low <- ecx_daph_low[ecx_daph_low$direction == "increasing", ]
+inc_low <- ecx_daph_low |> dplyr::filter(direction == "increasing")
 control_low <- tapply(inc_low$control, as.character(inc_low$group), unique)
 ```
 
@@ -430,7 +406,7 @@ ecx_daph_rel <- ecx(
   type = "relative",
   seed = 42
 )
-inc0 <- ecx_daph[ecx_daph$direction == "increasing", ]
+inc0 <- ecx_daph |> dplyr::filter(direction == "increasing")
 ec10_24 <- c(
   zero = inc0$estimate[inc0$group == "24h" & inc0$proportion == 0.1],
   low = inc_low$estimate[inc_low$group == "24h" & inc_low$proportion == 0.1]
@@ -469,48 +445,35 @@ uncertainty is not estimated: under `LL.2()` the response at a concentration of
 
 ```{r}
 #| label: ec-daphnids
-from_ecx_group <- function(res, method) {
-  inc <- res[res$direction == "increasing", ]
-  data.frame(
-    time = inc$group,
-    method,
-    effect = paste0("EC", 100 * inc$proportion),
-    estimate = inc$estimate,
-    lower = inc$conf.low,
-    upper = inc$conf.high
-  )
-}
-ec_daph <- rbind(
-  data.frame(
-    time = sub("e:(.*):.*", "\\1", rownames(ed_daph)),
-    method = "ED()",
-    effect = paste0("EC", sub(".*:", "", rownames(ed_daph))),
-    estimate = ed_daph[, "Estimate"],
-    lower = ed_daph[, "Lower"],
-    upper = ed_daph[, "Upper"],
-    row.names = NULL
-  ),
-  from_ecx_group(ecx_daph, "ecx()")
-)
-ec_daph <- ec_daph[order(ec_daph$time, ec_daph$effect), ]
-ec_daph
+inc_daph <- ecx_daph |> dplyr::filter(direction == "increasing")
+ec_daph <- dplyr::bind_rows(
+  tibble::as_tibble(ed_daph, rownames = "row") |>
+    dplyr::transmute(
+      time = sub("e:(.*):.*", "\\1", row), method = "ED()",
+      effect = paste0("EC", sub(".*:", "", row)),
+      estimate = Estimate, lower = Lower, upper = Upper
+    ),
+  inc_daph |>
+    dplyr::transmute(time = as.character(group), method = "ecx()",
+                      effect = paste0("EC", 100 * proportion),
+                      estimate, lower = conf.low, upper = conf.high)
+) |>
+  dplyr::arrange(time, effect)
+as.data.frame(ec_daph)
 ```
 
 ```{r}
 #| label: ec-daphnids-values
 #| include: false
-gap <- function(effect) {
-  ed_rows <- ec_daph[ec_daph$method == "ED()" & ec_daph$effect == effect, ]
-  tx_rows <- ec_daph[ec_daph$method == "ecx()" & ec_daph$effect == effect, ]
-  stopifnot(identical(as.character(ed_rows$time), as.character(tx_rows$time)))
-  max(abs(tx_rows$estimate / ed_rows$estimate - 1))
-}
-gap_ed <- c(EC10 = gap("EC10"), EC50 = gap("EC50"))
-row_of <- function(time, method, effect) {
-  ec_daph[ec_daph$time == time & ec_daph$method == method & ec_daph$effect == effect, ]
-}
-ed50_24 <- row_of("24h", "ED()", "EC50")
-tx50_24 <- row_of("24h", "ecx()", "EC50")
+ed_rows <- ec_daph |> dplyr::filter(method == "ED()")
+tx_rows <- ec_daph |> dplyr::filter(method == "ecx()")
+stopifnot(
+  identical(as.character(ed_rows$time), as.character(tx_rows$time)),
+  identical(ed_rows$effect, tx_rows$effect)
+)
+gap_ed <- tapply(abs(tx_rows$estimate / ed_rows$estimate - 1), ed_rows$effect, max)
+ed50_24 <- dplyr::filter(ec_daph, time == "24h", method == "ED()", effect == "EC50")
+tx50_24 <- dplyr::filter(ec_daph, time == "24h", method == "ecx()", effect == "EC50")
 stopifnot(
   nrow(ec_daph) == 8,
   gap_ed[["EC50"]] < 0.01,
@@ -541,15 +504,14 @@ bands_daph <- do.call(rbind, lapply(seq_along(pred_daph$curves), function(i) {
 ```{r}
 #| label: bands-daphnids-values
 #| include: false
-at_low <- bands_daph[bands_daph$dose == min(daphnids$dose), ]
-upper_at_low <- setNames(
-  lapply(split(at_low, at_low$time), function(r) c(drc = r$Upper, toxval = r$toxval_upper)),
-  sort(unique(at_low$time))
-)
+at_low <- bands_daph |> dplyr::filter(dose == min(daphnids$dose))
+upper_at_low <- at_low |>
+  dplyr::select(time, drc = Upper, toxval = toxval_upper) |>
+  tidyr::pivot_wider(names_from = time, values_from = c(drc, toxval))
 stopifnot(
   nrow(at_low) == 2,
-  upper_at_low[["24h"]][["toxval"]] > upper_at_low[["24h"]][["drc"]],
-  upper_at_low[["48h"]][["toxval"]] > upper_at_low[["48h"]][["drc"]]
+  upper_at_low$toxval_24h > upper_at_low$drc_24h,
+  upper_at_low$toxval_48h > upper_at_low$drc_48h
 )
 ```
 
@@ -557,35 +519,27 @@ stopifnot(
 #| label: fig-bands-daphnids
 #| fig-cap: "Proportion of daphnids immobile against concentration at 24 h (left) and 48 h (right) (points), with the `LL.2()` fit (black line), the 95% confidence band from `predict()` in `drc` (grey) and the 95% band from the toxval realisations (dashed blue lines). The concentration axis is logarithmic."
 #| fig-height: 3.6
-bands_daph$panel <- factor(bands_daph$time,
-  levels = as.character(pred_daph$keys$group))
-ggplot2::autoplot(pred_daph, curve = "none", free_y = FALSE,
-  data_style = "black",
-  data = data.frame(x = daphnids$dose, y = daphnids$no / daphnids$total,
-                    group = daphnids$time)) +
-  geom_ribbon(data = bands_daph,
-    aes(x = dose, ymin = Lower, ymax = Upper, group = time, fill = "drc"),
-    inherit.aes = FALSE, alpha = 0.3) +
-  geom_line(data = bands_daph,
-    aes(x = dose, y = toxval_lower, group = time, colour = "toxval"),
-    inherit.aes = FALSE, linetype = 2) +
-  geom_line(data = bands_daph,
-    aes(x = dose, y = toxval_upper, group = time, colour = "toxval"),
-    inherit.aes = FALSE, linetype = 2) +
-  geom_line(data = bands_daph, aes(x = dose, y = Prediction, group = time),
-    inherit.aes = FALSE) +
+ggplot(bands_daph, aes(dose)) +
+  geom_ribbon(aes(ymin = Lower, ymax = Upper, fill = "drc"), alpha = 0.3) +
+  geom_line(aes(y = toxval_lower, colour = "toxval"), linetype = 2) +
+  geom_line(aes(y = toxval_upper, colour = "toxval"), linetype = 2) +
+  geom_line(aes(y = Prediction)) +
+  geom_point(aes(y = no / total), data = daphnids) +
+  facet_wrap(~ time) +
   scale_x_log10(breaks = c(100, 300, 1000, 3000),
                 labels = scales::label_comma()) +
-  scale_fill_manual(values = c(drc = "grey50")) +
+  # Without an order, ggplot2 can swap the two legends from one render to the next.
+  scale_fill_manual(values = c(drc = "grey50"), guide = guide_legend(order = 1)) +
   scale_colour_manual(values = c(toxval = "#0072B2")) +
   labs(x = "Concentration", y = "Proportion immobile",
-       fill = "95% band", colour = NULL)
+       fill = "95% band", colour = NULL) +
+  theme_bw()
 ```
 
 The `drc` and toxval bands are close in the steep part of each curve
 (@fig-bands-daphnids). However, at the lowest concentration the upper limit of
-the toxval band is higher, at `r fmt(upper_at_low[["24h"]][["toxval"]], 3)`
-compared with `r fmt(upper_at_low[["24h"]][["drc"]], 3)` at 24 h. This appears
+the toxval band is higher, at `r fmt(upper_at_low$toxval_24h, 3)`
+compared with `r fmt(upper_at_low$drc_24h, 3)` at 24 h. This appears
 to be because the delta-method band is symmetric about the curve, whereas the
 realisations are bounded below by 0 and skewed upwards where the fitted
 proportion is near 0.
@@ -602,8 +556,8 @@ ggplot(ec_daph, aes(estimate, method)) +
   theme_bw()
 ```
 
-The `ecx()` EC50s are within `r pct(gap_ed[["EC50"]], 1)` of the `ED()` values
-and the EC10s within `r pct(gap_ed[["EC10"]], 1)` (@fig-ec-daphnids). The
+The `ecx()` EC50s are within `r pct(gap_ed[["EC50"]], digits = 1)` of the `ED()` values
+and the EC10s within `r pct(gap_ed[["EC10"]], digits = 1)` (@fig-ec-daphnids). The
 remaining difference is likely to come from the point estimate, which for
 `ecx()` is the median of the realisations. The intervals differ in shape as for
 `ryegrass`. For example, the 24 h EC50 interval from `ecx()` runs from
@@ -635,12 +589,8 @@ edcomp_daph <- drc::EDcomp(fit_daph, c(50, 50), interval = "delta")
 ```{r}
 #| label: contrast-daphnids-values
 #| include: false
-ratio_daph <- contrast_daph[
-  contrast_daph$direction == "increasing" & contrast_daph$contrast == "ratio",
-]
-diff_daph <- contrast_daph[
-  contrast_daph$direction == "increasing" & contrast_daph$contrast == "difference",
-]
+ratio_daph <- dplyr::filter(contrast_daph, direction == "increasing", contrast == "ratio")
+diff_daph <- dplyr::filter(contrast_daph, direction == "increasing", contrast == "difference")
 ratio_draws <- ratio_daph$draws[[1]]$value.draw
 delta <- edcomp_daph[1, c("Estimate", "Lower", "Upper")]
 stopifnot(
@@ -675,7 +625,7 @@ below it, whereas the delta-method interval is symmetric. In
 `r sum(is.infinite(ratio_draws))` of the `r length(ratio_draws)` realisations,
 the 24 h EC50 lay above the highest tested concentration, the end of the
 evaluated range, so the ratio is censored (the `censored` column). A censored
-ratio ranks above every finite ratio. With `r pct(ratio_daph$censored, 1)` of
+ratio ranks above every finite ratio. With `r pct(ratio_daph$censored, digits = 1)` of
 the ratios censored, the upper limit of the interval is still a finite
 ratio.
 

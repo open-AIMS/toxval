@@ -1158,6 +1158,50 @@ the estimate is found. Its NSEC reference is the quantile of the averaged
 controls. All three methods use T41's common grid; `range` keeps the original
 span and `extrapolate` extends the crossing search.
 
+
+## T50 — syntax of the vignettes and case studies (#129)
+
+Settled 2026-12-03 (RF), on PR #131.
+
+The case studies in `vignettes/articles/` handle data with `dplyr` and `tidyr`
+and draw their figures with `ggplot2`, joined by the native pipe `|>`. The two
+definition vignettes are built with the package. They may use `dplyr` for
+tables, because it is in Imports, and keep base graphics for their figures, so
+that they need no Suggests package other than `drc`. No package is added:
+`dplyr` and `tibble` are in Imports, and `tidyr`, `ggplot2` and `scales` are in
+Suggests. Neither `purrr` nor the `tidyverse` package is used. Operations on the
+matrices of realisations in a `toxval_pred` stay in base R until #130 is
+decided.
+
+RF's aim is code that is cleaner to read for someone who copies a case study.
+On PR #131 the rule was therefore applied site by site: a `dplyr` or `tidyr`
+form replaces base R where it is shorter or clearer, and not where it is longer
+for the same result. Access to a single value or one column, vector arithmetic,
+and short `tapply()`, `vapply()` and `table()` calls stay in base R under that
+rule. The definition vignettes ended with no `dplyr`, because a base subscript
+was the shorter form at every site.
+
+One figure is excepted. The four-panel comparison in `case-bayesnec.qmd`
+(`fig-comparison`) keeps toxval's base `plot()` method in a `layout()`, with one
+shared key. Its panels come from two fits with different x ranges, which one
+`autoplot()` call cannot draw. A multi-panel `ggplot2` figure would need either
+`patchwork`, which is not a dependency, or a data set built by hand for each
+panel. RF chose this on 2026-12-03, when she chose to add the estimate key to
+`plot()` and `autoplot()` (#132) before the figures were converted.
+
+## T51 — toxval exports no colour palette (#132)
+
+Settled 2026-12-03 (RF), on PR #133.
+
+Exporting colour functions is outside the scope of toxval, which derives
+toxicity estimates. `toxval_plot_colours()`, added with the plot methods (#95)
+and exported on `predev` only, becomes internal. Every colour it returns is an
+entry of the Okabe-Ito palette, which base R provides as
+`grDevices::palette.colors(palette = "Okabe-Ito")`. The package builds its
+estimate colours from that call, and `?plot.toxval_pred` names the Okabe-Ito
+colour given to each estimate, so a user who adds layers by hand can match
+them from base R. The case studies take their colours the same way.
+
 ## T52 Relative deviation as an explicit span (#136)
 
 Settled 2026-12-04 (RF), on #136. `ecx()` and `nsec()` accept
