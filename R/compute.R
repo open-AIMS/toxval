@@ -8,6 +8,7 @@
 #' | `type` | decreasing | increasing |
 #' |---|---|---|
 #' | `absolute` | control to 0 | control to 1 for a proportion, otherwise control to twice the control |
+#' | `relative_deviation` | control to 0 | control to twice the control |
 #' | `relative` | control to the lower asymptote | control to the upper asymptote |
 #' | `range` | control to the minimum of the curve | control to the maximum of the curve |
 #' | `direct` | `reference`, a response value | as decreasing |
@@ -24,8 +25,9 @@
 #' @param pred A `toxval_pred`.
 #' @param proportion The effect as a proportion of the span, one or more
 #'   values. Not used under `direct`.
-#' @param type One or more distinct values from `"absolute"`, `"relative"`,
-#'   `"range"` and `"direct"`. `"direct"` must be supplied alone.
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"`, `"range"` and `"direct"`.
+#'   `"direct"` must be supplied alone.
 #' @param reference The response value under `direct`, and `NULL` otherwise.
 #'
 #' @return A tibble with one row per curve, type, proportion and direction: the
@@ -155,7 +157,8 @@ compute_ecx <- function(
 #' @param pred A `toxval_pred`.
 #' @param sig_val The quantile of the control realisations that sets the
 #'   decreasing reference.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`, selecting the
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"` and `"range"`, selecting the
 #'   `ecnsec` definition. `"direct"` is refused: its `ecnsec` would be the
 #'   reference itself, which the `reference` column already reports.
 #' @param anchor One of `"model"` or `"component"`, where the reference comes
@@ -165,7 +168,7 @@ compute_ecx <- function(
 #'   `meta$model_control`, or over its realisations in the average where that
 #'   is absent. Without `meta$draw_model` the two coincide.
 #'
-#' @return A tibble with one row per curve and direction: the columns of
+#' @return A tibble with one row per curve, type and direction: the columns of
 #'   `keys`, `direction`, `sig_val`, `type`, `anchor`, `reference` (a list
 #'   column of one value per realisation under `"component"` on a model
 #'   average), and the list columns `control`, `asymptote` (`NA` unless `type`
@@ -182,22 +185,14 @@ compute_nsec <- function(
 ) {
   chk::chk_s3_class(pred, "toxval_pred")
   chk_sig_val(sig_val)
-  chk_type(type)
+  chk_ecx_types(type, allow_direct = FALSE)
   chk_anchor(anchor)
-  if (type == "direct") {
-    chk::abort_chk(
-      "`type` must not be 'direct' for an NSEC; the response value at the ",
-      "NSEC is reported as `reference`."
-    )
+  for (one_type in type) {
+    chk_asymptote_supplied(pred, one_type)
   }
-  chk_asymptote_supplied(pred, type)
 
   rows <- lapply(seq_along(pred$curves), function(i) {
     upper <- response_upper_bound(pred$meta, pred$keys, i)
-    asymptote <- curve_asymptote(pred, type, i)
-    if (type == "relative") {
-      warn_models_without_asymptote(asymptote, pred$meta$draw_model)
-    }
     # row names would carry through to every per-realisation vector
     curve <- unname(pred$curves[[i]])
     range_curve <- if (is.null(pred$meta$x_original_range)) {
@@ -238,33 +233,40 @@ compute_nsec <- function(
     on_no_effect_side <- lapply(directions(), function(direction) {
       on_no_effect_side_by_row(curve, reference_by_row[[direction]], direction)
     })
-    ecnsec <- ecnsec_value(
-      if (type == "range") range_curve else curve,
-      reference_by_row,
-      type,
-      upper,
-      asymptote
-    )
     if (by_component) {
       reference <- reference_by_row
     }
 
-    dplyr::bind_cols(
-      keys_by_direction(pred$keys, i),
-      dplyr::tibble(
-        direction = directions(),
-        sig_val = sig_val,
-        type = type,
-        anchor = anchor,
-        reference = unname(reference[directions()]),
-        control = list(control, control),
-        asymptote = unname(asymptote[directions()]),
-        first_change_away = first_change_away,
-        on_no_effect_side = on_no_effect_side,
-        draws = unname(draws),
-        ecnsec = unname(ecnsec[directions()])
+    by_type <- lapply(type, function(one_type) {
+      asymptote <- curve_asymptote(pred, one_type, i)
+      if (one_type == "relative") {
+        warn_models_without_asymptote(asymptote, pred$meta$draw_model)
+      }
+      ecnsec <- ecnsec_value(
+        if (one_type == "range") range_curve else curve,
+        reference_by_row,
+        one_type,
+        upper,
+        asymptote
       )
-    )
+      dplyr::bind_cols(
+        keys_by_direction(pred$keys, i),
+        dplyr::tibble(
+          direction = directions(),
+          sig_val = sig_val,
+          type = one_type,
+          anchor = anchor,
+          reference = unname(reference[directions()]),
+          control = list(control, control),
+          asymptote = unname(asymptote[directions()]),
+          first_change_away = first_change_away,
+          on_no_effect_side = on_no_effect_side,
+          draws = unname(draws),
+          ecnsec = unname(ecnsec[directions()])
+        )
+      )
+    })
+    dplyr::bind_rows(by_type)
   })
   dplyr::bind_rows(rows)
 }
@@ -541,10 +543,12 @@ curve_family <- function(family, keys, i) {
 #' proportion, so it is returned as `NA`: under
 #' `absolute` that is a control at or below 0, or at or above 1 for a
 #' proportion; under `relative` a control at or beyond the asymptote; under
-#' `range` a curve with no extent in that direction.
+#' `relative_deviation` a control at or below 0; under `range` a curve with no
+#' extent in that direction.
 #'
 #' @param curve A matrix of realisations, one per row.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`.
+#' @param type One of `"absolute"`, `"relative_deviation"`, `"relative"` or
+#'   `"range"`.
 #' @param upper The upper bound from `response_upper_bound()`.
 #' @param asymptote The output of `curve_asymptote()`, used under `relative`.
 #'
@@ -592,6 +596,10 @@ span_extent <- function(curve, type, upper, asymptote = NULL) {
     absolute = list(
       decreasing = control,
       increasing = increasing_absolute
+    ),
+    relative_deviation = list(
+      decreasing = control,
+      increasing = control
     ),
     relative = list(
       decreasing = control - asymptote$decreasing,

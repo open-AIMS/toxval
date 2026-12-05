@@ -485,7 +485,7 @@ test_that("summarise_metric excludes a realisation with no reference and warns",
       "ecx",
       prob_vals = all_quantiles
     ),
-    regexp = "2 rows have excluded realisations that warrant a warning"
+    regexp = "2 rows have excluded realisations \\(50% per row\\)"
   )
 
   expect_equal(
@@ -572,7 +572,7 @@ test_that("a wholly excluded direction is silent only when its pair has an estim
   expect_length(warnings, 1)
   expect_match(
     warnings,
-    "2 rows have excluded realisations that warrant a warning"
+    "2 rows have excluded realisations \\(100% per row\\)"
   )
   expect_match(warnings, "`excluded` column")
   expect_false(grepl("x_range", warnings, fixed = TRUE))
@@ -599,10 +599,11 @@ test_that("partial exclusion warns in one line per kind", {
     lines[1],
     "1 row has a reported interval limit at the evaluated range boundary"
   )
+  expect_match(lines[1], "33.3% of its realisations", fixed = TRUE)
   expect_match(lines[1], "see the `censored` column", fixed = TRUE)
   expect_match(
     lines[2],
-    "2 rows have excluded realisations that warrant a warning.*`excluded` column"
+    "2 rows have excluded realisations \\(33.3% per row\\).*`excluded` column"
   )
   expect_match(
     lines[2],
@@ -612,6 +613,54 @@ test_that("partial exclusion warns in one line per kind", {
   expect_match(lines[1], "wider `x_range`", fixed = TRUE)
   expect_false(grepl("x_range", lines[2], fixed = TRUE))
   expect_equal(result$excluded, c(1 / 3, 1 / 3))
+})
+
+test_that("censored warning share range covers only flagged rows", {
+  result <- data.frame(
+    metric = rep("ecx", 3),
+    censored = c(0.2, 0.3, 0.9),
+    excluded = c(0, 0, 0)
+  )
+  summaries <- list(
+    list(censored = TRUE),
+    list(censored = TRUE),
+    list(censored = FALSE)
+  )
+  expect_warning(
+    warn_censored(result, "metric", summaries),
+    "2 rows have.*20% to 30% of realisations per row"
+  )
+  expect_identical(format_share_range(c(0.5, 0.5)), "50%")
+  expect_identical(format_share(0), "0%")
+  expect_identical(format_share(1), "100%")
+  expect_identical(format_share(0.00001), "<0.1%")
+  expect_identical(format_share(0.99999), ">99.9%")
+})
+
+test_that("excluded warning share range covers only flagged rows", {
+  result <- data.frame(
+    metric = rep("nsec", 3),
+    censored = c(0, 0, 0),
+    excluded = c(0.00001, 0.99999, 0)
+  )
+  summaries <- rep(list(list(censored = FALSE)), 3)
+  expect_warning(
+    warn_censored(result, "metric", summaries),
+    "2 rows have excluded realisations \\(<0.1% to >99.9% per row\\)"
+  )
+})
+
+test_that("one-row excluded warning gives its single share", {
+  result <- data.frame(
+    metric = rep("nsec", 2),
+    censored = c(0, 0),
+    excluded = c(0.25, 0)
+  )
+  summaries <- rep(list(list(censored = FALSE)), 2)
+  expect_warning(
+    warn_censored(result, "metric", summaries),
+    "1 row has excluded realisations \\(25%\\) because their controls were non-finite"
+  )
 })
 
 test_that("summarise_metric summarises control over the realisations not excluded", {
