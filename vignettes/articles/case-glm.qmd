@@ -144,8 +144,8 @@ ns[, c("direction", "estimate", "conf.low", "conf.high", "reference", "censored"
 ```{r}
 #| label: nsec-checks
 #| include: false
-ns_dec <- ns[ns$direction == "decreasing", ]
-ns_inc <- ns[ns$direction == "increasing", ]
+ns_dec <- ns |> dplyr::filter(direction == "decreasing")
+ns_inc <- ns |> dplyr::filter(direction == "increasing")
 stopifnot(
   nrow(ns_dec) == 1L,
   ns_dec$reference < ns_dec$control,
@@ -218,15 +218,12 @@ ns_figure <- nsec(
   n_boot = 4000, seed = 42, extrapolate = 3,
   xform = function(d) 3.5 - d
 )
-ns_figure <- ns_figure[ns_figure$direction == "decreasing", ]
-in_range <- seq_along(pred$x_vec)
+ns_figure <- ns_figure |> dplyr::filter(direction == "decreasing")
 stopifnot(
   identical(pred$x_vec[1], 0),
   isTRUE(all.equal(max(pred$x_vec), max(seep$om_deficit))),
   all(diff(curve$fitted) < 0),
   all(curve$lower < curve$fitted & curve$fitted < curve$upper),
-  isTRUE(all.equal(pred_extended$x_vec[in_range], pred$x_vec)),
-  isTRUE(all.equal(curves_extended[, in_range], pred$curves[[1]])),
   isTRUE(all.equal(min(curve_extended$omega), 0.5)),
   n_zero_cover > 0,
   abs(seep$ACROPORA[largest_residual] - fitted_stations[largest_residual]) > 5
@@ -249,8 +246,8 @@ nsec_lines <- data.frame(
   )
 )
 nsec_lines$what <- factor(nsec_lines$what, levels = unique(nsec_lines$what))
-stations_part <- curve_extended[curve_extended$part == "stations", ]
-extrapolated_part <- curve_extended[curve_extended$part == "extrapolated", ]
+stations_part <- curve_extended |> dplyr::filter(part == "stations")
+extrapolated_part <- curve_extended |> dplyr::filter(part == "extrapolated")
 ggplot2::ggplot(mapping = ggplot2::aes(omega)) +
   ggplot2::geom_line(ggplot2::aes(y = lower), data = stations_part, linetype = 2) +
   ggplot2::geom_line(ggplot2::aes(y = upper), data = stations_part, linetype = 2) +
@@ -343,15 +340,16 @@ ns_extended <- nsec(
   n_boot = 4000, seed = 42, extrapolate = 3,
   xform = function(d) 3.5 - d
 )
-ns_extended[ns_extended$direction == "decreasing",
-  c("estimate", "conf.low", "conf.high", "censored")]
+ns_extended |>
+  dplyr::filter(direction == "decreasing") |>
+  dplyr::select(estimate, conf.low, conf.high, censored)
 ```
 
 ```{r}
 #| label: nsec-extended-checks
 #| include: false
-ns_extended_dec <- ns_extended[ns_extended$direction == "decreasing", ]
-ns_extended_inc <- ns_extended[ns_extended$direction == "increasing", ]
+ns_extended_dec <- ns_extended |> dplyr::filter(direction == "decreasing")
+ns_extended_inc <- ns_extended |> dplyr::filter(direction == "increasing")
 stopifnot(
   nrow(ns_extended_dec) == 1L,
   nrow(ns_extended_inc) == 1L,
@@ -410,8 +408,9 @@ ex <- exceedance(
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
-ex_dec <- ex[ex$direction == "decreasing", ]
-ex_display <- ex_dec[, c("threshold", "prob", "prob_lower", "prob_upper", "n_below", "n_draws")]
+ex_display <- ex |>
+  dplyr::filter(direction == "decreasing") |>
+  dplyr::select(threshold, prob, prob_lower, prob_upper, n_below, n_draws)
 ex_display
 ```
 

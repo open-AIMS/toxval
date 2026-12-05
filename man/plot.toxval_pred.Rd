@@ -14,6 +14,7 @@
   curve = c("band", "line", "none"),
   interval = c("band", "lines"),
   reference = c("metric", "black", "none"),
+  legend = c("bottom", "top", "left", "right", "none"),
   panel_labels = NULL,
   ncol = NULL,
   free_y = TRUE,
@@ -37,11 +38,13 @@
   curve = c("band", "line", "none"),
   interval = c("band", "lines"),
   reference = c("metric", "black", "none"),
+  legend = c("bottom", "top", "left", "right", "none"),
   panel_labels = NULL,
   ncol = NULL,
   free_y = TRUE,
   x_breaks = NULL,
   data_style = c("muted", "black"),
+  xlim = NULL,
   xlab = NULL,
   ylab = "Response",
   ...
@@ -73,6 +76,15 @@ limit lines. An interval with a censored upper limit has dashed limits.}
 \item{reference}{Draw NSEC references in the estimate colour (\code{"metric"}),
 in black (\code{"black"}), or omit them (\code{"none"}).}
 
+\item{legend}{Position of the estimate key: \code{"bottom"} (default), \code{"top"},
+\code{"left"} or \code{"right"}. \code{"none"} omits it. Base graphics draws one key outside
+all panels when it lays out several panels itself; a single-curve key uses
+that panel's figure margin. The \code{autoplot()} key is
+its colour scale: a colour scale added later replaces it. With
+\code{legend = "none"}, estimate colours are fixed and the colour scale remains
+available for added layers. While the key is drawn, a new colour mapping
+without its own scale appears grey and is omitted from the key.}
+
 \item{panel_labels}{Optional unique display labels, one per row of \code{x$keys}.
 They do not change how estimates or observations match the curves.}
 
@@ -89,7 +101,13 @@ root of the number of curves. Both methods use the same panel arrangement.}
 \item{xlab, ylab}{Axis labels. The default predictor label drops a leading
 \code{log_} when \code{xform} is applied.}
 
-\item{xlim, ylim, log, main}{Base graphics axes and title. A single curve has
+\item{xlim}{Optional displayed predictor limits. Estimates outside these
+limits are omitted from the plot and key. Give two numbers; an \code{NA} limit
+uses the matching end of the prediction grid. \code{autoplot()} uses Cartesian
+limits. A later \code{coord_cartesian()} replaces those limits but does not
+change which estimates are drawn.}
+
+\item{ylim, log, main}{Base graphics axes and title. A single curve has
 no panel title or ggplot facet strip by default.}
 
 \item{...}{Further base graphical arguments for \code{plot()}; unused for
@@ -109,7 +127,13 @@ A solid coloured vertical line is an estimate. Its interval is shaded when
 drawn with \code{interval = "lines"}. A dotted horizontal line is the NSEC
 reference, and a grey dotted vertical line ends the tested range when the
 prediction grid was extended. Colours distinguish metric, direction and,
-when needed, type. \code{\link[=toxval_plot_colours]{toxval_plot_colours()}} gives the standard colour key.
+when needed, type. EC10 decreasing is blue, EC50 decreasing sky blue,
+NSEC decreasing vermillion, NSEC increasing orange, EC10 increasing
+reddish purple, and EC50 increasing bluish green. Further types use unused
+colours from the Okabe-Ito palette. For layers added by hand, these colours
+are available from \code{grDevices::palette.colors(palette = "Okabe-Ito")}.
+A legend identifies the visible estimate lines. Its entries do not include
+interval shading, NSEC reference lines or the tested-range limit.
 
 \code{xform} must give finite, increasing coordinates. For a decreasing
 transformation, transform the predictor and fit the model on that scale

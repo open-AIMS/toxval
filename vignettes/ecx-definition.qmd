@@ -23,8 +23,7 @@ has_drc <- requireNamespace("drc", quietly = TRUE)
 ```{r}
 #| label: helpers
 #| echo: false
-# numbers quoted in the prose are formatted here, to `digits` significant
-# figures with trailing zeros kept, so that 3.90 is not printed as 3.9
+# Keep trailing zeros in quoted significant figures.
 fmt <- function(x, digits = 3) {
   vapply(x, function(v) {
     v <- signif(v, digits)
@@ -35,16 +34,15 @@ fmt <- function(x, digits = 3) {
     formatC(round(v, d), format = "f", digits = d)
   }, character(1))
 }
-# a value from a `drc` chunk; `x` is not evaluated when `drc` is absent, and a
-# count is printed as it is
+# Do not evaluate fitted-model values when drc is absent; print counts as integers.
 fmt_drc <- function(x, digits = 3) {
   if (!has_drc) {
     return("(not computed: drc is not installed)")
   }
   if (is.integer(x)) as.character(x) else fmt(x, digits)
 }
-# `ecx()` interpolates linearly between adjacent grid values, so a crossing of
-# a monotone segment lies within one grid step of the exact value
+# `ecx()` interpolates between adjacent grid nodes, so each constructed
+# crossing lies within one grid step of its exact value.
 within_step <- function(estimate, exact, x_vec) {
   all(abs(estimate - exact) < diff(x_vec[1:2]))
 }
@@ -212,47 +210,6 @@ exact crossing:
 #| fig-cap: "The curve $y = 20 + 80e^{-x/2}$ under each `type`: its control (grey dotted line), the decreasing span (double-headed arrow) to the level it is measured to (grey dotted line), the EC50 reference (dashed line) and the crossing `ecx()` returns (point, and tick on the concentration axis). `direct` has no span, and its reference is the supplied response."
 #| fig-width: 6.5
 #| fig-height: 5.6
-# One panel of a span figure. The arrow is drawn left of the first grid value,
-# where it cannot cross the curve. The control is labelled at the right end of
-# its line and the far level at whichever end leaves it clear of the curve,
-# each on the side the curve does not occupy (`*_adj`). The label of the crossing goes beside the point, or,
-# where the span is too short to leave room there, in the lower right corner.
-span_panel <- function(x, y, control, far, reference, estimate, col, main,
-                       labels, control_adj, far_adj, point_adj, ylim,
-                       point_corner = FALSE) {
-  width <- diff(range(x))
-  x_arrow <- min(x) - 0.08 * width
-  plot(x, y, type = "l", lwd = 2, xlim = c(min(x) - 0.17 * width, max(x)),
-       ylim = ylim, xaxt = "n", xlab = "Concentration", ylab = "Response",
-       main = main, cex.main = 0.95, font.main = 1, cex.axis = 0.8)
-  axis(1, at = pretty(x), cex.axis = 0.8)
-  abline(h = control, lty = 3, col = "grey40")
-  text(max(x), control, labels$control, adj = control_adj, cex = 0.7)
-  if (is.na(far)) {
-    text(x_arrow, (control + reference) / 2, "no span", adj = c(0, 0.5),
-         cex = 0.7)
-  } else {
-    abline(h = far, lty = 3, col = "grey40")
-    # a right-justified label goes at the right end of the line
-    far_x <- if (far_adj[1] >= 1) max(x) else x_arrow
-    text(far_x, far, labels$far, adj = far_adj, cex = 0.7)
-    arrows(x_arrow, control, x_arrow, far, code = 3, length = 0.05,
-           angle = 25, col = col, lwd = 1.5)
-    text(x_arrow - 0.05 * width, (control + far) / 2, labels$span, srt = 90,
-         cex = 0.7, col = col)
-  }
-  segments(x_arrow, reference, estimate, reference, lty = 2, col = col,
-           lwd = 1.5)
-  segments(estimate, reference, estimate, par("usr")[3], lty = 2, col = col)
-  axis(1, at = estimate, labels = FALSE, col.ticks = col, lwd.ticks = 2,
-       tcl = -0.6)
-  points(estimate, reference, pch = 19, col = col)
-  if (point_corner) {
-    text(max(x), par("usr")[3], labels$point, adj = c(1, -0.3), cex = 0.7)
-  } else {
-    text(estimate, reference, labels$point, adj = point_adj, cex = 0.7)
-  }
-}
 # a value as it is printed in a figure label: four significant figures,
 # without the trailing zeros `fmt()` keeps for the prose
 num <- function(v) format(signif(v, 4))
@@ -266,24 +223,43 @@ far_labels <- c(
   paste("grid minimum", num(exp_far[3])),
   ""
 )
+width <- diff(range(x_exp))
+# Draw the span arrow left of the first grid value, where it cannot cross the
+# curve.
+x_arrow <- min(x_exp) - 0.08 * width
 op <- par(mfrow = c(2, 2), mar = c(4, 4, 1.5, 0.5), mgp = c(2.2, 0.7, 0))
 for (i in seq_len(nrow(ec50_exp))) {
-  span_panel(
-    x_exp, exp_curve, exp_control, exp_far[i], ec50_exp$reference[i],
-    ec50_exp$estimate[i], cols[i], ec50_exp$type[i],
-    labels = list(
-      control = paste("control", num(exp_control)),
-      far = far_labels[i],
-      span = if (is.na(exp_span[i])) "" else paste("S =", num(exp_span[i])),
-      point = paste0(
-        "reference ", num(ec50_exp$reference[i]),
-        if (ec50_exp$type[i] == "direct") "\n(supplied)" else "",
-        "\nEC50 ", fmt(ec50_exp$estimate[i], 3)
-      )
-    ),
-    control_adj = c(1, -0.5), far_adj = c(-0.1, -0.5),
-    point_adj = c(-0.08, -0.25), ylim = c(0, 112)
-  )
+  ref <- ec50_exp$reference[i]
+  est <- ec50_exp$estimate[i]
+  plot(x_exp, exp_curve, type = "l", lwd = 2,
+       xlim = c(min(x_exp) - 0.17 * width, max(x_exp)), ylim = c(0, 112),
+       xaxt = "n", xlab = "Concentration", ylab = "Response",
+       main = ec50_exp$type[i], cex.main = 0.95, font.main = 1, cex.axis = 0.8)
+  axis(1, at = pretty(x_exp), cex.axis = 0.8)
+  abline(h = exp_control, lty = 3, col = "grey40")
+  text(max(x_exp), exp_control, paste("control", num(exp_control)),
+       adj = c(1, -0.5), cex = 0.7)
+  if (is.na(exp_far[i])) {
+    text(x_arrow, (exp_control + ref) / 2, "no span", adj = c(0, 0.5),
+         cex = 0.7)
+  } else {
+    abline(h = exp_far[i], lty = 3, col = "grey40")
+    text(x_arrow, exp_far[i], far_labels[i], adj = c(-0.1, -0.5), cex = 0.7)
+    arrows(x_arrow, exp_control, x_arrow, exp_far[i], code = 3, length = 0.05,
+           angle = 25, col = cols[i], lwd = 1.5)
+    text(x_arrow - 0.05 * width, (exp_control + exp_far[i]) / 2,
+         paste("S =", num(exp_span[i])), srt = 90, cex = 0.7, col = cols[i])
+  }
+  segments(x_arrow, ref, est, ref, lty = 2, col = cols[i], lwd = 1.5)
+  segments(est, ref, est, par("usr")[3], lty = 2, col = cols[i])
+  axis(1, at = est, labels = FALSE, col.ticks = cols[i], lwd.ticks = 2,
+       tcl = -0.6)
+  points(est, ref, pch = 19, col = cols[i])
+  text(est, ref, paste0(
+    "reference ", num(ref),
+    if (ec50_exp$type[i] == "direct") "\n(supplied)" else "",
+    "\nEC50 ", fmt(est, 3)
+  ), adj = c(-0.08, -0.25), cex = 0.7)
 }
 par(op)
 ```
@@ -477,25 +453,41 @@ inc_rows <- list(gaussian = relative_deviation[2, ], beta = extra_risk[2, ])
 inc_titles <- c(gaussian = "gaussian: relative deviation",
                 beta = "beta: extra risk")
 inc_far_labels <- c(gaussian = "2 × control", beta = "upper bound")
+inc_curve <- pred_beta$curves[[1]][1, ]
+width <- diff(range(x_inc))
+x_arrow <- min(x_inc) - 0.08 * width
 op <- par(mfrow = c(1, 2), mar = c(4, 4, 1.5, 0.5), mgp = c(2.2, 0.7, 0))
 for (i in seq_along(inc_rows)) {
   row <- inc_rows[[i]]
-  span_panel(
-    x_inc, pred_beta$curves[[1]][1, ], row$control, row$control + inc_span[i],
-    row$reference, row$estimate, cols[i], inc_titles[i],
-    labels = list(
-      control = paste("control", num(row$control)),
-      far = paste(inc_far_labels[i], num(row$control + inc_span[i])),
-      span = paste("S =", num(inc_span[i])),
-      point = paste0("reference ", num(row$reference), "\nEC10 ",
-                     fmt(row$estimate, 3))
-    ),
-    # the curve crosses 0.4 near the arrow, so that label goes at the right
-    # end, below its line, where the curve is above it
-    control_adj = c(1, 1.5),
-    far_adj = if (i == 1) c(1, 1.5) else c(-0.1, -0.5),
-    point_adj = NULL, ylim = c(-0.1, 1.1), point_corner = TRUE
-  )
+  far <- row$control + inc_span[i]
+  plot(x_inc, inc_curve, type = "l", lwd = 2,
+       xlim = c(min(x_inc) - 0.17 * width, max(x_inc)), ylim = c(-0.1, 1.1),
+       xaxt = "n", xlab = "Concentration", ylab = "Response",
+       main = inc_titles[i], cex.main = 0.95, font.main = 1, cex.axis = 0.8)
+  axis(1, at = pretty(x_inc), cex.axis = 0.8)
+  abline(h = row$control, lty = 3, col = "grey40")
+  text(max(x_inc), row$control, paste("control", num(row$control)),
+       adj = c(1, 1.5), cex = 0.7)
+  abline(h = far, lty = 3, col = "grey40")
+  # In the gaussian panel the curve crosses the 0.4 level near the arrow, so
+  # label that level at the right end, below its line.
+  text(if (i == 1) max(x_inc) else x_arrow, far,
+       paste(inc_far_labels[i], num(far)),
+       adj = if (i == 1) c(1, 1.5) else c(-0.1, -0.5), cex = 0.7)
+  arrows(x_arrow, row$control, x_arrow, far, code = 3, length = 0.05,
+         angle = 25, col = cols[i], lwd = 1.5)
+  text(x_arrow - 0.05 * width, (row$control + far) / 2,
+       paste("S =", num(inc_span[i])), srt = 90, cex = 0.7, col = cols[i])
+  segments(x_arrow, row$reference, row$estimate, row$reference, lty = 2,
+           col = cols[i], lwd = 1.5)
+  segments(row$estimate, row$reference, row$estimate, par("usr")[3], lty = 2,
+           col = cols[i])
+  axis(1, at = row$estimate, labels = FALSE, col.ticks = cols[i],
+       lwd.ticks = 2, tcl = -0.6)
+  points(row$estimate, row$reference, pch = 19, col = cols[i])
+  text(max(x_inc), par("usr")[3], paste0(
+    "reference ", num(row$reference), "\nEC10 ", fmt(row$estimate, 3)
+  ), adj = c(1, -0.3), cex = 0.7)
 }
 par(op)
 ```
@@ -937,32 +929,26 @@ rye_tested <- sort(unique(rye_data$conc))
 x_zero <- 0.4
 rye_x <- ifelse(rye_data$conc == 0, x_zero, rye_data$conc)
 x_log <- exp(seq(log(0.6), log(30), length.out = 300))
-rye_axis <- function() {
-  axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
-}
 ec50_col <- c(relative = "#56B4E9", absolute = "#009E73")
 # the EC50s all lie between 2.6 and 3.6, too close on the full axis to tell
 # apart, so they are drawn on an enlarged linear range
 zoom <- c(2.5, 3.8)
 x_zoom <- seq(zoom[1], zoom[2], length.out = 200)
-zoom_panel <- function(main) {
-  plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
-       ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
-       las = 1, bty = "l")
-  lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
-  mtext(main, side = 3, line = 0.3, cex = 0.8)
-}
 op <- par(no.readonly = TRUE)
 layout(matrix(c(1, 1, 2, 3), 2, byrow = TRUE), heights = c(1, 1.15))
 par(mar = c(4, 4, 1, 1))
 plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
      xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-rye_axis()
+axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
 rect(zoom[1], par("usr")[3], zoom[2], par("usr")[4], col = "#0000001A",
      border = NA)
 lines(x_log, predict(fit_ll4, newdata = data.frame(conc = x_log)), lwd = 2)
 par(mar = c(7.5, 4, 2, 1))
-zoom_panel("At the parameter estimates")
+plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
+     ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
+     las = 1, bty = "l")
+lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
+mtext("At the parameter estimates", side = 3, line = 0.3, cex = 0.8)
 abline(h = c(hand_relative$reference[1], hand_absolute$reference[1]),
        col = ec50_col, lty = 3)
 abline(v = c(hand_relative$estimate[1], hand_absolute$estimate[1]),
@@ -974,7 +960,11 @@ legend("top", inset = c(0, 1.32), xpd = NA, bty = "n", cex = 0.8, ncol = 2,
                   "reference"),
        col = c(ec50_col, "grey20", "grey20"), lty = c(1, 1, 2, 3),
        lwd = c(3, 3, 1, 1))
-zoom_panel("Bootstrap, 95% interval")
+plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
+     ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
+     las = 1, bty = "l")
+lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
+mtext("Bootstrap, 95% interval", side = 3, line = 0.3, cex = 0.8)
 abline(v = c(boot_relative$estimate[1], boot_absolute$estimate[1]),
        col = ec50_col, lwd = 2)
 abline(v = c(boot_relative$conf.low[1], boot_relative$conf.high[1]),
@@ -1039,7 +1029,7 @@ Both EC50 values are `r fmt_drc(ll3_absolute$estimate[1])`, and the
 op <- par(mar = c(4, 4, 1, 1))
 plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
      xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-rye_axis()
+axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
 rect(ll3_relative$conf.low[1], par("usr")[3], ll3_relative$conf.high[1],
      par("usr")[4], col = adjustcolor(ec50_col[["relative"]], 0.25),
      border = NA)
