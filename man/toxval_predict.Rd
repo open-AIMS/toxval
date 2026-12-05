@@ -255,10 +255,12 @@ effects excluded. \code{x_var} is read from the \code{crf()} term if not supplie
 as \code{crf(log(x), ...)}, is reported in units of \code{x}, so \code{xform = exp} must
 not be supplied. A binomial or beta-binomial response is predicted at one
 trial, so its curve is a proportion. The asymptotes used by
-\code{type = "relative"} are the \code{bot} parameter, or 0 for an equation without
-one, and 1 for a proportion. An asymptote is \code{NA} where the family has no
-such bound or the link is not identity. A control recorded at fitting is
-read in units of \code{x}, including for \code{crf(log(x))}.
+\code{type = "relative"} are the \code{bot} parameter on the response scale, or 0
+for an equation without one under a family bounded below, and 1 for a
+proportion. An asymptote is \code{NA} where the family has no such bound.
+An \code{ogl()} term applies its population intercept to the lower asymptote.
+A control recorded at fitting is read in units of \code{x}, including for
+\code{crf(log(x))}.
 
 \item \code{toxval_predict(bayesmanecfit)}: Method for a model average from
 \code{bayesnec::bnec()}, of class \code{bayesmanecfit}, which requires \code{bayesnec} to

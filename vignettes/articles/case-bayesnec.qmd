@@ -460,9 +460,9 @@ With `type = "relative"`, `ecx()` measures the decline from the control to the
 lower asymptote of the equation (for `ecx4param`, the `bot` parameter) rather
 than to zero. toxval takes the asymptote from the `bnec()` fit at each draw: for
 an equation with a `bot` parameter it is the `bot` draw, and for an equation
-whose curve declines to zero it is 0.
-However, where an equation is fitted on a link other than the identity, `bot` is
-on the link scale, and toxval refuses the type.
+whose curve declines to zero it is 0. Where an equation is fitted on a log or
+logit link, `bot` is estimated on the link scale, and toxval transforms it to
+the response scale, as `bayesnec::ecx()` does.
 
 ```{r}
 #| label: relative

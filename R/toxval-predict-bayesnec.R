@@ -605,12 +605,12 @@ chk_one_family <- function(mod_fits) {
 
 #' The asymptotes of a `bnec()` fit at every draw
 #'
-#' The decreasing asymptote is the `bot` draw where the equation has `bot`, 0
-#' where its curve instead tends to zero, and `NA` where the family has no lower
-#' bound. On a link other than identity `bot` is on the link scale, so both
-#' asymptotes are `NA`. No `bayesnec` equation has an upper-asymptote
-#' parameter, so the increasing asymptote is the bound of a proportion, 1, and
-#' otherwise `NA`.
+#' The decreasing asymptote is the `bot` draw transformed from the link scale
+#' to the response scale where the equation has `bot`, 0 where its curve tends
+#' to zero under a family bounded below, and `NA` otherwise. An `ogl()` term
+#' applies its population intercept to the lower asymptote in the same form
+#' as the fitted curve. No `bayesnec` equation has an upper-asymptote parameter,
+#' so the increasing asymptote is 1 for a proportion and otherwise `NA`.
 #'
 #' @param fit The `brmsfit` of one equation.
 #'
@@ -621,19 +621,83 @@ chk_one_family <- function(mod_fits) {
 bnec_asymptote <- function(fit) {
   n <- brms::ndraws(fit)
   family <- fit$family$family
-  if (!identical(fit$family$link, "identity")) {
+  kind <- bnec_ogl_kind(fit)
+  variables <- brms::variables(fit)
+  if (
+    identical(kind, NA_character_) ||
+      (!is.null(kind) && !"b_ogl_Intercept" %in% variables)
+  ) {
     return(list(decreasing = rep(NA_real_, n), increasing = rep(NA_real_, n)))
   }
-  decreasing <- if ("b_bot_Intercept" %in% brms::variables(fit)) {
-    unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+  offset <- if (is.null(kind)) {
+    rep(0, n)
+  } else {
+    unname(as.matrix(fit, variable = "b_ogl_Intercept")[, 1])
+  }
+  linkinv <- if (is.function(fit$family$linkinv)) {
+    fit$family$linkinv
+  } else {
+    stats::make.link(fit$family$link)$linkinv
+  }
+  decreasing <- if ("b_bot_Intercept" %in% variables) {
+    bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+    linear_limit <- if (is.null(kind)) {
+      bot
+    } else {
+      switch(
+        kind,
+        log = bot * exp(offset),
+        logit = bot * exp(offset) / (1 - bot + bot * exp(offset)),
+        none = bot + offset
+      )
+    }
+    linkinv(linear_limit)
   } else if (family %in% c("gaussian", "student")) {
     rep(NA_real_, n)
-  } else {
+  } else if (
+    is.null(kind) || (kind == "none" && fit$family$link != "identity")
+  ) {
     rep(0, n)
+  } else {
+    linkinv(if (kind == "none") offset else rep(0, n))
   }
   upper <- response_upper_bound(list(family = family), NULL, 1)
   increasing <- rep(if (is.finite(upper)) upper else NA_real_, n)
   list(decreasing = decreasing, increasing = increasing)
+}
+
+#' The form in which `ogl()` changes a fitted mean
+#'
+#' Match the stored formula because `bayesnec` changes the `ogl` expression
+#' according to the equation and family. Return `NA` for an unrecognised form.
+#'
+#' @param fit The `brmsfit` of one equation.
+#' @return `NULL` without `ogl`, otherwise `"none"`, `"log"`, `"logit"`, or `NA`.
+#' @noRd
+bnec_ogl_kind <- function(fit) {
+  pforms <- names(fit$formula$pforms)
+  if (!"ogl" %in% pforms) {
+    return(NULL)
+  }
+  rhs <- fit$formula$formula[[3]]
+  if ("bnecmu" %in% pforms) {
+    if (identical(rhs, quote(bnecmu * exp(ogl)))) {
+      return("log")
+    }
+    if (
+      identical(
+        rhs,
+        quote(bnecmu * exp(ogl) / (1 - bnecmu + bnecmu * exp(ogl)))
+      )
+    ) {
+      return("logit")
+    }
+    return(NA_character_)
+  }
+  while (is.call(rhs) && identical(rhs[[1]], as.name("+"))) {
+    rhs <- rhs[[2]]
+  }
+  if (identical(rhs, as.name("ogl"))) "none" else NA_character_
 }
 
 #' The draws a model average keeps from each model
