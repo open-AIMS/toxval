@@ -67,9 +67,9 @@
 #' the span named by `type`. A realisation assigned to the control concentration
 #' has zero effect. Otherwise the signed difference from that realisation's
 #' control to the reference is divided by its span. The effect can be negative
-#' at a later crossing or when a realisation is censored under `"absolute"` or
-#' `"relative"`. Under `"range"`, a censored effect is `Inf` per realisation;
-#' a summary quantile there is reported at the bound, 1.
+#' at a later crossing or when a realisation is censored under `"absolute"`,
+#' `"relative_deviation"` or `"relative"`. Under `"range"`, a censored effect
+#' is `Inf` per realisation; its summary quantile is reported at the bound, 1.
 #'
 #' @section Fits from bayesnec:
 #' `nsec()` also accepts a `bayesnecfit` or `bayesmanecfit` from
@@ -91,9 +91,17 @@
 #' @param sig_val A number strictly between 0 and 0.5, the quantile of the
 #'   control realisations that sets the decreasing reference; `1 - sig_val`
 #'   sets the increasing one.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`, naming the span
-#'   `ecnsec` is a proportion of. The first `ecx()` or `nsec()` call with
-#'   `"relative"` in an R session warns of its changed meaning. See [ecx()].
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"` and `"range"`, naming the span
+#'   `ecnsec` is a proportion of. Rows follow curve, type and direction order.
+#'   Under `"relative_deviation"`, both directions use the control as the span.
+#'   Use it for a binomial or beta-binomial fit whose trials are a normalising
+#'   total, such as a gene's total count. `"absolute"`, the default, takes the
+#'   increasing span from the control to 1 (extra risk) for any response on
+#'   the proportion scale, which suits trials that are a ceiling, such as
+#'   larvae offered. For other responses, the two types agree. The first
+#'   `ecx()` or `nsec()` call with `"relative"` in an R session warns of its
+#'   changed meaning. See [ecx()].
 #' @param anchor For a model-averaged fit, the control the reference is taken
 #'   from: `"model"` uses the control of the averaged model, and `"component"`
 #'   uses the control of each component model over every draw of its fit. The
@@ -104,7 +112,7 @@
 #'   component references across realisations, as `control` does.
 #' @param curveid `r lifecycle::badge("deprecated")` Use `group_var`.
 #'
-#' @return A `toxval` tibble with one row per curve and direction, and the
+#' @return A `toxval` tibble with one row per curve, type and direction, and the
 #'   columns:
 #'
 #'   - `metric`: `"nsec"`.
@@ -125,8 +133,12 @@
 #'     own NSEC, as a proportion of the span named by `type`, summarised by
 #'     `prob_vals`. The effect is zero for a realisation assigned to the control
 #'     concentration and may be negative at a later crossing or under censoring
-#'     for `"absolute"` and `"relative"`. Under `"range"`, a censored quantile
-#'     is reported as 1.
+#'     for `"absolute"`, `"relative_deviation"` and `"relative"`. Under `"range"`,
+#'     a censored quantile is reported as 1. Under `"absolute"`,
+#'     `"relative_deviation"` and `"relative"`, a realisation with no span has
+#'     an `NA` effect and is omitted from these summaries, unless it is
+#'     assigned to the control concentration. It does not count in `excluded`
+#'     when its control is finite.
 #'   - `censored`: the share of realisations assigned `Inf` (or `-Inf` after a
 #'     decreasing `xform`) because they do not reach the reference in the
 #'     evaluated range or show no effect there. A realisation placed at
@@ -137,7 +149,8 @@
 #'     `value.draw`, the NSEC of each realisation after `xform`, and
 #'     `ecnsec.draw`, its effect at that NSEC. A control-assigned realisation
 #'     has an effect of exactly zero. A later crossing or a censored realisation
-#'     under `"absolute"` or `"relative"` keeps the signed formula value.
+#'     under `"absolute"`, `"relative_deviation"` or `"relative"` keeps the
+#'     signed formula value.
 #'     Under `"range"`, a censored effect or one above 1 is `Inf`. A realisation
 #'     that does not reach the reference is `Inf` in `value.draw`, or `-Inf`
 #'     where `xform` is decreasing, and one excluded from the summary is `NA`.
@@ -154,6 +167,9 @@
 #' nsec(fit, sig_val = 0.05, seed = 42)
 #'
 #' nsec(fit, type = "range", seed = 42)
+#'
+#' # On this continuous response, both types give the same rows
+#' nsec(fit, type = c("absolute", "relative_deviation"), seed = 42)
 #'
 #' # 80% interval
 #' nsec(fit, prob_vals = c(0.5, 0.1, 0.9), seed = 42)
@@ -193,7 +209,7 @@ nsec <- function(
   by_group = lifecycle::deprecated(),
   curveid = lifecycle::deprecated()
 ) {
-  chk_type(type)
+  chk_ecx_types(type, allow_direct = FALSE)
   pool <- chk_pool(pool)
   # recorded before any argument is reassigned, which `missing()` would miss
   predict_args <- c(

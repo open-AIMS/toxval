@@ -41,6 +41,15 @@
 #' - `"absolute"` (the default): decreasing, the control down to 0; increasing,
 #'   the control up to 1 for a response on the proportion scale, and otherwise
 #'   up to twice the control.
+#' - `"relative_deviation"`: the control is the span in both directions,
+#'   whatever the response family. The increasing reference is the control
+#'   multiplied by `1 + proportion`. Use this for a binomial or beta-binomial
+#'   fit whose trials are a normalising total, such as a gene's total count.
+#'   The two types differ only for a response on the proportion scale; for any
+#'   other response, they are identical. Use `"absolute"` when trials are a
+#'   ceiling on the response, such as the number of larvae offered. If a
+#'   relative-deviation reference exceeds 1 on the proportion scale, such a
+#'   realisation is censored.
 #' - `"relative"`: the control to the lower (decreasing) or upper (increasing)
 #'   asymptote of the curve, a parameter of the fitted equation. It is
 #'   available where the fit supplies the asymptote: from the limits of a `drc`
@@ -59,13 +68,14 @@
 #' among such realisations is reported as the highest concentration, with a
 #' warning. When any realisation is censored, the reported quantiles are
 #' observed order statistics. Under `"range"` this includes a realisation that
-#' never falls below, or rises above, its control. Under `"absolute"` and
-#' `"relative"`, a realisation with nothing to take the proportion of, such as
-#' a control at or below 0 or a missing asymptote, is excluded from the
-#' summary. The `censored` and `excluded` columns give the share of all
-#' realisations in each row. A warning names the `censored` column when a
-#' reported quantile is censored, and names `excluded` when some realisations
-#' are excluded. A direction with all realisations excluded does not warn when
+#' never falls below, or rises above, its control. Under `"absolute"`,
+#' `"relative_deviation"` and `"relative"`, a realisation with nothing to
+#' take the proportion of, such as a control at or below 0 or a missing
+#' asymptote, is excluded from the summary. The `censored` and `excluded`
+#' columns give the share of all realisations in each row. A warning names
+#' `censored` when a reported quantile is censored, and names `excluded` when
+#' some realisations are excluded. A direction with all realisations excluded
+#' does not warn when
 #' the other direction of the same curve and proportion is not wholly excluded,
 #' even if it has no crossing within the evaluated range.
 #' A row with no reported quantile does not warn for censoring even if its
@@ -87,8 +97,9 @@
 #' @param proportion A numeric vector of effects, as proportions of the span
 #'   named by `type`; 0.1 is the EC10. Each value gives its own rows. Not
 #'   supplied under `type = "direct"`.
-#' @param type One or more distinct values from `"absolute"`, `"relative"`,
-#'   `"range"` and `"direct"`. Each value gives its own rows, in the order
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"`, `"range"` and `"direct"`.
+#'   Each value gives its own rows, in the order
 #'   supplied. `"direct"` must be supplied alone. See Details.
 #' @param reference A number, the response value whose crossing is sought under
 #'   `type = "direct"`. Supplied only under `"direct"`.
@@ -141,6 +152,9 @@
 #'
 #' # EC10 under two definitions from the same realisations
 #' ecx(fit, type = c("absolute", "relative"), seed = 42)
+#'
+#' # On this continuous response, relative deviation agrees with absolute
+#' ecx(fit, type = "relative_deviation", seed = 42)
 #'
 #' # EC10 of the span from the control to the lowest predicted response
 #' ecx(fit, type = "range", seed = 42)

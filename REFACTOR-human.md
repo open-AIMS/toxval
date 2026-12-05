@@ -39,11 +39,11 @@ answered.
 
 **The `ecx` reference (#19).** The reference is computed for each realisation
 from that realisation's own control, and the single reference built from
-posterior medians in `ecx.bnecfit` is deleted. `type` becomes a four-value
-vocabulary naming what the percentage is measured against: `absolute`, the
-control down to zero; `relative`, the control down to the equation's own
-theoretical asymptote; `range`, the control down to the lowest response the curve
-predicts; and `direct`, a response value supplied by the user. `range` is new,
+posterior medians in `ecx.bnecfit` is deleted. `type` names what the percentage
+is measured against: `absolute`, the control down to zero; `relative_deviation`,
+the control in both directions; `relative`, the control down to the equation's
+own theoretical asymptote; `range`, the control down to the lowest response the
+curve predicts; and `direct`, a response value supplied by the user. `range` is new,
 and it is what `relative` means in the current code, so `relative` changes
 meaning, and a call that supplies it warns and names `range` (decision T29).
 Decision T9 and `REFACTOR-claude.md`
@@ -52,7 +52,9 @@ Decision T9 and `REFACTOR-claude.md`
 cent increase from a control of 20 is 22. These are the published definitions
 (decision T18). A count fit whose trials are a total rather than a ceiling, such
 as gene expression, is also treated as a proportion. That is accepted as an edge
-case for now, to be handled with #63 (decision T26).
+case for which the user can select `type = "relative_deviation"` (#136, T52).
+It takes the control as the span in both directions. `"absolute"` remains the
+default, and suits trials that set a real ceiling on the response.
 
 **The `ecnsec` definition (#49).** `ecnsec` is the inverse of the `ecx`
 reference under the same `type`, and `nsec()` accepts the arguments `ecx()`
