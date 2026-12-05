@@ -1158,7 +1158,6 @@ the estimate is found. Its NSEC reference is the quantile of the averaged
 controls. All three methods use T41's common grid; `range` keeps the original
 span and `extrapolate` extends the crossing search.
 
-
 ## T50 — syntax of the vignettes and case studies (#129)
 
 Settled 2026-12-03 (RF), on PR #131.
@@ -1202,7 +1201,7 @@ estimate colours from that call, and `?plot.toxval_pred` names the Okabe-Ito
 colour given to each estimate, so a user who adds layers by hand can match
 them from base R. The case studies take their colours the same way.
 
-## T52 Relative deviation as an explicit span (#136)
+## T52 — relative deviation as an explicit span (#136)
 
 Settled 2026-12-04 (RF), on #136. `ecx()` and `nsec()` accept
 `type = "relative_deviation"`. The span is the control in both directions for
