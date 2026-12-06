@@ -617,6 +617,15 @@ asymptote in the same form as the fitted mean, with group deviations excluded.
 An unrecognised `ogl()` form supplies no asymptote. `relative` is refused for
 a single fit, and its draws are excluded from a model set.
 
+For `zero_inflated_poisson` and `zero_inflated_negbinomial`, `bnec()` fits one
+constant `zi` per posterior draw. The expected-response curve is
+`(1 - zi) * mu`, so its lower limit is `(1 - zi)` times the response-scale
+limit above, including after an `ogl()` transformation. An equation without
+`bot` still has a lower limit of 0. `bayesnec::ecx(type = "relative")` currently
+uses the limit of `mu` alone for these families; toxval uses the limit of the
+expected response that it predicts. The corresponding change in `bayesnec`
+is tracked in open-AIMS/bayesnec#628.
+
 On a model set the slot is filled from each equation's rows at the index, so
 alignment holds by construction. Dropping the equations whose asymptote is `NA`
 and renormalising, as §3.10 specifies, is equivalent to excluding their

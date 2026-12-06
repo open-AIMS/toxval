@@ -777,12 +777,15 @@ model.
   fitted function from `fct$lowerAs()` and `fct$upperAs()` at each bootstrap
   replicate, including a limit that the equation fixes (e.g. the lower limit of
   0 in `LL.3()`).
-- For a `brmsfit`, the parameter of a non-linear formula that is an asymptote
-  cannot be read from the fit, so it is named with the `asymptote` argument of
+- For a `brmsfit`, toxval cannot identify which parameter of a non-linear
+  formula defines the asymptote, so it is named with the `asymptote` argument of
   `toxval_predict()`, which `ecx()` passes on. A parameter named in this way
   (e.g. `asymptote = c(decreasing = "bot")`) is taken for each draw on the link
-  scale and transformed to the response scale, whereas a number is taken as a
-  response value.
+  scale and transformed to the response scale. For a zero-inflated family, a
+  constant mixture probability then changes it to the limit of the expected
+  response. A mixture probability predicted from data does not define a limit
+  beyond the grid, so a named asymptote is refused in that case. A number is
+  taken as a limit on the expected-response scale.
 - For a hand-built `toxval_pred`, the asymptote is supplied to
   `new_toxval_pred()`, as above.
 - For a fit from `bayesnec::bnec()`, `toxval_predict()` takes the lower
@@ -790,9 +793,12 @@ model.
   link scale to the response scale (or 0, for an equation without `bot` whose
   family is bounded below), and the upper asymptote as 1 for a proportion.
   Where the formula includes an `ogl()` term, the lower asymptote includes its
-  population intercept, as the predicted curve does. A direction without an
-  asymptote (e.g. the increasing direction of a gaussian fit) has no span, so
-  its realisations are excluded and its estimate is `NA`.
+  population intercept, as the predicted curve does. For zero-inflated Poisson
+  and negative binomial fits, the lower asymptote is also multiplied by
+  `1 - zi` for each draw, matching the limit of the expected-response curve.
+  A direction without an asymptote (e.g. the increasing direction of a
+  gaussian fit) has no span, so its realisations are excluded and its estimate
+  is `NA`.
 
 Where the realisations come from several equations, as in a model average,
 each realisation is measured to the asymptote of its own equation. For a

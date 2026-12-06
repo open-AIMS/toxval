@@ -315,6 +315,45 @@ test_that("toxval_predict has no asymptote for a brmsfit unless one is named", {
   expect_null(result$asymptote)
 })
 
+test_that("a named brms asymptote uses the zero-inflated expected response", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  pred <- toxval_predict(
+    fit,
+    x_var = "x",
+    asymptote = c(decreasing = "bot"),
+    resolution = 50
+  )
+  bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+  zi <- unname(as.matrix(fit, variable = "zi")[, 1])
+  expect_equal(pred$asymptote[[1]]$decreasing, (1 - zi) * exp(bot))
+
+  numeric <- toxval_predict(
+    fit,
+    x_var = "x",
+    asymptote = c(decreasing = 0.2),
+    resolution = 50
+  )
+  expect_identical(
+    numeric$asymptote[[1]]$decreasing,
+    rep(0.2, brms::ndraws(fit))
+  )
+})
+
+test_that("a data-dependent zero-inflation parameter refuses a named limit", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  fit$formula$pforms$zi <- stats::as.formula("zi ~ x")
+
+  expect_error(
+    toxval_predict(
+      fit,
+      x_var = "x",
+      asymptote = c(decreasing = "bot"),
+      resolution = 50
+    ),
+    "`asymptote` must be numeric when the `zi` parameter"
+  )
+})
+
 # toxval_predict.drc --------------------------------------------------------
 
 test_that("toxval_predict takes the asymptotes of a drc fit from its limits", {

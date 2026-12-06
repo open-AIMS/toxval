@@ -118,14 +118,16 @@ toxval_predict.default <- function(
 #'   not depend on the number of trials.
 #'
 #'   `type = "relative"` needs `asymptote`, and is not supported for a
-#'   multivariate fit.
+#'   multivariate fit. For a zero-inflated family, a named asymptote is adjusted
+#'   to the limit of the expected response when its mixture parameters are
+#'   constant per draw. A data-dependent mixture parameter is not supported.
 #' @order 3
 #'
 #' @param asymptote The lower and upper asymptotes of a `brmsfit`, for
 #'   `type = "relative"`, as a vector named `decreasing`, `increasing` or
 #'   both. Each is the name of a non-linear parameter, such as
 #'   `c(decreasing = "bot", increasing = "top")`, or a number on the response
-#'   scale.
+#'   scale. A number already denotes the limit of the expected response.
 #'
 #' @export
 toxval_predict.brmsfit <- function(
@@ -545,9 +547,11 @@ glm_curves <- function(object, data, x_vec, x_var, group_var, n_boot, seed) {
 #'   as `crf(log(x), ...)`, is reported in units of `x`, so `xform = exp` must
 #'   not be supplied. A binomial or beta-binomial response is predicted at one
 #'   trial, so its curve is a proportion. The asymptotes used by
-#'   `type = "relative"` are the `bot` parameter on the response scale, or 0
-#'   for an equation without one under a family bounded below, and 1 for a
-#'   proportion. An asymptote is `NA` where the family has no such bound.
+#'   `type = "relative"` are the limits of the expected response: the `bot`
+#'   parameter on the response scale, or 0 for an equation without one under
+#'   a family bounded below, and 1 for a proportion. For zero-inflated counts,
+#'   the lower limit is multiplied by `1 - zi` per draw. An asymptote is `NA`
+#'   where the family has no such bound.
 #'   An `ogl()` term applies its population intercept to the lower asymptote.
 #'   A control recorded at fitting is read in units of `x`, including for
 #'   `crf(log(x))`.
@@ -1155,7 +1159,55 @@ chk_brms_asymptote <- function(asymptote, object, responses) {
       )
     }
   }
+  if (is.character(asymptote)) {
+    family <- object$family$family
+    if (
+      grepl("^zero_inflated_", family) &&
+        is.null(brms_mixture_dpars(family))
+    ) {
+      chk::abort_chk(
+        "`asymptote` must be numeric for the ",
+        chk::cc(family),
+        " family; the limit of its expected response is not available ",
+        "from the named parameter."
+      )
+    }
+    for (dpar in brms_mixture_dpars(object$family$family)) {
+      formula <- object$formula$pforms[[dpar]]
+      if (!is.null(formula) && !identical(formula[[3]], 1)) {
+        chk::abort_chk(
+          "`asymptote` must be numeric when the `",
+          dpar,
+          "` parameter of `object` depends on data; its limit beyond the ",
+          "prediction grid is not defined by the named parameter."
+        )
+      }
+    }
+  }
   invisible(asymptote)
+}
+
+#' Mixture parameters needed to transform a named brms asymptote
+#'
+#' @return Character names for a supported family, or `NULL` otherwise.
+#' @noRd
+brms_mixture_dpars <- function(family) {
+  if (
+    family %in%
+      c(
+        "zero_inflated_poisson",
+        "zero_inflated_negbinomial",
+        "zero_inflated_beta",
+        "zero_inflated_binomial",
+        "zero_inflated_beta_binomial"
+      )
+  ) {
+    return("zi")
+  }
+  if (family == "zero_one_inflated_beta") {
+    return(c("zoi", "coi"))
+  }
+  NULL
 }
 
 #' The asymptotes of every curve of a brmsfit
@@ -1163,7 +1215,8 @@ chk_brms_asymptote <- function(asymptote, object, responses) {
 #' A named non-linear parameter is predicted per draw at the first grid value,
 #' with group-level effects excluded as for the curves. `brms` applies the
 #' link to the whole non-linear formula, so the parameter is on the link scale
-#' and is put on the response scale by the inverse link.
+#' and is put on the response scale by the inverse link. A constant mixture
+#' probability then maps that mean limit to the expected-response limit.
 #'
 #' @param asymptote The `asymptote` argument of `toxval_predict.brmsfit()`.
 #' @param n_realisation The number of posterior draws.
@@ -1193,6 +1246,19 @@ brms_asymptote <- function(
   }
   lapply(groups, function(group) {
     newdata <- brms_newdata(x_vec[1], x_var, group_var, group, trials_var)
+    dpars <- if (is.character(asymptote)) {
+      brms_mixture_dpars(object$family$family)
+    }
+    mixture <- lapply(dpars, function(dpar) {
+      unname(brms::posterior_linpred(
+        object,
+        newdata = newdata,
+        dpar = dpar,
+        re_formula = NA,
+        transform = TRUE
+      )[, 1])
+    })
+    names(mixture) <- dpars
     values <- lapply(directions(), function(direction) {
       if (!direction %in% names(asymptote)) {
         return(rep(NA_real_, n_realisation))
@@ -1207,7 +1273,14 @@ brms_asymptote <- function(
         nlpar = value,
         re_formula = NA
       )
-      linkinv(unname(linpred[, 1]))
+      limit <- linkinv(unname(linpred[, 1]))
+      if (identical(object$family$family, "zero_one_inflated_beta")) {
+        return(mixture$zoi * mixture$coi + (1 - mixture$zoi) * limit)
+      }
+      if ("zi" %in% dpars) {
+        return((1 - mixture$zi) * limit)
+      }
+      limit
     })
     stats::setNames(values, directions())
   })

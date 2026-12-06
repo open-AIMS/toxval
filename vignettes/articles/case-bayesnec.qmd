@@ -462,7 +462,10 @@ than to zero. toxval takes the asymptote from the `bnec()` fit at each draw: for
 an equation with a `bot` parameter it is the `bot` draw, and for an equation
 whose curve declines to zero it is 0. Where an equation is fitted on a log or
 logit link, `bot` is estimated on the link scale, and toxval transforms it to
-the response scale, as `bayesnec::ecx()` does.
+the response scale, as `bayesnec::ecx()` does. For a zero-inflated Poisson or
+negative binomial fit, toxval also multiplies the lower limit by `1 - zi` to
+match the expected-response curve. `bayesnec::ecx()` currently uses the limit
+of `mu` alone for those families.
 
 ```{r}
 #| label: relative
@@ -571,6 +574,7 @@ model-averaged EC10, EC50 and NSEC of the set, and the NSEC and relative EC10
 of `ecx4param`, from `bayesnec::ecx()` and `bayesnec::nsec()` and from toxval,
 each at its defaults. For the relative EC10, `bayesnec::ecx(type = "relative")`
 measures the decline to the same fitted asymptote as toxval.
+These example fits are not zero-inflated.
 
 ```{r}
 #| label: comparison

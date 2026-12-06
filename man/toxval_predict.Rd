@@ -162,7 +162,7 @@ Supply this only with a fitted model; a \link{toxval_pred} already has a grid.}
 \code{type = "relative"}, as a vector named \code{decreasing}, \code{increasing} or
 both. Each is the name of a non-linear parameter, such as
 \code{c(decreasing = "bot", increasing = "top")}, or a number on the response
-scale.}
+scale. A number already denotes the limit of the expected response.}
 
 \item{n_boot}{A whole number giving the number of parametric bootstrap
 replicates to draw.}
@@ -223,7 +223,9 @@ trial, so \code{control} and \code{reference} are proportions. The NSEC and ECx 
 not depend on the number of trials.
 
 \code{type = "relative"} needs \code{asymptote}, and is not supported for a
-multivariate fit.
+multivariate fit. For a zero-inflated family, a named asymptote is adjusted
+to the limit of the expected response when its mixture parameters are
+constant per draw. A data-dependent mixture parameter is not supported.
 
 \item \code{toxval_predict(drc)}: Method for a fit from \code{\link[drc:drm]{drc::drm()}}.
 Realisations are parametric bootstrap replicates, so results vary between
@@ -255,9 +257,11 @@ effects excluded. \code{x_var} is read from the \code{crf()} term if not supplie
 as \code{crf(log(x), ...)}, is reported in units of \code{x}, so \code{xform = exp} must
 not be supplied. A binomial or beta-binomial response is predicted at one
 trial, so its curve is a proportion. The asymptotes used by
-\code{type = "relative"} are the \code{bot} parameter on the response scale, or 0
-for an equation without one under a family bounded below, and 1 for a
-proportion. An asymptote is \code{NA} where the family has no such bound.
+\code{type = "relative"} are the limits of the expected response: the \code{bot}
+parameter on the response scale, or 0 for an equation without one under
+a family bounded below, and 1 for a proportion. For zero-inflated counts,
+the lower limit is multiplied by \code{1 - zi} per draw. An asymptote is \code{NA}
+where the family has no such bound.
 An \code{ogl()} term applies its population intercept to the lower asymptote.
 A control recorded at fitting is read in units of \code{x}, including for
 \code{crf(log(x))}.

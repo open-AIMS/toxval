@@ -51,11 +51,12 @@
 #'   relative-deviation reference exceeds 1 on the proportion scale, such a
 #'   realisation is censored.
 #' - `"relative"`: the control to the lower (decreasing) or upper (increasing)
-#'   asymptote of the curve, a parameter of the fitted equation. It is
+#'   limit of the expected-response curve. It is
 #'   available where the fit supplies the asymptote: from the limits of a `drc`
 #'   fit, for a `brmsfit` from the parameters named by `asymptote`, and for a
-#'   `bayesnec` fit from its `bot` parameter, or the bound of its response
-#'   (0 for an equation without `bot`, 1 for a proportion). See
+#'   `bayesnec` fit from its `bot` parameter or the bound of its response
+#'   (0 for an equation without `bot`, 1 for a proportion). For a zero-inflated
+#'   fit, the lower limit includes its mixture probability. See
 #'   [toxval_predict()]. An asymptote outside the observed responses is an
 #'   extrapolation, and `relative` inherits its uncertainty. Before toxval
 #'   2.0.0 `"relative"` meant what is now `"range"`. The first call to
