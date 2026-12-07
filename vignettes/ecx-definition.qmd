@@ -771,7 +771,9 @@ ecx(pred_no_asymptote, proportion = 0.5, type = "relative")
 ```
 
 How `toxval_predict()` fills the slot depends on the package used to fit the
-model.
+model. For a `brms` fit, toxval's curve is the expected response returned by
+`brms::posterior_epred()`: `mu` is the underlying mean parameter and `zi` is
+the probability of an additional structural zero.
 
 - For a `drc` fit, `toxval_predict()` takes the lower and upper limits of the
   fitted function from `fct$lowerAs()` and `fct$upperAs()` at each bootstrap
@@ -781,11 +783,16 @@ model.
   formula defines the asymptote, so it is named with the `asymptote` argument of
   `toxval_predict()`, which `ecx()` passes on. A parameter named in this way
   (e.g. `asymptote = c(decreasing = "bot")`) is taken for each draw on the link
-  scale and transformed to the response scale. For a zero-inflated family, a
-  constant mixture probability then changes it to the limit of the expected
-  response. A mixture probability predicted from data does not define a limit
-  beyond the grid, so a named asymptote is refused in that case. A number is
-  taken as a limit on the expected-response scale.
+  scale and transformed to the response scale. For zero-inflated Poisson,
+  negative binomial, beta, binomial and beta-binomial fits, a constant `zi`
+  makes each limit `(1 - zi)` times the limit of `mu`. For a zero-one-inflated
+  beta fit, the limit is `zoi * coi + (1 - zoi) * mu`, where `zoi` is the
+  probability of a zero or a one and `coi` the probability that such a value
+  is a one; for a `hurdle_gamma` fit, it is `(1 - hu) * mu`, where `hu` is the
+  probability of a zero. A named asymptote is refused for other families and
+  when an auxiliary parameter depends on data, because its limit is not
+  established by the named parameter. A number is taken as a limit on the
+  expected-response scale.
 - For a hand-built `toxval_pred`, the asymptote is supplied to
   `new_toxval_pred()`, as above.
 - For a fit from `bayesnec::bnec()`, `toxval_predict()` takes the lower

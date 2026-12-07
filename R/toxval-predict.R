@@ -118,16 +118,26 @@ toxval_predict.default <- function(
 #'   not depend on the number of trials.
 #'
 #'   `type = "relative"` needs `asymptote`, and is not supported for a
-#'   multivariate fit. For a zero-inflated family, a named asymptote is adjusted
-#'   to the limit of the expected response when its mixture parameters are
-#'   constant per draw. A data-dependent mixture parameter is not supported.
+#'   multivariate fit. A named asymptote is accepted for `bernoulli`, `beta`,
+#'   `beta_binomial`, `binomial`, `exgaussian`, `exponential`, `frechet`,
+#'   `gamma`, `gaussian`, `geometric`, `inverse.gaussian`, `negbinomial`,
+#'   `negbinomial2`, `poisson`, `skew_normal`, `student`, `von_mises`, `weibull`,
+#'   `hurdle_gamma`, zero-inflated Poisson, negative binomial, beta, binomial
+#'   and beta-binomial, and zero-one-inflated beta. For the zero-inflated
+#'   families, the limit is `(1 - zi) * mu`; for `hurdle_gamma` it is
+#'   `(1 - hu) * mu`; for zero-one-inflated beta it is
+#'   `zoi * coi + (1 - zoi) * mu`. These rules require constant auxiliary
+#'   parameters per draw. Other families and fits with a data-dependent
+#'   auxiliary parameter, rate denominator, truncation or autocorrelation
+#'   need a numeric asymptote on the expected-response scale.
 #' @order 3
 #'
 #' @param asymptote The lower and upper asymptotes of a `brmsfit`, for
 #'   `type = "relative"`, as a vector named `decreasing`, `increasing` or
 #'   both. Each is the name of a non-linear parameter, such as
 #'   `c(decreasing = "bot", increasing = "top")`, or a number on the response
-#'   scale. A number already denotes the limit of the expected response.
+#'   scale. A number is taken as the limit of the expected response and is not
+#'   transformed.
 #'
 #' @export
 toxval_predict.brmsfit <- function(
@@ -1162,17 +1172,21 @@ chk_brms_asymptote <- function(asymptote, object, responses) {
   if (is.character(asymptote)) {
     family <- object$family$family
     if (
-      grepl("^zero_inflated_", family) &&
-        is.null(brms_mixture_dpars(family))
+      !(family %in%
+        brms_mean_families() ||
+        family %in% c("hurdle_gamma", "zero_one_inflated_beta") ||
+        "zi" %in% brms_mixture_dpars(family)) ||
+        brms_asymptote_special(object$formula)
     ) {
       chk::abort_chk(
-        "`asymptote` must be numeric for the ",
+        "`asymptote` must be numeric for this ",
         chk::cc(family),
-        " family; the limit of its expected response is not available ",
-        "from the named parameter."
+        " fit; a named parameter does not establish the limit of its ",
+        "expected response. Supply a numeric asymptote on the ",
+        "expected-response scale."
       )
     }
-    for (dpar in brms_mixture_dpars(object$family$family)) {
+    for (dpar in brms_mixture_dpars(family)) {
       formula <- object$formula$pforms[[dpar]]
       if (!is.null(formula) && !identical(formula[[3]], 1)) {
         chk::abort_chk(
@@ -1187,8 +1201,60 @@ chk_brms_asymptote <- function(asymptote, object, responses) {
   invisible(asymptote)
 }
 
+#' Families whose expected response is their mean parameter
+#'
+#' Binomial families are predicted at one trial. Rate denominators,
+#' truncation and autocorrelation are checked separately.
+#'
+#' @return Character family names.
+#' @noRd
+brms_mean_families <- function() {
+  c(
+    "bernoulli",
+    "beta",
+    "beta_binomial",
+    "binomial",
+    "exgaussian",
+    "exponential",
+    "frechet",
+    "gamma",
+    "gaussian",
+    "geometric",
+    "inverse.gaussian",
+    "negbinomial",
+    "negbinomial2",
+    "poisson",
+    "skew_normal",
+    "student",
+    "von_mises",
+    "weibull"
+  )
+}
+
+#' Whether response modifiers change the limit of a named mean parameter
+#'
+#' @param formula A `brmsformula` from the fit.
+#' @return `TRUE` when a rate, truncation or autocorrelation modifier applies.
+#' @noRd
+brms_asymptote_special <- function(formula) {
+  has_special <- function(expr) {
+    if (!is.call(expr)) {
+      return(FALSE)
+    }
+    if (
+      identical(expr[[1]], as.name("rate")) ||
+        identical(expr[[1]], as.name("trunc"))
+    ) {
+      return(TRUE)
+    }
+    any(vapply(as.list(expr)[-1], has_special, logical(1)))
+  }
+  has_special(formula$formula[[2]]) || !is.null(formula$ac)
+}
+
 #' Mixture parameters needed to transform a named brms asymptote
 #'
+#' @param family The family name of a `brmsfit`.
 #' @return Character names for a supported family, or `NULL` otherwise.
 #' @noRd
 brms_mixture_dpars <- function(family) {
@@ -1203,6 +1269,9 @@ brms_mixture_dpars <- function(family) {
       )
   ) {
     return("zi")
+  }
+  if (family == "hurdle_gamma") {
+    return("hu")
   }
   if (family == "zero_one_inflated_beta") {
     return(c("zoi", "coi"))
@@ -1277,8 +1346,8 @@ brms_asymptote <- function(
       if (identical(object$family$family, "zero_one_inflated_beta")) {
         return(mixture$zoi * mixture$coi + (1 - mixture$zoi) * limit)
       }
-      if ("zi" %in% dpars) {
-        return((1 - mixture$zi) * limit)
+      if (length(dpars) == 1L) {
+        return((1 - mixture[[dpars]]) * limit)
       }
       limit
     })

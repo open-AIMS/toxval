@@ -606,12 +606,12 @@ chk_one_family <- function(mod_fits) {
 #' The asymptotes of a `bnec()` fit at every draw
 #'
 #' The decreasing asymptote is the response-scale limit of the expected curve.
-#' It starts from the transformed `bot` draw where the equation has `bot`, or
-#' from 0 where a bounded curve has none. An `ogl()` term applies its population
-#' intercept in the same form as the curve. A zero-inflated count fit multiplies
-#' this limit by `1 - zi` per draw. The result is `NA` where no lower limit is
-#' defined. No `bayesnec` equation has an upper-asymptote parameter, so the
-#' increasing asymptote is 1 for a proportion and otherwise `NA`.
+#' For an equation with `bot`, this is its transformed draw; for a bounded
+#' curve without `bot`, it is 0. An `ogl()` term applies its population
+#' intercept in the same form as the curve. For a zero-inflated count fit, the
+#' limit is multiplied by `1 - zi` per draw. The result is `NA` where no lower
+#' limit is defined. No `bayesnec` equation has an upper-asymptote parameter,
+#' so the increasing asymptote is 1 for a proportion and otherwise `NA`.
 #'
 #' @param fit The `brmsfit` of one equation.
 #'

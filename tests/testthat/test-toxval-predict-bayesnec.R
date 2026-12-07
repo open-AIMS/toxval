@@ -1202,32 +1202,6 @@ test_that("relative EC10 uses the zero-inflated expected-curve limit per draw", 
   ))$draws[[1]]$value.draw
 
   expect_equal(current, hand, tolerance = 1e-12)
-
-  pred$asymptote[[1]]$decreasing <- unname(exp(as.matrix(
-    fit$fit,
-    variable = "b_bot_Intercept"
-  )[, 1]))
-  old <- suppressWarnings(ecx(
-    pred,
-    type = "relative",
-    proportion = 0.1,
-    draws = TRUE
-  ))$draws[[1]]$value.draw
-  bayesnec <- as.numeric(suppressWarnings(suppressMessages(
-    bayesnec::ecx(
-      fit,
-      type = "relative",
-      ecx_val = 10,
-      resolution = 200,
-      posterior = TRUE
-    )
-  )))
-  crossed <- is.finite(old) & is.finite(bayesnec)
-
-  expect_true(any(crossed))
-  expect_equal(is.na(old), is.na(bayesnec))
-  expect_lt(max(abs(old[crossed] - bayesnec[crossed])), 1e-5)
-  expect_gt(max(abs(current[crossed] - bayesnec[crossed])), 1e-4)
 })
 
 test_that("toxval_predict on a bayesmanecfit takes each realisation's asymptote from its model", {

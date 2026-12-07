@@ -201,8 +201,10 @@ limit of the expected-response curve. It is
 available where the fit supplies the asymptote: from the limits of a \code{drc}
 fit, for a \code{brmsfit} from the parameters named by \code{asymptote}, and for a
 \code{bayesnec} fit from its \code{bot} parameter or the bound of its response
-(0 for an equation without \code{bot}, 1 for a proportion). For a zero-inflated
-fit, the lower limit includes its mixture probability. See
+(0 for an equation without \code{bot}, 1 for a proportion). Each limit is on
+the expected-response scale: for zero-inflated counts it is \code{1 - zi}
+times the limit of \code{mu}, where \code{zi} is the extra-zero probability and
+\code{mu} is the underlying mean. See
 \code{\link[=toxval_predict]{toxval_predict()}}. An asymptote outside the observed responses is an
 extrapolation, and \code{relative} inherits its uncertainty. Before toxval
 2.0.0 \code{"relative"} meant what is now \code{"range"}. The first call to

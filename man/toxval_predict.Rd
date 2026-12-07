@@ -162,7 +162,8 @@ Supply this only with a fitted model; a \link{toxval_pred} already has a grid.}
 \code{type = "relative"}, as a vector named \code{decreasing}, \code{increasing} or
 both. Each is the name of a non-linear parameter, such as
 \code{c(decreasing = "bot", increasing = "top")}, or a number on the response
-scale. A number already denotes the limit of the expected response.}
+scale. A number is taken as the limit of the expected response and is not
+transformed.}
 
 \item{n_boot}{A whole number giving the number of parametric bootstrap
 replicates to draw.}
@@ -223,9 +224,18 @@ trial, so \code{control} and \code{reference} are proportions. The NSEC and ECx 
 not depend on the number of trials.
 
 \code{type = "relative"} needs \code{asymptote}, and is not supported for a
-multivariate fit. For a zero-inflated family, a named asymptote is adjusted
-to the limit of the expected response when its mixture parameters are
-constant per draw. A data-dependent mixture parameter is not supported.
+multivariate fit. A named asymptote is accepted for \code{bernoulli}, \code{beta},
+\code{beta_binomial}, \code{binomial}, \code{exgaussian}, \code{exponential}, \code{frechet},
+\code{gamma}, \code{gaussian}, \code{geometric}, \code{inverse.gaussian}, \code{negbinomial},
+\code{negbinomial2}, \code{poisson}, \code{skew_normal}, \code{student}, \code{von_mises}, \code{weibull},
+\code{hurdle_gamma}, zero-inflated Poisson, negative binomial, beta, binomial
+and beta-binomial, and zero-one-inflated beta. For the zero-inflated
+families, the limit is \code{(1 - zi) * mu}; for \code{hurdle_gamma} it is
+\code{(1 - hu) * mu}; for zero-one-inflated beta it is
+\code{zoi * coi + (1 - zoi) * mu}. These rules require constant auxiliary
+parameters per draw. Other families and fits with a data-dependent
+auxiliary parameter, rate denominator, truncation or autocorrelation
+need a numeric asymptote on the expected-response scale.
 
 \item \code{toxval_predict(drc)}: Method for a fit from \code{\link[drc:drm]{drc::drm()}}.
 Realisations are parametric bootstrap replicates, so results vary between

@@ -55,8 +55,10 @@
 #'   available where the fit supplies the asymptote: from the limits of a `drc`
 #'   fit, for a `brmsfit` from the parameters named by `asymptote`, and for a
 #'   `bayesnec` fit from its `bot` parameter or the bound of its response
-#'   (0 for an equation without `bot`, 1 for a proportion). For a zero-inflated
-#'   fit, the lower limit includes its mixture probability. See
+#'   (0 for an equation without `bot`, 1 for a proportion). Each limit is on
+#'   the expected-response scale: for zero-inflated counts it is `1 - zi`
+#'   times the limit of `mu`, where `zi` is the extra-zero probability and
+#'   `mu` is the underlying mean. See
 #'   [toxval_predict()]. An asymptote outside the observed responses is an
 #'   extrapolation, and `relative` inherits its uncertainty. Before toxval
 #'   2.0.0 `"relative"` meant what is now `"range"`. The first call to
