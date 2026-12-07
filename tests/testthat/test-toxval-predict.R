@@ -315,6 +315,176 @@ test_that("toxval_predict has no asymptote for a brmsfit unless one is named", {
   expect_null(result$asymptote)
 })
 
+test_that("a named brms asymptote uses the zero-inflated expected response", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  pred <- toxval_predict(
+    fit,
+    x_var = "x",
+    asymptote = c(decreasing = "bot"),
+    resolution = 50
+  )
+  bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+  zi <- unname(as.matrix(fit, variable = "zi")[, 1])
+  expect_equal(pred$asymptote[[1]]$decreasing, (1 - zi) * exp(bot))
+
+  numeric <- toxval_predict(
+    fit,
+    x_var = "x",
+    asymptote = c(decreasing = 0.2),
+    resolution = 50
+  )
+  expect_identical(
+    numeric$asymptote[[1]]$decreasing,
+    rep(0.2, brms::ndraws(fit))
+  )
+})
+
+test_that("a data-dependent zero-inflation parameter refuses a named limit", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  fit$formula$pforms$zi <- stats::as.formula("zi ~ x")
+
+  expect_error(
+    toxval_predict(
+      fit,
+      x_var = "x",
+      asymptote = c(decreasing = "bot"),
+      resolution = 50
+    ),
+    "`asymptote` must be numeric when the `zi` parameter"
+  )
+})
+
+test_that("named brms limits match the expected curve in both directions", {
+  for (name in c(
+    "brms_zip_zi_intercept",
+    "brms_zero_inflated_beta",
+    "brms_zero_one_inflated_beta",
+    "brms_zero_inflated_binomial",
+    "brms_hurdle_gamma"
+  )) {
+    fit <- get(name)
+    pred <- toxval_predict(
+      fit,
+      x_var = "x",
+      asymptote = c(decreasing = "bot", increasing = "top"),
+      resolution = 50
+    )
+    far_data <- data.frame(x = 1e4)
+    control_data <- data.frame(x = 0)
+    if (name == "brms_zero_inflated_binomial") {
+      far_data$trials <- 1L
+      control_data$trials <- 1L
+    }
+    far <- unname(brms::posterior_epred(
+      fit,
+      newdata = far_data,
+      re_formula = NA
+    )[, 1])
+    control <- unname(brms::posterior_epred(
+      fit,
+      newdata = control_data,
+      re_formula = NA
+    )[, 1])
+
+    expect_equal(
+      pred$asymptote[[1]]$decreasing,
+      far,
+      tolerance = 1e-12,
+      info = name
+    )
+    expect_equal(
+      pred$asymptote[[1]]$increasing,
+      control,
+      tolerance = 1e-12,
+      info = name
+    )
+  }
+})
+
+test_that("named brms limits refuse families without a mean-scale limit", {
+  fit <- brms_zip_zi_intercept
+  for (family in c(
+    "hurdle_poisson",
+    "hurdle_negbinomial",
+    "hurdle_lognormal",
+    "lognormal",
+    "shifted_lognormal",
+    "asym_laplace",
+    "gen_extreme_value",
+    "com_poisson",
+    "discrete_weibull",
+    "xbeta",
+    "wiener",
+    "mixture",
+    "zero_inflated_asym_laplace",
+    "unlisted_family"
+  )) {
+    altered <- fit
+    altered$family$family <- family
+    expect_error(
+      toxval_predict(
+        altered,
+        x_var = "x",
+        asymptote = c(decreasing = "bot"),
+        resolution = 50
+      ),
+      "Supply a numeric asymptote on the expected-response scale",
+      info = family
+    )
+  }
+  fit$family$family <- "lognormal"
+  expect_silent(toxval:::chk_brms_asymptote(
+    c(decreasing = 0.2),
+    fit,
+    list(names = NULL)
+  ))
+})
+
+test_that("response modifiers refuse a named brms limit", {
+  fit <- brms_zip_zi_intercept
+  for (lhs in list(
+    quote(y_count | rate(x)),
+    quote(y_count | trunc(lb = 0))
+  )) {
+    altered <- fit
+    altered$formula$formula[[2]] <- lhs
+    expect_error(
+      toxval:::chk_brms_asymptote(
+        c(decreasing = "bot"),
+        altered,
+        list(names = NULL)
+      ),
+      "Supply a numeric asymptote on the expected-response scale"
+    )
+  }
+  altered <- fit
+  altered$formula$ac <- quote(ar(p = 1))
+  expect_error(
+    toxval:::chk_brms_asymptote(
+      c(decreasing = "bot"),
+      altered,
+      list(names = NULL)
+    ),
+    "Supply a numeric asymptote on the expected-response scale"
+  )
+})
+
+test_that("data-dependent mixture parameters refuse a named brms limit", {
+  fit <- brms_zip_zi_intercept
+  for (rhs in list(quote(x), quote(1 + (1 | site)))) {
+    altered <- fit
+    altered$formula$pforms$zi[[3]] <- rhs
+    expect_error(
+      toxval:::chk_brms_asymptote(
+        c(decreasing = "bot"),
+        altered,
+        list(names = NULL)
+      ),
+      "`zi` parameter of `object` depends on data"
+    )
+  }
+})
+
 # toxval_predict.drc --------------------------------------------------------
 
 test_that("toxval_predict takes the asymptotes of a drc fit from its limits", {

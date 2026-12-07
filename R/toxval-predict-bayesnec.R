@@ -605,11 +605,12 @@ chk_one_family <- function(mod_fits) {
 
 #' The asymptotes of a `bnec()` fit at every draw
 #'
-#' The decreasing asymptote is the `bot` draw transformed from the link scale
-#' to the response scale where the equation has `bot`, 0 where its curve tends
-#' to zero under a family bounded below, and `NA` otherwise. An `ogl()` term
-#' applies its population intercept to the lower asymptote in the same form
-#' as the fitted curve. No `bayesnec` equation has an upper-asymptote parameter,
+#' The decreasing asymptote is the response-scale limit of the expected curve.
+#' For an equation with `bot`, this is its transformed draw; for a bounded
+#' curve without `bot`, it is 0. An `ogl()` term applies its population
+#' intercept in the same form as the curve. For a zero-inflated count fit, the
+#' limit is multiplied by `1 - zi` per draw. The result is `NA` where no lower
+#' limit is defined. No `bayesnec` equation has an upper-asymptote parameter,
 #' so the increasing asymptote is 1 for a proportion and otherwise `NA`.
 #'
 #' @param fit The `brmsfit` of one equation.
@@ -660,6 +661,10 @@ bnec_asymptote <- function(fit) {
     rep(0, n)
   } else {
     linkinv(if (kind == "none") offset else rep(0, n))
+  }
+  if (family %in% c("zero_inflated_poisson", "zero_inflated_negbinomial")) {
+    zi <- unname(as.matrix(fit, variable = "zi")[, 1])
+    decreasing <- (1 - zi) * decreasing
   }
   upper <- response_upper_bound(list(family = family), NULL, 1)
   increasing <- rep(if (is.finite(upper)) upper else NA_real_, n)

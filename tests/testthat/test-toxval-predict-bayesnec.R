@@ -1110,6 +1110,100 @@ test_that("the multiplicative ogl form changes a bot asymptote", {
   )
 })
 
+test_that("zero-inflated count asymptotes equal their expected-curve limits", {
+  for (family in c("zero_inflated_poisson", "zero_inflated_negbinomial")) {
+    fit <- get(paste("bayesnec", family, "ecx4param", sep = "_"))
+    pred <- toxval_predict(fit, resolution = 200)
+    bot <- unname(as.matrix(fit$fit, variable = "b_bot_Intercept")[, 1])
+    zi <- unname(as.matrix(fit$fit, variable = "zi")[, 1])
+    limit <- (1 - zi) * exp(bot)
+    far_data <- toxval:::bnec_grid(fit, 1e4)
+    far <- unname(brms::posterior_epred(
+      fit$fit,
+      newdata = far_data,
+      re_formula = NA
+    )[, 1])
+
+    expect_equal(pred$asymptote[[1]]$decreasing, limit, info = family)
+    expect_equal(
+      pred$asymptote[[1]]$decreasing,
+      far,
+      tolerance = 1e-12,
+      info = family
+    )
+    expect_true(all(is.na(pred$asymptote[[1]]$increasing)), info = family)
+  }
+})
+
+test_that("zero-inflated count limits use the fitted mean link", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+  zi <- unname(as.matrix(fit, variable = "zi")[, 1])
+
+  for (link in c("identity", "logit")) {
+    altered <- fit
+    altered$family$link <- link
+    altered$family$linkinv <- stats::make.link(link)$linkinv
+    expect_equal(
+      toxval:::bnec_asymptote(altered)$decreasing,
+      (1 - zi) * altered$family$linkinv(bot),
+      info = link
+    )
+  }
+})
+
+test_that("a zero-inflated count equation without bot has a zero limit", {
+  fit <- bayesnec_zero_inflated_poisson_ecxlin
+  pred <- toxval_predict(fit, resolution = 200)
+  far_data <- toxval:::bnec_grid(fit, 1e4)
+  far <- unname(brms::posterior_epred(
+    fit$fit,
+    newdata = far_data,
+    re_formula = NA
+  )[, 1])
+
+  expect_identical(
+    pred$asymptote[[1]]$decreasing,
+    rep(0, brms::ndraws(fit$fit))
+  )
+  expect_equal(pred$asymptote[[1]]$decreasing, far, tolerance = 1e-12)
+})
+
+test_that("relative EC10 uses the zero-inflated expected-curve limit per draw", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param
+  pred <- toxval_predict(fit, resolution = 200)
+  curve <- pred$curves[[1]]
+  x <- pred$x_vec
+  limit <- pred$asymptote[[1]]$decreasing
+  target <- curve[, 1] - 0.1 * (curve[, 1] - limit)
+  hand <- vapply(
+    seq_len(nrow(curve)),
+    function(i) {
+      j <- which(
+        curve[i, -ncol(curve)] >= target[i] &
+          curve[i, -1] < target[i]
+      )[1]
+      if (is.na(j)) {
+        return(NA_real_)
+      }
+      x[j] +
+        (target[i] - curve[i, j]) *
+          (x[j + 1] - x[j]) /
+          (curve[i, j + 1] - curve[i, j])
+    },
+    numeric(1)
+  )
+  current <- suppressWarnings(ecx(
+    fit,
+    type = "relative",
+    proportion = 0.1,
+    resolution = 200,
+    draws = TRUE
+  ))$draws[[1]]$value.draw
+
+  expect_equal(current, hand, tolerance = 1e-12)
+})
+
 test_that("toxval_predict on a bayesmanecfit takes each realisation's asymptote from its model", {
   fit <- bayesnec_manec_example
   pred <- toxval_predict(fit, resolution = 50)

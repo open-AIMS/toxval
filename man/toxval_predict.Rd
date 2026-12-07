@@ -162,7 +162,8 @@ Supply this only with a fitted model; a \link{toxval_pred} already has a grid.}
 \code{type = "relative"}, as a vector named \code{decreasing}, \code{increasing} or
 both. Each is the name of a non-linear parameter, such as
 \code{c(decreasing = "bot", increasing = "top")}, or a number on the response
-scale.}
+scale. A number is taken as the limit of the expected response and is not
+transformed.}
 
 \item{n_boot}{A whole number giving the number of parametric bootstrap
 replicates to draw.}
@@ -223,7 +224,18 @@ trial, so \code{control} and \code{reference} are proportions. The NSEC and ECx 
 not depend on the number of trials.
 
 \code{type = "relative"} needs \code{asymptote}, and is not supported for a
-multivariate fit.
+multivariate fit. A named asymptote is accepted for \code{bernoulli}, \code{beta},
+\code{beta_binomial}, \code{binomial}, \code{exgaussian}, \code{exponential}, \code{frechet},
+\code{gamma}, \code{gaussian}, \code{geometric}, \code{inverse.gaussian}, \code{negbinomial},
+\code{negbinomial2}, \code{poisson}, \code{skew_normal}, \code{student}, \code{von_mises}, \code{weibull},
+\code{hurdle_gamma}, zero-inflated Poisson, negative binomial, beta, binomial
+and beta-binomial, and zero-one-inflated beta. For the zero-inflated
+families, the limit is \code{(1 - zi) * mu}; for \code{hurdle_gamma} it is
+\code{(1 - hu) * mu}; for zero-one-inflated beta it is
+\code{zoi * coi + (1 - zoi) * mu}. These rules require constant auxiliary
+parameters per draw. Other families and fits with a data-dependent
+auxiliary parameter, rate denominator, truncation or autocorrelation
+need a numeric asymptote on the expected-response scale.
 
 \item \code{toxval_predict(drc)}: Method for a fit from \code{\link[drc:drm]{drc::drm()}}.
 Realisations are parametric bootstrap replicates, so results vary between
@@ -255,9 +267,11 @@ effects excluded. \code{x_var} is read from the \code{crf()} term if not supplie
 as \code{crf(log(x), ...)}, is reported in units of \code{x}, so \code{xform = exp} must
 not be supplied. A binomial or beta-binomial response is predicted at one
 trial, so its curve is a proportion. The asymptotes used by
-\code{type = "relative"} are the \code{bot} parameter on the response scale, or 0
-for an equation without one under a family bounded below, and 1 for a
-proportion. An asymptote is \code{NA} where the family has no such bound.
+\code{type = "relative"} are the limits of the expected response: the \code{bot}
+parameter on the response scale, or 0 for an equation without one under
+a family bounded below, and 1 for a proportion. For zero-inflated counts,
+the lower limit is multiplied by \code{1 - zi} per draw. An asymptote is \code{NA}
+where the family has no such bound.
 An \code{ogl()} term applies its population intercept to the lower asymptote.
 A control recorded at fitting is read in units of \code{x}, including for
 \code{crf(log(x))}.

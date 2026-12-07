@@ -570,7 +570,8 @@ The table below gives the summaries a user of each package would see: the
 model-averaged EC10, EC50 and NSEC of the set, and the NSEC and relative EC10
 of `ecx4param`, from `bayesnec::ecx()` and `bayesnec::nsec()` and from toxval,
 each at its defaults. For the relative EC10, `bayesnec::ecx(type = "relative")`
-measures the decline to the same fitted asymptote as toxval.
+measures the decline to the same fitted asymptote as toxval, because neither
+fit is zero-inflated.
 
 ```{r}
 #| label: comparison
