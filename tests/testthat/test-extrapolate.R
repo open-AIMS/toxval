@@ -210,7 +210,7 @@ test_that("glm, drc sets, grouped brms and model averages extend their grids", {
     drc_set = list(fit = drc_set, args = list(n_boot = 20, seed = 42)),
     grouped_brms = list(
       fit = brms_model_2,
-      args = list(x_var = "x", group_var = "z")
+      args = list(x_var = "x", group_var = "z", x_control = "shared")
     ),
     manec = list(fit = bayesnec_manec_example, args = list()),
     control = list(
@@ -221,9 +221,12 @@ test_that("glm, drc sets, grouped brms and model averages extend their grids", {
   for (name in names(fits)) {
     one <- fits[[name]]
     args <- c(list(one$fit, resolution = 20), one$args)
-    base <- do.call(toxval_predict, args)
+    base <- suppressWarnings(do.call(toxval_predict, args))
     upper <- max(base$x_vec) + 1
-    extended <- do.call(toxval_predict, c(args, list(extrapolate = upper)))
+    extended <- suppressWarnings(do.call(
+      toxval_predict,
+      c(args, list(extrapolate = upper))
+    ))
     expect_identical(
       extended$x_vec[seq_along(base$x_vec)],
       base$x_vec,

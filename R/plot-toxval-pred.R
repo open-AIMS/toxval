@@ -108,7 +108,10 @@ plot.toxval_pred <- function(
   )
   n <- length(prepared$curves)
   ncol <- plot_ncol(ncol, n)
-  plot_xlim <- plot_x_limits(xlim, prepared$curves[[1]]$x)
+  plot_xlim <- plot_x_limits(
+    xlim,
+    unlist(lapply(prepared$curves, `[[`, "x"), use.names = FALSE)
+  )
   visible <- plot_visible_marks(
     prepared$marks,
     plot_xlim
@@ -266,7 +269,7 @@ plot.toxval_pred <- function(
       }
     }
     if (!is.null(prepared$tested_end)) {
-      graphics::abline(v = prepared$tested_end, col = "grey40", lty = 3)
+      graphics::abline(v = prepared$tested_end[i], col = "grey40", lty = 3)
     }
   }
   if (draw_legend) {
@@ -465,7 +468,14 @@ autoplot.toxval_pred <- function(
   if (!is.null(prepared$tested_end)) {
     p <- p +
       ggplot2::geom_vline(
-        xintercept = prepared$tested_end,
+        data = data.frame(
+          xintercept = prepared$tested_end,
+          panel = factor(
+            levels(prepared$curves[[1]]$panel),
+            levels = levels(prepared$curves[[1]]$panel)
+          )
+        ),
+        ggplot2::aes(xintercept = xintercept),
         colour = "grey40",
         linetype = "dotted"
       )
@@ -766,12 +776,18 @@ prepare_toxval_plot <- function(
       call. = FALSE
     )
   }
-  xx <- xform(x$x_vec)
+  xx <- lapply(seq_along(x$curves), function(i) xform(curve_grid(x, i)))
   if (
-    !is.numeric(xx) ||
-      length(xx) != length(x$x_vec) ||
-      any(!is.finite(xx)) ||
-      any(diff(xx) <= 0)
+    any(vapply(
+      seq_along(xx),
+      function(i) {
+        !is.numeric(xx[[i]]) ||
+          length(xx[[i]]) != length(curve_grid(x, i)) ||
+          any(!is.finite(xx[[i]])) ||
+          any(diff(xx[[i]]) <= 0)
+      },
+      logical(1)
+    ))
   ) {
     stop("`xform` must give finite, increasing grid values.", call. = FALSE)
   }
@@ -807,7 +823,7 @@ prepare_toxval_plot <- function(
       na.rm = TRUE
     )
     data.frame(
-      x = xx,
+      x = xx[[i]],
       median = q[1, ],
       lower = q[2, ],
       upper = q[3, ],
@@ -880,12 +896,19 @@ prepare_toxval_plot <- function(
       settings <- attr(estimates[[i]], "settings")
       mismatch <- character()
       for (name in c("source_class", "resolution", "n_realisation")) {
-        if (!isTRUE(all.equal(settings[[name]], x$meta[[name]]))) {
+        expected <- if (name == "resolution") {
+          max(x$meta$resolution)
+        } else {
+          x$meta[[name]]
+        }
+        if (!isTRUE(all.equal(settings[[name]], expected))) {
           mismatch <- c(mismatch, name)
         }
       }
       expected_extrapolate <- if (is.null(x$meta$x_original_range)) {
         NULL
+      } else if (is.list(x$meta$x_range)) {
+        max(vapply(x$meta$x_range, `[[`, numeric(1), 2L))
       } else {
         x$meta$x_range[2]
       }
@@ -947,7 +970,7 @@ prepare_toxval_plot <- function(
     unmatched <- integer()
     outside <- which(
       is.finite(rows$estimate) &
-        (rows$estimate < min(xx) | rows$estimate > max(xx))
+        (rows$estimate < min(unlist(xx)) | rows$estimate > max(unlist(xx)))
     )
     if (length(outside)) {
       warning(
@@ -982,7 +1005,7 @@ prepare_toxval_plot <- function(
         next
       }
       for (j in matched) {
-        end <- max(xx)
+        end <- max(xx[[j]])
         censored_limit <- is.finite(row$conf.high) &&
           abs(row$conf.high - end) <= 1e-8 * max(1, abs(end)) &&
           isTRUE(row$censored > 0)
@@ -1011,7 +1034,15 @@ prepare_toxval_plot <- function(
     }
   }
   tested_end <- if (!is.null(x$meta$x_original_range)) {
-    xform(x$meta$x_original_range[2])
+    if (is.list(x$meta$x_original_range)) {
+      vapply(
+        x$meta$x_original_range,
+        function(range) xform(range[2]),
+        numeric(1)
+      )
+    } else {
+      rep(xform(x$meta$x_original_range[2]), length(x$curves))
+    }
   } else {
     NULL
   }
@@ -1030,5 +1061,6 @@ utils::globalVariables(c(
   "limit",
   "estimate",
   "label",
+  "xintercept",
   "reference"
 ))

@@ -81,21 +81,23 @@ compute_ecx <- function(
 
   rows <- lapply(seq_along(pred$curves), function(i) {
     upper <- response_upper_bound(pred$meta, pred$keys, i)
+    grid <- curve_grid(pred, i)
+    original_range <- curve_meta(pred$meta, i)$x_original_range
     # row names would carry through to every per-realisation vector
     curve <- unname(pred$curves[[i]])
-    range_curve <- if (is.null(pred$meta$x_original_range)) {
+    range_curve <- if (is.null(original_range)) {
       curve
     } else {
-      curve[, pred$x_vec <= pred$meta$x_original_range[2], drop = FALSE]
+      curve[, grid <= original_range[2], drop = FALSE]
     }
-    control <- curve[, 1]
+    control <- if (is.null(pred$control)) curve[, 1] else pred$control[[i]]
     by_type <- lapply(type, function(one_type) {
       asymptote <- curve_asymptote(pred, one_type, i)
       if (one_type == "relative") {
         warn_models_without_asymptote(asymptote, pred$meta$draw_model)
       }
       no_span <- if (one_type == "range") {
-        no_span_by_direction(range_curve, one_type, upper)
+        no_span_by_direction(range_curve, one_type, upper, control = control)
       } else {
         list(
           decreasing = rep(FALSE, nrow(curve)),
@@ -109,12 +111,13 @@ compute_ecx <- function(
           one_type,
           upper,
           reference,
-          asymptote
+          asymptote,
+          control = control
         )
         draws <- lapply(directions(), function(direction) {
           crossings_by_row(
             curve,
-            pred$x_vec,
+            grid,
             references[[direction]],
             direction
           )
@@ -193,14 +196,16 @@ compute_nsec <- function(
 
   rows <- lapply(seq_along(pred$curves), function(i) {
     upper <- response_upper_bound(pred$meta, pred$keys, i)
+    grid <- curve_grid(pred, i)
+    original_range <- curve_meta(pred$meta, i)$x_original_range
     # row names would carry through to every per-realisation vector
     curve <- unname(pred$curves[[i]])
-    range_curve <- if (is.null(pred$meta$x_original_range)) {
+    range_curve <- if (is.null(original_range)) {
       curve
     } else {
-      curve[, pred$x_vec <= pred$meta$x_original_range[2], drop = FALSE]
+      curve[, grid <= original_range[2], drop = FALSE]
     }
-    control <- curve[, 1]
+    control <- if (is.null(pred$control)) curve[, 1] else pred$control[[i]]
     # a realisation with no finite control, such as a bootstrap draw outside
     # the parameter space, has no place in the reference; it is excluded in
     # the summary, as in `compute_ecx()`
@@ -222,7 +227,7 @@ compute_nsec <- function(
     draws <- lapply(directions(), function(direction) {
       crossings_by_row(
         curve,
-        pred$x_vec,
+        grid,
         reference_by_row[[direction]],
         direction
       )
@@ -247,7 +252,8 @@ compute_nsec <- function(
         reference_by_row,
         one_type,
         upper,
-        asymptote
+        asymptote,
+        control = control
       )
       dplyr::bind_cols(
         keys_by_direction(pred$keys, i),
@@ -556,9 +562,14 @@ curve_family <- function(family, keys, i) {
 #'   value per realisation.
 #'
 #' @noRd
-reference_span <- function(curve, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
-  span <- span_extent(curve, type, upper, asymptote)
+reference_span <- function(
+  curve,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
+  span <- span_extent(curve, type, upper, asymptote, control)
   lapply(span, function(x) {
     x[no_span(x, control)] <- NA_real_
     x
@@ -577,15 +588,25 @@ reference_span <- function(curve, type, upper, asymptote = NULL) {
 #'   value per realisation.
 #'
 #' @noRd
-no_span_by_direction <- function(curve, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
-  span <- span_extent(curve, type, upper, asymptote)
+no_span_by_direction <- function(
+  curve,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
+  span <- span_extent(curve, type, upper, asymptote, control)
   lapply(span, no_span, control = control)
 }
 
 #' @noRd
-span_extent <- function(curve, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
+span_extent <- function(
+  curve,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
   increasing_absolute <- if (is.finite(upper)) {
     upper - control
   } else {
@@ -635,7 +656,8 @@ ecx_reference <- function(
   type,
   upper,
   reference = NULL,
-  asymptote = NULL
+  asymptote = NULL,
+  control = curve[, 1]
 ) {
   n <- nrow(curve)
   if (type == "direct") {
@@ -644,8 +666,7 @@ ecx_reference <- function(
       increasing = rep(reference, n)
     ))
   }
-  control <- curve[, 1]
-  span <- reference_span(curve, type, upper, asymptote)
+  span <- reference_span(curve, type, upper, asymptote, control)
   list(
     decreasing = control - span$decreasing * proportion,
     increasing = control + span$increasing * proportion
@@ -663,9 +684,15 @@ ecx_reference <- function(
 #' @inheritParams reference_span
 #'
 #' @noRd
-ecnsec_value <- function(curve, reference, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
-  span <- reference_span(curve, type, upper, asymptote)
+ecnsec_value <- function(
+  curve,
+  reference,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
+  span <- reference_span(curve, type, upper, asymptote, control)
   list(
     decreasing = (control - reference[["decreasing"]]) / span$decreasing,
     increasing = (reference[["increasing"]] - control) / span$increasing

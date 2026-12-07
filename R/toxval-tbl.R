@@ -16,9 +16,17 @@ new_toxval <- function(x, meta) {
   chk::chk_data(x)
   chk::chk_list(meta)
   settings <- meta[settings_required()]
+  if (length(settings$resolution) > 1L) {
+    settings$curve_resolution <- settings$resolution
+    settings$resolution <- max(settings$resolution)
+  }
   if (!is.null(meta$x_original_range)) {
-    settings$original_resolution <- meta$x_original_resolution
-    settings$extrapolate <- meta$x_range[2]
+    settings$original_resolution <- max(meta$x_original_resolution)
+    settings$extrapolate <- if (is.list(meta$x_range)) {
+      max(vapply(meta$x_range, `[[`, numeric(1), 2L))
+    } else {
+      meta$x_range[2]
+    }
   }
   x <- tibble::new_tibble(
     x,

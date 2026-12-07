@@ -540,10 +540,10 @@ test_that("toxval_predict on a bayesnecfit errors on a different x_var", {
   )
 })
 
-test_that("toxval_predict on a bayesnecfit errors when group_var is supplied", {
+test_that("toxval_predict on a bayesnecfit rejects an absent group_var", {
   expect_error(
     toxval_predict(bnec_model_1, group_var = "g"),
-    "`group_var` must be NULL for a 'bayesnecfit', which has one curve",
+    "`group_var` must name a column of the data in `object`",
     fixed = TRUE
   )
 })
@@ -853,10 +853,10 @@ test_that("toxval_predict refuses a bayesmanecfit with a two-part family", {
   )
 })
 
-test_that("toxval_predict on a bayesmanecfit errors when group_var is supplied", {
+test_that("toxval_predict on a bayesmanecfit rejects an absent group_var", {
   expect_error(
     toxval_predict(bayesnec_manec_example, group_var = "g"),
-    "`group_var` must be NULL for a 'bayesmanecfit', which has one curve",
+    "`group_var` must name a column of the data in `object`",
     fixed = TRUE
   )
 })
@@ -1051,36 +1051,42 @@ test_that("an ogl population intercept changes the asymptote with the curve", {
     } else {
       bot * exp(offset) / (1 - bot + bot * exp(offset))
     }
-    expect_equal(pred$asymptote[[1]]$decreasing, expected, info = link)
-
-    far_data <- toxval:::bnec_grid(fit, 1e4)
-    curve_limit <- unname(brms::posterior_epred(
-      fit$fit,
-      newdata = far_data,
-      re_formula = NA
-    )[, 1])
     expect_equal(
-      pred$asymptote[[1]]$decreasing,
-      curve_limit,
-      tolerance = 1e-12,
+      toxval:::bnec_asymptote(fit$fit)$decreasing,
+      expected,
       info = link
     )
 
+    spec <- toxval:::observed_level_spec(fit$fit, fit$fit$data, "x")
+    for (i in seq_len(nrow(spec$combinations))) {
+      far_data <- toxval:::bnec_grid(fit, 1e4)
+      far_data$g <- spec$combinations$g[i]
+      curve_limit <- unname(brms::posterior_epred(
+        fit$fit,
+        newdata = far_data,
+        re_formula = spec$re_formula
+      )[, 1])
+      expect_equal(
+        pred$asymptote[[i]]$decreasing,
+        curve_limit,
+        tolerance = 1e-12,
+        info = paste(link, i)
+      )
+    }
     actual <- suppressWarnings(ecx(
       fit,
       type = "relative",
-      proportion = 0.1,
       resolution = 200,
-      draws = TRUE
-    ))$draws[[1]]$value.draw
-    pred$asymptote[[1]]$decreasing <- curve_limit
-    from_limit <- suppressWarnings(ecx(
+      draws = TRUE,
+      pool = "none"
+    ))
+    from_prediction <- suppressWarnings(ecx(
       pred,
       type = "relative",
-      proportion = 0.1,
-      draws = TRUE
-    ))$draws[[1]]$value.draw
-    expect_equal(actual, from_limit, tolerance = 1e-12, info = link)
+      draws = TRUE,
+      pool = "none"
+    ))
+    expect_equal(actual$draws, from_prediction$draws, info = link)
   }
 })
 
@@ -1092,7 +1098,7 @@ test_that("an unrecognised ogl formula supplies no relative asymptote", {
   expect_true(all(is.na(unlist(asymptote))))
 
   pred <- toxval_predict(fit, resolution = 50)
-  pred$asymptote[[1]] <- asymptote
+  pred$asymptote <- rep(list(asymptote), length(pred$asymptote))
   expect_error(
     suppressWarnings(ecx(pred, type = "relative")),
     "must not be 'relative' when `object` supplies no asymptote"

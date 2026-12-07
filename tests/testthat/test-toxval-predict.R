@@ -235,18 +235,15 @@ test_that("toxval_predict returns different curves for different groups", {
   expect_false(identical(result$curves[[1]], result$curves[[2]]))
 })
 
-test_that("toxval_predict errors when group_var is only a group-level effect", {
-  # brms_model_6 is `y ~ log(x) + (1 | z)`; with group-level effects
-  # marginalised both levels of z would get the same curve
-  expect_error(
-    toxval_predict(
-      brms_model_6,
-      x_var = "x",
-      group_var = "z",
-      resolution = 6
-    ),
-    "Group-level effects are marginalised; `group_var` must be fitted as a population-level effect in `object` to give one curve per level."
+test_that("toxval_predict reads a spanning group-level effect", {
+  result <- toxval_predict(
+    brms_model_6,
+    x_var = "x",
+    group_var = "z",
+    resolution = 6
   )
+  expect_equal(as.character(result$keys$group), c("z=1", "z=2"))
+  expect_false(identical(result$curves[[1]], result$curves[[2]]))
 })
 
 test_that("toxval_predict gives one curve per response for a multivariate brmsfit", {

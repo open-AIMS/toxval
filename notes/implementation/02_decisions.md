@@ -329,6 +329,9 @@ fits the group as a population-level effect. A `group_var` that enters the model
 only through a group-level term is an error, because every level would receive
 the same curve.
 
+Amended by T53 for a group-level term that spans concentrations. A term nested
+within concentration still has every deviation set to zero.
+
 ## T17 — the predictor of a `drc` fit (#59)
 
 Settled 2026-10-09 (RF). Stated in full in `REFACTOR-claude.md` §3.7.
@@ -993,6 +996,8 @@ A grouped fit keeps one control concentration for every curve, the lowest
 across all the data. Giving each curve its own `x_vec` and `x_control` changes
 the `toxval_pred` contract and is decided separately.
 
+T53 decides the separate per-curve grid and control contract.
+
 Before, the control was read at the first grid value, which is `x_range[1]`
 when `x_range` is supplied, while T21 placed realisations at the lowest
 concentration in the data. On `LL.4()` fitted to `drc::ryegrass`,
@@ -1009,15 +1014,20 @@ Settled 2026-10-30 (RF), with `bayesnec` decision D46, which closed bayesnec
 
 `bayesnec` keeps its own `ecx()`, `nsec()` and `ecnsec()` and does not import
 `toxval`, so the two packages compute the same endpoints independently. For a
-`bayesnecfit` or `bayesmanecfit`, and for `nsec()` on a `brmsfit` or `drc` fit,
-they are to return the same estimates under matching options. Where a default or
-the shape of the output differs, the difference is recorded: `ecx()` and `nsec()`
-here return the increasing direction as a separate row (T10).
+`bayesnecfit` or `bayesmanecfit`, they are to return the same estimates under
+matching options. `bayesnec` no longer estimates `nsec()` on a `brmsfit` or
+`drc` fit, so that comparison has lapsed. Where a default or the shape of the
+output differs, the difference is recorded: `ecx()` and `nsec()` here return
+the increasing direction as a separate row (T10).
 ~~The predictor scale is open on #82.~~ Amended by T48. On 2026-10-31 RF limited the comparison to a change that
 edits `ecx()` or `nsec()` in either package, `nec()` or `ecnsec()` in
 `bayesnec`, or a function they call, and that changes a value they return for
 the same fitted object. Such a change is compared with the other package before
 it merges, and no other change is. `CLAUDE.md` §2 gives the check.
+
+Both packages read each observed level of a grouping that spans
+concentrations, with its own deviation and control, before pooling the levels
+(T53).
 
 On 2026-10-29 paired NSEC draws from the two packages agreed on a model-averaged
 fixture and on a heavily censored `brmsfit`. By then `bayesnec` had adopted T21
@@ -1155,8 +1165,9 @@ weighted mean of the groups' effects at their own NSECs after T47's
 zero-at-control and `range` censoring rules. For `"mean_curve"`, each draw's
 response curves, controls and, under `relative`, asymptotes are averaged before
 the estimate is found. Its NSEC reference is the quantile of the averaged
-controls. All three methods use T41's common grid; `range` keeps the original
-span and `extrapolate` extends the crossing search.
+controls. T53 replaces the common grid for levels with different tested
+ranges. `range` keeps the original span and `extrapolate` extends the crossing
+search.
 
 ## T50 — syntax of the vignettes and case studies (#129)
 
@@ -1219,6 +1230,37 @@ curve. The explicit value measures the increase against the control, as in the
 published relative-deviation definition (US EPA BMDS, EFSA 2022 and OECD No.
 54). A response whose trials are a ceiling, such as larvae offered, retains
 extra risk under the default. This resolves the edge case recorded in T26.
+
+## T53 Observed levels and per-curve controls
+
+Settled 2026-11-05 and amended 2026-12-04 (RF, #98); the warning for a
+shared control comes from #80. A group-level term spans concentrations when
+any observed level has more than one concentration. Otherwise it is nested
+within concentration and its deviations stay at zero. When several terms span,
+the observed combinations are the levels. A combination observed at only one
+concentration is excluded from estimation and named in a message. A spanning
+level's prediction includes its own deviations and sets any nested term to
+zero. Under `type = "relative"`, its asymptote includes the same deviations
+and the `ogl()` intercept. For a zero-inflated count family it is multiplied
+by `1 - zi`.
+
+Without `group_var`, observed levels are pooled by `"mixture"` by default,
+weighted by fitted observation counts. An explicit spanning `group_var` with
+`pool = "none"` returns one result per observed level; a nested `group_var`
+errors because its level has no concentration-response curve. For a
+population-level `group_var`, each group gets a mixture over its own observed
+levels and the outer default remains `"none"`. Under `"own"`, a pooled
+realisation beyond the narrowest bound of the levels' grids is censored at
+that bound before the realisations are ranked.
+
+`x_control = "own"` is the default for every method with several curves and
+starts each curve at its own lowest observed concentration, or its recorded
+control in a `bnec()` fit. `"shared"` starts all curves at the lowest of those
+controls; a number sets their common control explicitly. The latter two warn,
+naming groups with no observation at that concentration. A `toxval_pred` can
+hold an `x_vec` and `meta$x_control` per curve, with the constructor checks
+applied per curve. An object under the former single-grid contract remains
+valid.
 
 ## Still to decide
 

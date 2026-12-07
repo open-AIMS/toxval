@@ -12,11 +12,16 @@
 #'   where the class of `object` records which of its variables is the
 #'   predictor. Each method states whether it accepts `NULL`.
 #' @param group_var A string naming the grouping variable in `object`, or `NULL`
-#'   for a single curve.
-#' @param pool One of `"none"` (the default), `"mixture"`, `"mean_estimate"`
-#'   or `"mean_curve"`. A method other than `"none"` requires `group_var`.
-#'   Supported grouped inputs are a `brmsfit`, `drc` or `glm` fit, a list of
-#'   `drc` fits, or a [toxval_pred]. Groups are weighted by their number of
+#'   for its default curve or mixture of observed levels.
+#' @param pool One of `"none"`, `"mixture"`, `"mean_estimate"` or
+#'   `"mean_curve"`. `"none"` is the default for population groups; an
+#'   observed level of a spanning group-level term defaults to `"mixture"`.
+#'   A population-level `group_var` first mixes the observed levels within
+#'   each population group, then applies the requested `pool` across groups.
+#'   A method other than `"none"` requires fitted groups or observed levels.
+#'   Supported grouped inputs are a `brmsfit`,
+#'   `drc`, `glm` or `bayesnec` fit, a list of `drc` fits, or a [toxval_pred].
+#'   Groups are weighted by their number of
 #'   fitted observations. A prediction object made by [toxval_predict()]
 #'   includes these counts; a custom `toxval_pred` needs named counts in
 #'   `meta$group_counts`. See [ecx()] and [nsec()] for the estimands.
@@ -37,10 +42,15 @@
 #'   unchanged. For an inline
 #'   transformed `bayesnec` predictor, nodes are appended on the fitted scale.
 #'   Supply this only with a fitted model; a [toxval_pred] already has a grid.
-#' @param x_control A number, the control concentration, at which the control
-#'   response is predicted and the grid starts, or `NULL` for the control
-#'   recorded at fitting by a `bayesnec` fit, if present, and otherwise the
-#'   lowest predictor value in the data. A value outside the data range warns.
+#' @param x_control `"own"` (the default, also selected by `NULL`) starts each
+#'   curve at its own lowest observed concentration, or at the control
+#'   recorded when a `bayesnec` fit was made. `"shared"` starts every curve
+#'   at the lowest of those controls. A finite number sets one control
+#'   concentration for all curves. An observed level under `"own"` ends at
+#'   its own highest tested concentration; a population group retains the
+#'   fit's highest concentration. A shared or numeric control without an
+#'   observation in a group warns and names that group. A control outside
+#'   the data range also warns.
 #' @param draws A flag. If `TRUE`, a `draws` list column holds the
 #'   per-realisation values of each row.
 #' @param prob_vals A numeric vector of the central, lower and upper quantiles

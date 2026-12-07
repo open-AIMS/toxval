@@ -149,6 +149,93 @@ test_that("mean estimate censors a draw where any group is censored", {
   expect_true(all(is.infinite(out$draws[[1]]$value.draw)))
 })
 
+test_that("mean estimate excludes opposite-end draws and explains them", {
+  low <- 0:10
+  high <- 6:10
+  pred <- new_toxval_pred(
+    curves = list(
+      rbind(10 - low, 10 - 5 * low / 8),
+      rbind(10 - (high - 6), 10 - 2.5 * (high - 6))
+    ),
+    keys = data.frame(group = factor(c("A", "B"))),
+    x_vec = list(low, high),
+    meta = list(
+      source_class = "brmsfit",
+      x_var = "x",
+      group_var = "group",
+      multi_var = NULL,
+      resolution = c(11L, 5L),
+      x_range = list(range(low), range(high)),
+      x_control = c(0, 6),
+      family = "gaussian",
+      realisation = "draws",
+      n_realisation = 2L,
+      seed = NULL,
+      group_counts = c(A = 1, B = 1)
+    )
+  )
+  expect_warning(
+    out <- ecx(
+      pred,
+      pool = "mean_estimate",
+      type = "direct",
+      reference = 5,
+      draws = TRUE
+    ),
+    "censored at opposite ends"
+  )
+  expect_equal(out$excluded[1], 0.5)
+  expect_equal(out$estimate[1], 8)
+  expect_identical(out$draws[[1]]$value.draw, c(NA_real_, 8))
+})
+
+test_that("grouped drc mean estimate keeps uncrossed NSEC as NA", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(
+    DryMatter ~ Dose,
+    curveid = Herbicide,
+    data = drc::S.alba,
+    fct = drc::LL.4()
+  )
+  pred <- toxval_predict(
+    fit,
+    group_var = "Herbicide",
+    resolution = 40,
+    n_boot = 50,
+    seed = 1
+  )
+  from_fit <- nsec(
+    fit,
+    group_var = "Herbicide",
+    resolution = 40,
+    n_boot = 50,
+    seed = 1,
+    pool = "mean_estimate"
+  )
+  from_pred <- nsec(pred, pool = "mean_estimate")
+  expect_equal(from_fit$estimate, c(19.5017539686915, NA_real_))
+  expect_equal(from_pred$estimate, from_fit$estimate)
+})
+
+test_that("grouped brms mean estimate keeps uncrossed NSEC as NA", {
+  pred <- toxval_predict(
+    brms_model_4,
+    x_var = "x",
+    group_var = "herbicide",
+    resolution = 40
+  )
+  from_fit <- nsec(
+    brms_model_4,
+    x_var = "x",
+    group_var = "herbicide",
+    resolution = 40,
+    pool = "mean_estimate"
+  )
+  from_pred <- nsec(pred, pool = "mean_estimate")
+  expect_equal(from_fit$estimate, c(-0.541967039212754, NA_real_))
+  expect_equal(from_pred$estimate, from_fit$estimate)
+})
+
 test_that("mean curve uses the averaged controls for its NSEC reference", {
   x <- 0:10
   a <- c(10, 12, 14, 16) - outer(c(1, 2, 1, 2), x)
@@ -187,6 +274,42 @@ test_that("mean curve uses the averaged controls for its NSEC reference", {
     mean_estimate$draws[[1]]$ecnsec.draw,
     (group_draws$draws[[1]]$ecnsec.draw + group_draws$draws[[3]]$ecnsec.draw) /
       2
+  )
+})
+
+test_that("mean-curve interpolation retains a fitted predictor axis", {
+  full <- exp(seq(-2, 0, length.out = 20))
+  short <- full[-1]
+  attr(full, "fitted_axis") <- list(values = log(full), inverse = base::exp)
+  attr(short, "fitted_axis") <- list(values = log(short), inverse = base::exp)
+  pred <- new_toxval_pred(
+    curves = list(
+      matrix(rep(10 - log(full), each = 2), nrow = 2),
+      matrix(rep(10 - log(short), each = 2), nrow = 2)
+    ),
+    keys = data.frame(group = factor(c("A", "B"))),
+    x_vec = list(full, short),
+    meta = list(
+      source_class = "brmsfit",
+      x_var = "x",
+      group_var = "g",
+      multi_var = NULL,
+      resolution = c(20L, 19L),
+      x_range = list(range(full), range(short)),
+      x_control = c(full[1], short[1]),
+      x_axis = "fitted",
+      family = "gaussian",
+      realisation = "draws",
+      n_realisation = 2L,
+      seed = NULL,
+      group_counts = c(A = 1, B = 1)
+    )
+  )
+  averaged <- toxval:::pool_mean_curve(pred, c(1, 1))
+  expect_false(is.null(attr(averaged$x_vec, "fitted_axis")))
+  expect_s3_class(
+    ecx(pred, pool = "mean_curve", type = "direct", reference = 10.5),
+    "toxval"
   )
 })
 

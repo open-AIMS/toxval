@@ -9,19 +9,19 @@
 #' replicates for a frequentist one. A bootstrap replicate is drawn from a
 #' multivariate normal with the coefficients as its mean and their covariance.
 #'
-#' Supply `group_var` to get one curve per level rather than a single curve.
-#' The curves follow the order of the levels of a factor, and otherwise their
-#' sorted order. Each method states what `group_var` must name.
+#' A spanning group-level term gives one curve per observed level even without
+#' `group_var`. Otherwise, supply `group_var` to get one curve per group. The
+#' curves follow the order of factor levels, and otherwise their sorted order.
+#' Each method states what `group_var` must name.
 #'
 #' The grid starts at the control concentration, where the control response is
 #' predicted, and every reference, ECx and NSEC is measured from that response.
-#' An explicit `x_control` sets the control concentration. Without one, a
-#' `bayesnec` fit uses its recorded control if present. When no control was
-#' recorded, the lowest predictor value in the data is used. Use `x_control`,
-#' for example, to name 0 for a predictor measured as the reduction from an
-#' ambient level.
-#' A value outside the range of the data warns. A grouped fit has one control
-#' concentration for every curve.
+#' `x_control = "own"`, the default, starts each group or observed level at
+#' its lowest fitted concentration. A `bayesnec` fit uses a control recorded at
+#' fitting when present. `"shared"` uses the lowest of these controls, and a
+#' number sets one concentration for all curves. A shared control without an
+#' observation in a group warns and names that group. A numeric control can
+#' name 0 for a predictor measured as the reduction from an ambient level.
 #' For a `bayesnec` fit with an inline predictor transformation in `crf()`,
 #' the grid is evenly spaced on the fitted scale and has exact recorded-scale
 #' endpoints. If a transformed endpoint is not finite, the recorded grid is
@@ -58,7 +58,7 @@ toxval_predict <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 ) {
   chk_x_var(x_var)
@@ -93,7 +93,7 @@ toxval_predict.default <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 ) {
   chk::abort_chk(
@@ -105,10 +105,12 @@ toxval_predict.default <- function(
 }
 
 #' @describeIn toxval_predict Method for a [brms::brmsfit]. Realisations are
-#'   the posterior draws, with group-level effects excluded. `x_var` is
-#'   required. `group_var` must name a population-level effect; a variable
-#'   that appears only in a group-level term, such as `site` in
-#'   `y ~ x + (1 | site)`, is an error.
+#'   posterior draws. A group-level term whose levels span concentrations gives
+#'   one curve per observed level, including its deviation. A level observed
+#'   at one concentration has no curve and is excluded with a message. Terms
+#'   nested within concentration are set to zero. `x_var` is required.
+#'   `group_var` may name a spanning grouping or a population-level effect;
+#'   a nested grouping is refused.
 #'
 #'   A multivariate fit gives one curve per response, named as `brms` names
 #'   them, for example `spsurvival` for a column `sp_survival`.
@@ -147,7 +149,7 @@ toxval_predict.brmsfit <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   asymptote = NULL
 ) {
@@ -160,12 +162,70 @@ toxval_predict.brmsfit <- function(
   }
   responses <- brms_responses(object)
   chk_brms_asymptote(asymptote, object, responses)
-
-  base_grid <- predict_grid(x_range, data[[x_var]], resolution, x_control)
-  x_vec <- extend_prediction_grid(base_grid, extrapolate)
-  curve_set <- brms_curves(object, x_vec, x_var, group_var, responses)
+  group_term <- !is.null(group_var) &&
+    any(vapply(
+      fitted_group_terms(object),
+      function(term) group_var %in% all.vars(term),
+      logical(1)
+    ))
+  population_term <- !is.null(group_var) &&
+    group_var %in% brms_population_vars(object)
+  if (!is.null(group_var) && !group_term && !population_term) {
+    chk::abort_chk(
+      "`group_var` is not in a population-level or group-level term of the fitted formula."
+    )
+  }
+  spec <- observed_level_spec(object, data, x_var)
+  if (
+    !is.null(spec) && !is.null(group_var) && !group_var %in% spec$group_vars
+  ) {
+    spec <- observed_level_spec(object, data, x_var, group_var)
+  }
+  if (!is.null(spec) && !is.null(responses$names)) {
+    chk::abort_chk(
+      "A multivariate `brmsfit` with a group-level term spanning concentrations cannot yet predict its observed levels; fit the responses separately."
+    )
+  }
+  if (
+    is.null(spec) &&
+      !is.null(group_var) &&
+      group_term &&
+      !population_term
+  ) {
+    chk::abort_chk(
+      "`group_var` is nested within concentration: each level was observed at only one concentration and has no curve of its own."
+    )
+  }
+  if (!is.null(spec)) {
+    note_excluded_levels(spec)
+  }
+  base_grid <- if (is.null(spec)) {
+    group_prediction_grids(
+      data,
+      x_var,
+      group_var,
+      x_range,
+      resolution,
+      x_control
+    )
+  } else {
+    observed_level_grids(spec, data[[x_var]], x_range, resolution, x_control)
+  }
+  x_vec <- if (is.list(base_grid)) {
+    lapply(base_grid, extend_prediction_grid, extrapolate)
+  } else {
+    extend_prediction_grid(base_grid, extrapolate)
+  }
+  curve_set <- brms_curves(object, x_vec, x_var, group_var, responses, spec)
   chk_defined_grid(curve_set$curves, x_vec)
-  chk_population_level(curve_set$curves, max(1L, length(responses$names)))
+  if (is.null(spec)) {
+    nested <- group_term && !population_term
+    chk_population_level(
+      curve_set$curves,
+      max(1L, length(responses$names)),
+      nested
+    )
+  }
 
   new_toxval_pred(
     curves = curve_set$curves,
@@ -178,7 +238,8 @@ toxval_predict.brmsfit <- function(
       x_var,
       group_var,
       responses$trials_var,
-      nrow(curve_set$curves[[1]])
+      nrow(curve_set$curves[[1]]),
+      spec
     ),
     meta = c(
       build_meta(
@@ -186,14 +247,39 @@ toxval_predict.brmsfit <- function(
         x_vec = x_vec,
         x_var = x_var,
         curves = curve_set$curves,
-        group_var = group_var,
+        group_var = if (is.null(spec)) {
+          group_var
+        } else if (is.null(group_var)) {
+          paste(spec$group_vars, collapse = ":")
+        } else {
+          group_var
+        },
         multi_var = responses$names,
         realisation = "draws",
         family = responses$family,
-        group_counts = fitted_group_counts(
-          if (is.null(group_var)) NULL else object$data[[group_var]],
-          curve_set$keys
-        )
+        group_counts = if (is.null(spec)) {
+          fitted_group_counts(
+            if (is.null(group_var)) NULL else object$data[[group_var]],
+            curve_set$keys
+          )
+        } else {
+          stats::setNames(as.numeric(spec$counts), spec$labels)
+        },
+        observed_levels = !is.null(spec),
+        population_group = if (
+          !is.null(spec) && !is.null(spec$population_var)
+        ) {
+          as.character(spec$combinations[[spec$population_var]])
+        } else {
+          NULL
+        },
+        population_owner = if (
+          !is.null(spec) && !is.null(spec$population_var)
+        ) {
+          population_level_owners(spec, nrow(curve_set$curves[[1]]))
+        } else {
+          NULL
+        }
       ),
       list(trials_var = responses$trials_var)
     )
@@ -224,7 +310,7 @@ toxval_predict.drc <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
@@ -251,8 +337,35 @@ toxval_predict.drc <- function(
     chk_var_in_data(group_var, data, "group_var")
   }
 
-  base_grid <- predict_grid(x_range, data[[x_var]], resolution, x_control)
-  x_vec <- extend_prediction_grid(base_grid, extrapolate)
+  grid_data <- if (is.null(group_var)) {
+    data
+  } else {
+    data.frame(.x = data[[x_var]], .group = object$dataList$curveid)
+  }
+  base_grid <- if (is.null(group_var)) {
+    group_prediction_grids(
+      grid_data,
+      x_var,
+      NULL,
+      x_range,
+      resolution,
+      x_control
+    )
+  } else {
+    group_prediction_grids(
+      grid_data,
+      ".x",
+      ".group",
+      x_range,
+      resolution,
+      x_control
+    )
+  }
+  x_vec <- if (is.list(base_grid)) {
+    lapply(base_grid, extend_prediction_grid, extrapolate)
+  } else {
+    extend_prediction_grid(base_grid, extrapolate)
+  }
   curve_set <- drc_curves(object, x_vec, group_var, n_boot, seed)
   chk_defined_grid(curve_set$curves, x_vec)
 
@@ -301,7 +414,7 @@ toxval_predict.glm <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
@@ -322,8 +435,19 @@ toxval_predict.glm <- function(
   chk_glm_terms(object, x_var, group_var, recovered$constants)
   chk_glm_data_match(object, data)
 
-  base_grid <- predict_grid(x_range, data[[x_var]], resolution, x_control)
-  x_vec <- extend_prediction_grid(base_grid, extrapolate)
+  base_grid <- group_prediction_grids(
+    data,
+    x_var,
+    group_var,
+    x_range,
+    resolution,
+    x_control
+  )
+  x_vec <- if (is.list(base_grid)) {
+    lapply(base_grid, extend_prediction_grid, extrapolate)
+  } else {
+    extend_prediction_grid(base_grid, extrapolate)
+  }
   curve_set <- glm_curves(object, data, x_vec, x_var, group_var, n_boot, seed)
   chk_defined_grid(curve_set$curves, x_vec)
 
@@ -532,7 +656,8 @@ glm_curves <- function(object, data, x_vec, x_var, group_var, n_boot, seed) {
   groups <- if (is.null(group_var)) NULL else group_levels(data[[group_var]])
   tt <- stats::delete.response(stats::terms(object))
   curves <- lapply(seq_len(max(1L, length(groups))), function(i) {
-    newdata <- stats::setNames(data.frame(x_vec), x_var)
+    grid <- if (is.list(x_vec)) x_vec[[i]] else x_vec
+    newdata <- stats::setNames(data.frame(grid), x_var)
     if (!is.null(group_var)) {
       newdata[[group_var]] <- groups[i]
     }
@@ -551,9 +676,10 @@ glm_curves <- function(object, data, x_vec, x_var, group_var, n_boot, seed) {
 
 #' @describeIn toxval_predict Method for a single fit from
 #'   `bayesnec::bnec()`, of class `bayesnecfit`, which requires `bayesnec` to
-#'   be installed. Realisations are the posterior draws, with group-level
-#'   effects excluded. `x_var` is read from the `crf()` term if not supplied.
-#'   `group_var` must be `NULL`. A predictor transformed inside `crf()`, such
+#'   be installed. Realisations are posterior draws, including the deviations
+#'   of observed levels that span concentrations. `x_var` is read from the
+#'   `crf()` term if not supplied. `group_var` may name a spanning grouping.
+#'   A predictor transformed inside `crf()`, such
 #'   as `crf(log(x), ...)`, is reported in units of `x`, so `xform = exp` must
 #'   not be supplied. A binomial or beta-binomial response is predicted at one
 #'   trial, so its curve is a proportion. The asymptotes used by
@@ -575,16 +701,58 @@ toxval_predict.bayesnecfit <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 ) {
   chk_dots_unused(..., source = "`bayesnecfit`")
   check_bayesnec_installed(object)
   chk_bayesnec_supported(object)
-  chk_no_group_var(group_var, object)
-
   data <- object$fit$data
   x_var <- bnec_x_var(object$bayesnecformula, data, x_var)
+  if (!is.null(group_var)) {
+    chk_var_in_data(group_var, data, "group_var")
+    if (
+      !group_var %in% brms_population_vars(object$fit) &&
+        !any(vapply(
+          fitted_group_terms(object$fit),
+          function(term) {
+            group_var %in% all.vars(term)
+          },
+          logical(1)
+        ))
+    ) {
+      chk::abort_chk(
+        "`group_var` is not in a population-level or group-level term of the fitted formula."
+      )
+    }
+  }
+  if (is.null(object$observed_group)) {
+    spec <- observed_level_spec(object$fit, data, x_var)
+    if (
+      !is.null(spec) && !is.null(group_var) && !group_var %in% spec$group_vars
+    ) {
+      spec <- observed_level_spec(object$fit, data, x_var, group_var)
+    }
+    if (!is.null(spec)) {
+      return(predict_bnec_observed(
+        object,
+        spec,
+        x_var,
+        group_var,
+        resolution,
+        x_range,
+        x_control,
+        extrapolate
+      ))
+    }
+  }
+  chk_no_group_var(group_var, object)
+  if (identical(x_control, "own")) {
+    x_control <- NULL
+  }
+  if (identical(x_control, "shared")) {
+    x_control <- bnec_shared_x_control(object, data[[x_var]])
+  }
   control <- resolve_bnec_x_control(object, x_control)
   recorded <- predict_grid(
     x_range,
@@ -618,13 +786,22 @@ toxval_predict.bayesnecfit <- function(
     newdata <- bnec_grid(object, x_vec)
   }
   newdata[[x_var]] <- as.numeric(x_vec)
+  if (!is.null(object$observed_group)) {
+    for (var in names(object$observed_group)) {
+      newdata[[var]] <- rep(object$observed_group[[var]], nrow(newdata))
+    }
+  }
   if (!is.null(fitted_grid)) {
     attr(x_vec, "fitted_axis") <- fitted_grid$axis
   }
   # Read from the stored brmsfit rather than through bayesnec's own
   # posterior_epred() methods, which have none for the components of a model
   # set, so that one call serves both bayesnec classes
-  curve <- posterior_epred(object$fit, newdata = newdata, re_formula = NA)
+  curve <- posterior_epred(
+    object$fit,
+    newdata = newdata,
+    re_formula = if (is.null(object$re_formula)) NA else object$re_formula
+  )
   chk_bnec_recorded_control(
     curve,
     if (control$recorded) control$value else NULL
@@ -635,7 +812,11 @@ toxval_predict.bayesnecfit <- function(
     curves = list(curve),
     keys = group_keys(),
     x_vec = unmark_prediction_grid(x_vec),
-    asymptote = list(bnec_asymptote(object$fit)),
+    asymptote = list(bnec_asymptote(
+      object$fit,
+      newdata,
+      if (is.null(object$re_formula)) NA else object$re_formula
+    )),
     meta = build_meta(
       object = object,
       x_vec = x_vec,
@@ -665,7 +846,7 @@ toxval_predict.bayesmanecfit <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 ) {
   chk_dots_unused(..., source = "`bayesmanecfit`")
@@ -675,13 +856,55 @@ toxval_predict.bayesmanecfit <- function(
     chk_bayesnec_supported(component)
   }
   chk_one_family(mod_fits)
-  chk_no_group_var(group_var, object)
-
   model_set <- names(mod_fits)
   weights <- stats::setNames(object$mod_stats[model_set, "wi"], model_set)
   # every model is fitted to the same data with the same crf() term
   data <- mod_fits[[1]]$fit$data
   x_var <- bnec_x_var(mod_fits[[1]]$bayesnecformula, data, x_var)
+  if (!is.null(group_var)) {
+    chk_var_in_data(group_var, data, "group_var")
+    if (
+      !group_var %in% brms_population_vars(mod_fits[[1]]$fit) &&
+        !any(vapply(
+          fitted_group_terms(mod_fits[[1]]$fit),
+          function(term) {
+            group_var %in% all.vars(term)
+          },
+          logical(1)
+        ))
+    ) {
+      chk::abort_chk(
+        "`group_var` is not in a population-level or group-level term of the fitted formula."
+      )
+    }
+  }
+  if (is.null(object$observed_group)) {
+    spec <- observed_level_spec(mod_fits[[1]]$fit, data, x_var)
+    if (
+      !is.null(spec) && !is.null(group_var) && !group_var %in% spec$group_vars
+    ) {
+      spec <- observed_level_spec(mod_fits[[1]]$fit, data, x_var, group_var)
+    }
+    if (!is.null(spec)) {
+      return(predict_bnec_observed(
+        object,
+        spec,
+        x_var,
+        group_var,
+        resolution,
+        x_range,
+        x_control,
+        extrapolate
+      ))
+    }
+  }
+  chk_no_group_var(group_var, object)
+  if (identical(x_control, "own")) {
+    x_control <- NULL
+  }
+  if (identical(x_control, "shared")) {
+    x_control <- bnec_shared_x_control(object, data[[x_var]])
+  }
   control <- resolve_bnec_x_control(object, x_control)
   recorded <- predict_grid(
     x_range,
@@ -715,12 +938,21 @@ toxval_predict.bayesmanecfit <- function(
     newdata <- bnec_grid(object, x_vec)
   }
   newdata[[x_var]] <- as.numeric(x_vec)
+  if (!is.null(object$observed_group)) {
+    for (var in names(object$observed_group)) {
+      newdata[[var]] <- rep(object$observed_group[[var]], nrow(newdata))
+    }
+  }
   if (!is.null(fitted_grid)) {
     attr(x_vec, "fitted_axis") <- fitted_grid$axis
   }
 
   per_model <- lapply(mod_fits, function(component) {
-    posterior_epred(component$fit, newdata = newdata, re_formula = NA)
+    posterior_epred(
+      component$fit,
+      newdata = newdata,
+      re_formula = if (is.null(object$re_formula)) NA else object$re_formula
+    )
   })
   n <- min(vapply(per_model, nrow, integer(1)))
   index <- bnec_draw_index(object, model_set, weights, n)
@@ -736,7 +968,11 @@ toxval_predict.bayesmanecfit <- function(
   )
   chk_defined_grid(list(curve), x_vec)
   per_model_asymptote <- lapply(mod_fits, function(component) {
-    bnec_asymptote(component$fit)
+    bnec_asymptote(
+      component$fit,
+      newdata,
+      if (is.null(object$re_formula)) NA else object$re_formula
+    )
   })
   asymptote <- lapply(stats::setNames(nm = directions()), function(direction) {
     unlist(
@@ -771,9 +1007,8 @@ toxval_predict.bayesmanecfit <- function(
 }
 
 #' @describeIn toxval_predict Method for any other `bayesnec` fit, which
-#'   errors. Group fits, joint refits and hurdle pairs each hold more than one
-#'   curve, over concentrations that can differ between curves, which a
-#'   [toxval_pred] does not yet represent.
+#'   errors. Group fits, joint refits and hurdle pairs have prediction
+#'   structures beyond the two single-fit classes supported here.
 #' @order 8
 #'
 #' @export
@@ -784,7 +1019,7 @@ toxval_predict.bnecfit <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 ) {
   chk::abort_chk(
@@ -831,33 +1066,68 @@ build_meta <- function(
   group_counts = NULL,
   ...
 ) {
+  per_curve <- is.list(x_vec)
+  grids <- if (per_curve) x_vec else list(x_vec)
+  first <- grids[[1]]
+  original_ranges <- lapply(grids, attr, "original_range")
   required <- list(
     source_class = class(object)[1],
     x_var = x_var,
     group_var = group_var,
     multi_var = multi_var,
-    resolution = length(x_vec),
-    x_range = range(x_vec),
-    x_axis = if (is.null(attr(x_vec, "fitted_axis"))) "recorded" else "fitted",
+    resolution = if (per_curve) lengths(grids) else length(first),
+    x_range = if (per_curve) lapply(grids, range) else range(first),
+    x_axis = if (is.null(attr(first, "fitted_axis"))) "recorded" else "fitted",
     # predict_grid() starts the grid at the control concentration
-    x_control = x_vec[1],
+    x_control = if (per_curve) {
+      vapply(grids, `[[`, numeric(1), 1L)
+    } else {
+      first[1]
+    },
     family = family,
     realisation = realisation,
     n_realisation = nrow(curves[[1]]),
     seed = seed
   )
-  original_range <- attr(x_vec, "original_range")
+  original_range <- if (per_curve) original_ranges else original_ranges[[1]]
   c(
     required,
-    if (!is.null(original_range)) {
+    if (any(lengths(original_ranges) > 0L)) {
       list(
         x_original_range = original_range,
-        x_original_resolution = sum(x_vec <= original_range[2])
+        x_original_resolution = if (per_curve) {
+          vapply(
+            seq_along(grids),
+            function(i) sum(grids[[i]] <= original_ranges[[i]][2]),
+            integer(1)
+          )
+        } else {
+          sum(first <= original_range[2])
+        }
       )
     },
     if (!is.null(group_counts)) list(group_counts = group_counts),
     list(...)
   )
+}
+
+#' Names of population predictors in a brms formula
+#' @param object A fitted brms model.
+#' @return A character vector of population predictor names.
+#' @noRd
+brms_population_vars <- function(object) {
+  terms <- brms::brmsterms(object$formula)
+  forms <- if (is.null(terms$terms)) list(terms) else terms$terms
+  unique(unlist(
+    lapply(forms, function(form) {
+      params <- c(form$dpars, form$nlpars)
+      unlist(
+        lapply(params, function(term) all.vars(term$fe)),
+        use.names = FALSE
+      )
+    }),
+    use.names = FALSE
+  ))
 }
 
 #' The responses of a brmsfit, read from its formula
@@ -936,19 +1206,32 @@ trials_column <- function(form) {
 #'   `keys`, the [toxval_pred] table identifying them.
 #'
 #' @noRd
-brms_curves <- function(object, x_vec, x_var, group_var, responses) {
+brms_curves <- function(
+  object,
+  x_vec,
+  x_var,
+  group_var,
+  responses,
+  spec = NULL
+) {
   groups <- NULL
-  if (!is.null(group_var)) {
+  if (!is.null(spec)) {
+    groups <- spec$labels
+  } else if (!is.null(group_var)) {
     groups <- group_levels(object$data[[group_var]])
   }
   by_group <- lapply(seq_len(max(1L, length(groups))), function(i) {
+    grid <- if (is.list(x_vec)) x_vec[[i]] else x_vec
+    level <- if (is.null(spec)) NULL else spec$constants[[i]]
     epred <- epred_curve(
       object,
-      x_vec,
+      grid,
       x_var,
-      group_var,
-      groups[i],
-      responses$trials_var
+      if (is.null(spec)) group_var else NULL,
+      if (is.null(spec)) groups[i] else NULL,
+      responses$trials_var,
+      level = level,
+      re_formula = if (is.null(spec)) NA else spec$re_formula
     )
     if (is.null(responses$names)) {
       return(list(epred))
@@ -994,8 +1277,8 @@ brms_keys <- function(groups, responses) {
 
 #' Check that the levels of `group_var` give different curves
 #'
-#' Group-level effects are marginalised, so a `group_var` that enters only a
-#' group-level term gives every level the same curve. For a multivariate fit
+#' Setting every group-level deviation to zero gives the same curve for a
+#' nested grouping. For a multivariate fit
 #' the curves are compared within each response, and it is an error only when
 #' `group_var` changes the curve of no response.
 #'
@@ -1003,8 +1286,13 @@ brms_keys <- function(groups, responses) {
 #' @param n_responses The number of responses, 1 for a univariate fit.
 #'
 #' @noRd
-chk_population_level <- function(curves, n_responses) {
+chk_population_level <- function(curves, n_responses, nested = FALSE) {
   if (length(curves) == n_responses) {
+    if (nested) {
+      chk::abort_chk(
+        "`group_var` is nested within concentration: its level was observed at only one concentration and has no curve of its own."
+      )
+    }
     return(invisible(curves))
   }
   same <- vapply(
@@ -1017,9 +1305,11 @@ chk_population_level <- function(curves, n_responses) {
   )
   if (all(same)) {
     chk::abort_chk(
-      "group-level effects are marginalised; ",
-      "`group_var` must be fitted as a population-level effect in `object` to ",
-      "give one curve per level."
+      if (nested) {
+        "`group_var` is nested within concentration: each level was observed at only one concentration and has no curve of its own."
+      } else {
+        "`group_var` must change the fitted curve; its population groups give the same curve."
+      }
     )
   }
   invisible(curves)
@@ -1090,11 +1380,18 @@ epred_curve <- function(
   x_var,
   group_var = NULL,
   group = NULL,
-  trials_var = NULL
+  trials_var = NULL,
+  level = NULL,
+  re_formula = NA
 ) {
   newdata <- brms_newdata(x_vec, x_var, group_var, group, trials_var)
+  if (!is.null(level)) {
+    for (var in names(level)) {
+      newdata[[var]] <- rep(level[[var]], nrow(newdata))
+    }
+  }
   tryCatch(
-    posterior_epred(object, newdata = newdata, re_formula = NA),
+    posterior_epred(object, newdata = newdata, re_formula = re_formula),
     brms_error = function(e) {
       message <- conditionMessage(e)
       if (!grepl("can neither be found in 'data'", message, fixed = TRUE)) {
@@ -1282,7 +1579,7 @@ brms_mixture_dpars <- function(family) {
 #' The asymptotes of every curve of a brmsfit
 #'
 #' A named non-linear parameter is predicted per draw at the first grid value,
-#' with group-level effects excluded as for the curves. `brms` applies the
+#' with the same group-level terms as the curve. `brms` applies the
 #' link to the whole non-linear formula, so the parameter is on the link scale
 #' and is put on the response scale by the inverse link. A constant mixture
 #' probability then maps that mean limit to the expected-response limit.
@@ -1303,18 +1600,35 @@ brms_asymptote <- function(
   x_var,
   group_var,
   trials_var,
-  n_realisation
+  n_realisation,
+  spec = NULL
 ) {
   if (is.null(asymptote)) {
     return(NULL)
   }
   linkinv <- if (is.character(asymptote)) brms_linkinv(object)
   groups <- list(NULL)
-  if (!is.null(group_var)) {
+  if (!is.null(spec)) {
+    groups <- spec$constants
+  } else if (!is.null(group_var)) {
     groups <- as.list(group_levels(object$data[[group_var]]))
   }
-  lapply(groups, function(group) {
-    newdata <- brms_newdata(x_vec[1], x_var, group_var, group, trials_var)
+  lapply(seq_along(groups), function(i) {
+    group <- groups[[i]]
+    grid <- if (is.list(x_vec)) x_vec[[i]] else x_vec
+    newdata <- brms_newdata(
+      grid[1],
+      x_var,
+      if (is.null(spec)) group_var else NULL,
+      if (is.null(spec)) group else NULL,
+      trials_var
+    )
+    if (!is.null(spec)) {
+      for (var in names(group)) {
+        newdata[[var]] <- group[[var]]
+      }
+    }
+    re_formula <- if (is.null(spec)) NA else spec$re_formula
     dpars <- if (is.character(asymptote)) {
       brms_mixture_dpars(object$family$family)
     }
@@ -1323,7 +1637,7 @@ brms_asymptote <- function(
         object,
         newdata = newdata,
         dpar = dpar,
-        re_formula = NA,
+        re_formula = re_formula,
         transform = TRUE
       )[, 1])
     })
@@ -1340,7 +1654,7 @@ brms_asymptote <- function(
         object,
         newdata = newdata,
         nlpar = value,
-        re_formula = NA
+        re_formula = re_formula
       )
       limit <- linkinv(unname(linpred[, 1]))
       if (identical(object$family$family, "zero_one_inflated_beta")) {
@@ -1500,8 +1814,10 @@ drc_curves <- function(
   curve_parms <- lapply(curve_ids, function(id) {
     parms[, drc_curve_cols(split, is_shared, id), drop = FALSE]
   })
-  curves <- lapply(curve_parms, function(curve_parm) {
-    drc_eval_curve(object, x_vec, curve_parm)
+  curves <- lapply(seq_along(curve_parms), function(i) {
+    curve_parm <- curve_parms[[i]]
+    grid <- if (is.list(x_vec)) x_vec[[i]] else x_vec
+    drc_eval_curve(object, grid, curve_parm)
   })
   asymptote <- lapply(curve_parms, function(curve_parm) {
     drc_asymptote(object$fct, curve_parm)
@@ -1792,6 +2108,67 @@ predict_grid <- function(
   seq(x_control, upper, length.out = resolution)
 }
 
+#' Build controls and grids for fitted population groups
+#' @param data Fitted observations.
+#' @param x_var Predictor column name.
+#' @param group_var Group column, or `NULL` for one curve.
+#' @param x_range Optional requested grid range.
+#' @param resolution Number of grid nodes.
+#' @param x_control `"own"`, `"shared"` or one number.
+#' @return A shared numeric grid or one grid per population group.
+#' @noRd
+group_prediction_grids <- function(
+  data,
+  x_var,
+  group_var,
+  x_range,
+  resolution,
+  x_control
+) {
+  x <- data[[x_var]]
+  if (is.null(group_var)) {
+    control <- if (is.character(x_control)) NULL else x_control
+    return(predict_grid(x_range, x, resolution, control))
+  }
+  groups <- as.character(group_levels(data[[group_var]]))
+  observed <- lapply(groups, function(group) {
+    x[as.character(data[[group_var]]) == group]
+  })
+  own <- is.null(x_control) || identical(x_control, "own")
+  if (own) {
+    # Validate the supplied lower range against the lowest fitted concentration.
+    predict_grid(x_range, x, resolution)
+    controls <- vapply(observed, min, numeric(1))
+    uppers <- rep(if (is.null(x_range)) max(x) else x_range[2], length(groups))
+    if (length(unique(controls)) == 1L && length(unique(uppers)) == 1L) {
+      return(predict_grid(x_range, x, resolution, controls[1]))
+    }
+    return(lapply(seq_along(groups), function(i) {
+      predict_grid(
+        c(controls[i], uppers[i]),
+        observed[[i]],
+        resolution,
+        controls[i]
+      )
+    }))
+  }
+  control <- if (identical(x_control, "shared")) min(x) else x_control
+  missing <- groups[
+    !vapply(observed, function(values) control %in% values, logical(1))
+  ]
+  if (length(missing)) {
+    warning(
+      "No observation at the shared control concentration, ",
+      format(control),
+      ", for group(s): ",
+      paste(missing, collapse = ", "),
+      ".",
+      call. = FALSE
+    )
+  }
+  predict_grid(x_range, x, resolution, control)
+}
+
 #' Check that the model is defined over the whole grid
 #'
 #' A grid value at which no realisation of a curve has a finite prediction lies
@@ -1807,20 +2184,21 @@ predict_grid <- function(
 #'
 #' @noRd
 chk_defined_grid <- function(curves, x_vec) {
-  undefined <- rep(FALSE, length(x_vec))
-  for (curve in curves) {
-    undefined <- undefined | colSums(is.finite(curve)) == 0
-  }
-  if (any(undefined)) {
+  for (i in seq_along(curves)) {
+    grid <- if (is.list(x_vec)) x_vec[[i]] else x_vec
+    undefined <- colSums(is.finite(curves[[i]])) == 0
+    if (!any(undefined)) {
+      next
+    }
     chk::abort_chk(
       "`object` gives no finite prediction at ",
       sum(undefined),
       " of ",
-      length(x_vec),
+      length(grid),
       " grid values, between ",
-      format(min(x_vec[undefined]), digits = 4),
+      format(min(grid[undefined]), digits = 4),
       " and ",
-      format(max(x_vec[undefined]), digits = 4),
+      format(max(grid[undefined]), digits = 4),
       "; `x_control` and `x_range` must lie where the model is defined."
     )
   }
@@ -1847,6 +2225,14 @@ chk_x_range <- function(x_range) {
 #' @noRd
 chk_x_control <- function(x_control) {
   if (is.null(x_control)) {
+    return(invisible(x_control))
+  }
+  if (
+    is.character(x_control) &&
+      length(x_control) == 1L &&
+      !is.na(x_control) &&
+      x_control %in% c("own", "shared")
+  ) {
     return(invisible(x_control))
   }
   chk::chk_number(x_control, x_name = "`x_control`")

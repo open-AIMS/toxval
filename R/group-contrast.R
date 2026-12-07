@@ -8,7 +8,10 @@
 #'
 #' @details
 #' Each ratio and difference is calculated from values at the same posterior
-#' draw or bootstrap replicate. A censored estimate lies beyond the evaluated
+#' draw or bootstrap replicate. For population groups with observed levels,
+#' each group's mixture retains that draw position. Shared level keys are
+#' assigned together where possible; unmatched keys are assigned independently.
+#' A censored estimate lies beyond the evaluated
 #' concentration range. It is `Inf` after an increasing `xform` and `-Inf`
 #' after a decreasing one. On a positive transformed scale, a censored
 #' numerator puts a ratio in its upper tail; a censored denominator puts it
@@ -33,9 +36,9 @@
 #' already contains transformed draws, so `xform` cannot be supplied again.
 #'
 #' A pooled result cannot be compared because its rows no longer identify
-#' each fitted group. The supported fits are grouped `brmsfit`, `drc` and
-#' `glm` objects and lists of grouped `drc` fits. A [toxval_pred] made from
-#' one of these fits can also be supplied.
+#' each fitted group. The supported fits are grouped `brmsfit`, `drc`, `glm`,
+#' `bayesnecfit` and `bayesmanecfit` objects, and lists of grouped `drc` fits.
+#' A [toxval_pred] made from one of these fits can also be supplied.
 #'
 #' @param object A supported grouped fit, a grouped [toxval_pred], or a
 #'   `toxval` result made with `draws = TRUE` and `pool = "none"`.
@@ -128,13 +131,23 @@ group_contrast <- function(
       )
     }
     if (
-      !inherits(object, c("brmsfit", "drc", "glm", "toxval_pred")) &&
+      !inherits(
+        object,
+        c(
+          "brmsfit",
+          "drc",
+          "glm",
+          "bayesnecfit",
+          "bayesmanecfit",
+          "toxval_pred"
+        )
+      ) &&
         !(is.list(object) &&
           length(object) &&
           all(vapply(object, inherits, logical(1), "drc")))
     ) {
       chk::abort_chk(
-        "`group_contrast()` needs a grouped `brmsfit`, `drc` or `glm` fit, a list of grouped `drc` fits, or their `toxval_pred`."
+        "`group_contrast()` needs a grouped `brmsfit`, `drc`, `glm` or `bayesnec` fit, a list of grouped `drc` fits, or their `toxval_pred`."
       )
     }
     result <- do.call(
@@ -143,6 +156,7 @@ group_contrast <- function(
         list(
           object = object,
           draws = TRUE,
+          pool = "none",
           prob_vals = prob_vals,
           xform = xform
         ),

@@ -430,10 +430,12 @@ and `r pct(nsec_s_inc$censored)` for NSEC). How these realisations are placed is
 ## Estimates for each plate
 
 With `group_var = "plateRep"`, one curve is predicted, and one estimate
-returned, for each plate. This requires `plateRep` to be a population-level
-effect in the fit (as it is here), because `toxval_predict()` marginalises over
-group-level effects. A plate entered only as `(1 | plateRep)` would give all
-plates one common curve, and the call would be refused.
+returned, for each plate. Here `plateRep` is a population-level effect.
+A fit with `(1 | plateRep)` instead would use a group-level plate effect. If
+any plate spans concentrations, each spanning plate gets a curve with its own
+fitted deviation. A plate observed at only one concentration is named and
+excluded. If every plate appeared at only one concentration, `group_var`
+would be refused because no plate has a curve of its own.
 
 ```{r}
 #| label: grouped-ecx
