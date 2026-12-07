@@ -19,7 +19,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 )
 
@@ -30,7 +30,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 )
 
@@ -41,7 +41,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   asymptote = NULL
 )
@@ -53,7 +53,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
@@ -66,7 +66,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
@@ -79,7 +79,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 )
 
@@ -90,7 +90,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 )
 
@@ -101,7 +101,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE
 )
 
@@ -112,7 +112,7 @@ toxval_predict(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
@@ -131,7 +131,7 @@ where the class of \code{object} records which of its variables is the
 predictor. Each method states whether it accepts \code{NULL}.}
 
 \item{group_var}{A string naming the grouping variable in \code{object}, or \code{NULL}
-for a single curve.}
+for its default curve or mixture of observed levels.}
 
 \item{resolution}{A whole number giving the number of predictor values to
 evaluate the curve at. Larger values estimate a metric more precisely. For
@@ -144,10 +144,15 @@ they are evenly spaced on the recorded scale.}
 values to evaluate over, or \code{NULL} to use the range in the model data. The
 first value must equal the control concentration.}
 
-\item{x_control}{A number, the control concentration, at which the control
-response is predicted and the grid starts, or \code{NULL} for the control
-recorded at fitting by a \code{bayesnec} fit, if present, and otherwise the
-lowest predictor value in the data. A value outside the data range warns.}
+\item{x_control}{\code{"own"} (the default, also selected by \code{NULL}) starts each
+curve at its own lowest observed concentration, or at the control
+recorded when a \code{bayesnec} fit was made. \code{"shared"} starts every curve
+at the lowest of those controls. A finite number sets one control
+concentration for all curves. An observed level under \code{"own"} ends at
+its own highest tested concentration; a population group retains the
+fit's highest concentration. A shared or numeric control without an
+observation in a group warns and names that group. A control outside
+the data range also warns.}
 
 \item{extrapolate}{\code{FALSE} (the default), a finite upper limit, or a finite
 lower and upper pair on the recorded predictor scale. Nodes are appended
@@ -184,19 +189,19 @@ Realisations are posterior draws for a Bayesian fit and parametric bootstrap
 replicates for a frequentist one. A bootstrap replicate is drawn from a
 multivariate normal with the coefficients as its mean and their covariance.
 
-Supply \code{group_var} to get one curve per level rather than a single curve.
-The curves follow the order of the levels of a factor, and otherwise their
-sorted order. Each method states what \code{group_var} must name.
+A spanning group-level term gives one curve per observed level even without
+\code{group_var}. Otherwise, supply \code{group_var} to get one curve per group. The
+curves follow the order of factor levels, and otherwise their sorted order.
+Each method states what \code{group_var} must name.
 
 The grid starts at the control concentration, where the control response is
 predicted, and every reference, ECx and NSEC is measured from that response.
-An explicit \code{x_control} sets the control concentration. Without one, a
-\code{bayesnec} fit uses its recorded control if present. When no control was
-recorded, the lowest predictor value in the data is used. Use \code{x_control},
-for example, to name 0 for a predictor measured as the reduction from an
-ambient level.
-A value outside the range of the data warns. A grouped fit has one control
-concentration for every curve.
+\code{x_control = "own"}, the default, starts each group or observed level at
+its lowest fitted concentration. A \code{bayesnec} fit uses a control recorded at
+fitting when present. \code{"shared"} uses the lowest of these controls, and a
+number sets one concentration for all curves. A shared control without an
+observation in a group warns and names that group. A numeric control can
+name 0 for a predictor measured as the reduction from an ambient level.
 For a \code{bayesnec} fit with an inline predictor transformation in \code{crf()},
 the grid is evenly spaced on the fitted scale and has exact recorded-scale
 endpoints. If a transformed endpoint is not finite, the recorded grid is
@@ -211,10 +216,12 @@ accepted but cannot extend the search below the control.
 \item \code{toxval_predict(default)}: Method for any class without one, which errors.
 
 \item \code{toxval_predict(brmsfit)}: Method for a \link[brms:brmsfit]{brms::brmsfit}. Realisations are
-the posterior draws, with group-level effects excluded. \code{x_var} is
-required. \code{group_var} must name a population-level effect; a variable
-that appears only in a group-level term, such as \code{site} in
-\code{y ~ x + (1 | site)}, is an error.
+posterior draws. A group-level term whose levels span concentrations gives
+one curve per observed level, including its deviation. A level observed
+at one concentration has no curve and is excluded with a message. Terms
+nested within concentration are set to zero. \code{x_var} is required.
+\code{group_var} may name a spanning grouping or a population-level effect;
+a nested grouping is refused.
 
 A multivariate fit gives one curve per response, named as \code{brms} names
 them, for example \code{spsurvival} for a column \code{sp_survival}.
@@ -261,9 +268,10 @@ distribution. A transformed response stays on its fitted scale;
 
 \item \code{toxval_predict(bayesnecfit)}: Method for a single fit from
 \code{bayesnec::bnec()}, of class \code{bayesnecfit}, which requires \code{bayesnec} to
-be installed. Realisations are the posterior draws, with group-level
-effects excluded. \code{x_var} is read from the \code{crf()} term if not supplied.
-\code{group_var} must be \code{NULL}. A predictor transformed inside \code{crf()}, such
+be installed. Realisations are posterior draws, including the deviations
+of observed levels that span concentrations. \code{x_var} is read from the
+\code{crf()} term if not supplied. \code{group_var} may name a spanning grouping.
+A predictor transformed inside \code{crf()}, such
 as \code{crf(log(x), ...)}, is reported in units of \code{x}, so \code{xform = exp} must
 not be supplied. A binomial or beta-binomial response is predicted at one
 trial, so its curve is a proportion. The asymptotes used by
@@ -286,9 +294,8 @@ left unchanged. Every equation must record the same control for the
 default grid; an explicit \code{x_control} gives the set one control instead.
 
 \item \code{toxval_predict(bnecfit)}: Method for any other \code{bayesnec} fit, which
-errors. Group fits, joint refits and hurdle pairs each hold more than one
-curve, over concentrations that can differ between curves, which a
-\link{toxval_pred} does not yet represent.
+errors. Group fits, joint refits and hurdle pairs have prediction
+structures beyond the two single-fit classes supported here.
 
 \item \code{toxval_predict(list)}: Method for a non-empty list of \code{\link[drc:drm]{drc::drm()}}
 fits to the same response, predictor, data and \code{curveid}. The fits may

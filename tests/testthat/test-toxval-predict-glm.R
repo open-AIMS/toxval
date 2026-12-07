@@ -205,7 +205,7 @@ test_that("grouped glm curves match predict in level order", {
   expect_equal(as.character(pred$keys$group), c("b", "a"))
   expect_length(pred$curves, 2)
   for (i in seq_along(pred$curves)) {
-    newdata <- data.frame(x = pred$x_vec, g = pred$keys$group[i])
+    newdata <- data.frame(x = pred$x_vec[[i]], g = pred$keys$group[i])
     expected <- stats::predict(fit, newdata = newdata, type = "response")
     expect_equal(unname(as.numeric(pred$curves[[i]])), unname(expected))
   }
@@ -222,7 +222,7 @@ test_that("grouped glm curves match predict in level order", {
   character_fit <- stats::glm(y ~ x * g, data = d)
   character_pred <- toxval_predict(character_fit, x_var = "x", group_var = "g")
   expect_equal(as.character(character_pred$keys$group), c("a", "b"))
-  expect_equal(range(character_pred$x_vec), range(d$x))
+  expect_equal(range(unlist(character_pred$x_vec)), range(d$x))
 })
 
 test_that("glm grids use only the observations in the fit", {
@@ -264,7 +264,7 @@ test_that("glm grids use only the observations in the fit", {
     seed = 42
   )
   expect_equal(as.character(group_pred$keys$group), c("a", "b"))
-  expect_equal(range(group_pred$x_vec), range(d$x[d$x > 1]))
+  expect_equal(range(unlist(group_pred$x_vec)), range(d$x[d$x > 1]))
 })
 
 test_that("log predictor grids use the fitted range", {

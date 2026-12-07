@@ -81,16 +81,19 @@ exceedance <- function(object, threshold, estimate = c("nsec", "ecx"), ...) {
   )
   settings <- attr(result, "settings")
   bounds <- capture$bounds
-  if (length(bounds) != 2L || anyNA(bounds)) {
+  if (
+    length(bounds) != nrow(result) ||
+      any(vapply(bounds, function(x) length(x) != 2L || anyNA(x), logical(1)))
+  ) {
     chk::abort_chk("The estimator did not retain the evaluated range bounds.")
   }
   probabilities <- Map(
     exceedance_row,
     result$draws,
     capture$censoring,
-    threshold = threshold,
-    lower = bounds[1],
-    upper = bounds[2]
+    lower = vapply(bounds, `[[`, numeric(1), 1L),
+    upper = vapply(bounds, `[[`, numeric(1), 2L),
+    threshold = threshold
   )
   probabilities <- dplyr::bind_rows(probabilities)
   undecided <- is.na(probabilities$prob) &

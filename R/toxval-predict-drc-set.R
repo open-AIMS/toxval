@@ -23,7 +23,7 @@ toxval_predict.list <- function(
   group_var = NULL,
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   n_boot = 1000,
   seed = NULL
@@ -130,13 +130,47 @@ toxval_predict.list <- function(
       counts[order_fractional[seq_len(remainder)]] + 1L
   }
 
-  base_grid <- predict_grid(x_range, first$data[[x_var]], resolution, x_control)
-  x_vec <- extend_prediction_grid(base_grid, extrapolate)
+  grid_data <- if (is.null(group_var)) {
+    first$data
+  } else {
+    data.frame(.x = first$data[[x_var]], .group = first$dataList$curveid)
+  }
+  base_grid <- if (is.null(group_var)) {
+    group_prediction_grids(
+      grid_data,
+      x_var,
+      NULL,
+      x_range,
+      resolution,
+      x_control
+    )
+  } else {
+    group_prediction_grids(
+      grid_data,
+      ".x",
+      ".group",
+      x_range,
+      resolution,
+      x_control
+    )
+  }
+  x_vec <- if (is.list(base_grid)) {
+    lapply(base_grid, extend_prediction_grid, extrapolate)
+  } else {
+    extend_prediction_grid(base_grid, extrapolate)
+  }
+  control_grids <- if (is.list(x_vec)) lapply(x_vec, `[[`, 1L) else x_vec[1]
   draw_one <- function() {
     lapply(seq_along(object), function(i) {
       fit <- object[[i]]
       parms <- boot_parms(fit, n_boot, log_scale = drc_log_parms(fit))
-      control <- drc_curves(fit, x_vec[1], group_var, n_boot, parms = parms)
+      control <- drc_curves(
+        fit,
+        control_grids,
+        group_var,
+        n_boot,
+        parms = parms
+      )
       component <- if (counts[[i]] > 0) {
         drc_curves(
           fit,

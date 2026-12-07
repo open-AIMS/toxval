@@ -415,6 +415,7 @@ test_that("brms model runs when multiple variables in data and group_var specifi
     brms_model_2,
     x_var = "x",
     group_var = "z",
+    x_control = "shared",
     by_group = TRUE
   ))
 
@@ -476,18 +477,18 @@ test_that("nsec censors the brms_model_1 realisations that show no effect (#74)"
   )
 })
 
-test_that("nsec censors the brms_model_6 realisations that show no effect (#74)", {
+test_that("nsec censors observed-level realisations that show no effect", {
   pred <- toxval_predict(brms_model_6, x_var = "x")
-  output <- suppressWarnings(nsec(pred, draws = TRUE))
+  output <- suppressWarnings(nsec(pred, draws = TRUE, pool = "none"))
 
-  # all 10 realisations at or below the decreasing reference rise and pass
-  # above it without returning, so they are censored.
+  # Six of the ten draws of the first level that start past the reference
+  # show no effect again in the tested range.
   past <- pred$curves[[1]][, 1] <= output$reference[[1]]
   expect_equal(sum(past), 10)
-  expect_equal(sum(is.infinite(output$draws[[1]]$value.draw[past])), 10)
+  expect_equal(sum(is.infinite(output$draws[[1]]$value.draw[past])), 6)
   expect_equal(
     unlist(output[1, c("estimate", "conf.low", "conf.high")]),
-    c(estimate = 1.05, conf.low = 0.9696808, conf.high = 1.05),
+    c(estimate = 1.05, conf.low = 1.0123602, conf.high = 1.05),
     tolerance = 1e-6
   )
 })
@@ -600,7 +601,13 @@ test_that("drc model provides NA estimates when no realisation crosses the refer
 # in the decreasing direction, so that row is NA.
 test_that("brms grouped nsec with draws has one row per group and direction", {
   output <- suppressWarnings(
-    nsec(brms_model_2, x_var = "x", group_var = "z", draws = TRUE)
+    nsec(
+      brms_model_2,
+      x_var = "x",
+      group_var = "z",
+      x_control = "shared",
+      draws = TRUE
+    )
   )
 
   expect_equal(

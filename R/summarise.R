@@ -1,3 +1,19 @@
+#' Match metric rows to their prediction curves
+#' Match metric rows to the prediction curves they came from
+#' @param rows Metric rows with their key columns.
+#' @param keys The prediction keys.
+#' @return One curve index per metric row.
+#' @noRd
+metric_curve_indices <- function(rows, keys) {
+  if (!ncol(keys)) {
+    return(rep(1L, nrow(rows)))
+  }
+  label <- function(data) {
+    do.call(paste, c(lapply(data[names(keys)], as.character), sep = "\r"))
+  }
+  match(label(rows), label(keys))
+}
+
 #' Summarise per-realisation metric values into a toxval tibble
 #'
 #' Takes the output of `compute_ecx()` or `compute_nsec()`, one row per curve
@@ -72,16 +88,40 @@ summarise_metric <- function(
   chk_prob_vals(prob_vals)
   chk::chk_function(xform)
   chk::chk_flag(draws)
+  if (!".curve" %in% names(rows)) {
+    rows$.curve <- metric_curve_indices(rows, pred$keys)
+  }
 
-  x_control <- pred$meta$x_control
-  x_max <- max(pred$x_vec)
   key_cols <- names(pred$keys)
   # Rank a censored realisation by the direction of xform, not by xform(Inf),
   # which need not be defined.
-  censored_at <- if (xform_decreasing(xform, pred$x_vec)) -Inf else Inf
+  censored_at <- if (xform_decreasing(xform, curve_grid(pred, 1L))) {
+    -Inf
+  } else {
+    Inf
+  }
 
   summaries <- lapply(seq_len(nrow(rows)), function(i) {
-    summarise_row(rows[i, ], x_control, x_max, prob_vals, xform, censored_at)
+    curve <- rows$.curve[i]
+    if (is.na(curve)) {
+      curve <- 1L
+    }
+    grid <- curve_grid(pred, curve)
+    control <- curve_meta(pred$meta, curve)$x_control
+    upper <- if (
+      "pool_state" %in% names(rows) && !is.null(rows$pool_state[[i]]$bounds)
+    ) {
+      rows$pool_state[[i]]$bounds[2]
+    } else if (is.na(rows$.curve[i])) {
+      min(vapply(
+        seq_along(pred$curves),
+        function(j) max(curve_grid(pred, j)),
+        numeric(1)
+      ))
+    } else {
+      max(grid)
+    }
+    summarise_row(rows[i, ], control, upper, prob_vals, xform, censored_at)
   })
 
   # the column groups of the result, left to right
@@ -111,7 +151,30 @@ summarise_metric <- function(
     )
   } else {
     capture$censoring <- lapply(summaries, function(s) s$censoring)
-    capture$bounds <- sort(xform(range(pred$x_vec)))
+    capture$bounds <- lapply(seq_len(nrow(rows)), function(i) {
+      curve <- rows$.curve[i]
+      if (
+        "pool_state" %in% names(rows) && !is.null(rows$pool_state[[i]]$bounds)
+      ) {
+        rows$pool_state[[i]]$bounds
+      } else if (is.na(curve)) {
+        c(
+          max(vapply(
+            seq_along(pred$curves),
+            function(j) min(curve_grid(pred, j)),
+            numeric(1)
+          )),
+          min(vapply(
+            seq_along(pred$curves),
+            function(j) max(curve_grid(pred, j)),
+            numeric(1)
+          ))
+        )
+      } else {
+        range(curve_grid(pred, curve))
+      }
+    })
+    capture$bounds <- lapply(capture$bounds, function(bound) sort(xform(bound)))
   }
   new_toxval(out, pred$meta)
 }
@@ -130,8 +193,8 @@ summarise_metric <- function(
 #' @return A list with `estimates`, a one-row tibble of the estimate and
 #'   interval; `descriptors`, a one-row tibble of `control`, `reference`,
 #'   `asymptote` and, for an NSEC, the `ecnsec` summary; `draws`, a tibble of
-#'   the realisations; the counts `n`, `n_censored` and `n_excluded`; and
-#'   `censored`, whether a reported quantile is censored.
+#'   the realisations; the counts `n`, `n_censored`, `n_excluded` and
+#'   `opposite_excluded`; and `censored`, whether a reported quantile is censored.
 #'
 #' @noRd
 summarise_row <- function(
@@ -193,9 +256,14 @@ summarise_row <- function(
     placed <- xform(placed)
   }
   placed[censored] <- censored_at
+  if ("pool_state" %in% names(row) && any(state$below)) {
+    placed[state$below] <- -censored_at
+  }
 
   quantiles <- rep(NA_real_, 3)
   quantile_censored <- FALSE
+  at_lower <- rep(FALSE, 3L)
+  at_upper <- rep(FALSE, 3L)
   has_crossing <- if ("pool_state" %in% names(row)) {
     state$has_crossing
   } else {
@@ -211,8 +279,15 @@ summarise_row <- function(
     # Match the sign as well: xform can map x_control or a crossing to an
     # infinite value, such as log(0), and that quantile is not censored.
     at_censored <- quantiles == censored_at
-    quantile_censored <- any(at_censored)
+    at_upper <- at_censored
+    at_lower <- if ("pool_state" %in% names(row)) {
+      quantiles == -censored_at & is.finite(state$lower_limit)
+    } else {
+      rep(FALSE, length(quantiles))
+    }
+    quantile_censored <- any(at_censored | at_lower)
     quantiles[at_censored] <- xform(x_max)
+    if (any(at_lower)) quantiles[at_lower] <- state$lower_limit
   }
 
   if (identical(row$type, "direct")) {
@@ -268,8 +343,35 @@ summarise_row <- function(
     n = length(values),
     n_censored = sum(censored),
     n_excluded = sum(excluded),
+    opposite_excluded = if ("pool_state" %in% names(row)) {
+      sum(state$opposite_excluded)
+    } else {
+      0L
+    },
     censoring = censored,
     censored = quantile_censored,
+    lower_censored = any(at_lower),
+    upper_censored = any(at_upper),
+    lower_share = if ("pool_state" %in% names(row)) {
+      sum(state$below & !excluded) / length(values)
+    } else {
+      0
+    },
+    upper_share = if ("pool_state" %in% names(row)) {
+      sum(censored & !state$below) / length(values)
+    } else {
+      sum(censored) / length(values)
+    },
+    lower_groups = if ("pool_state" %in% names(row)) {
+      state$lower_groups
+    } else {
+      character()
+    },
+    no_overlap = if ("pool_state" %in% names(row)) {
+      state$no_overlap
+    } else {
+      FALSE
+    },
     classified = list(
       excluded = excluded,
       censored = censored,
@@ -357,28 +459,77 @@ warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
   }
   lines <- character()
   if (any(censored)) {
-    n <- sum(censored)
-    share <- format_share_range(result$censored[censored])
-    lines <- c(
-      lines,
-      paste0(
-        n,
-        if (n == 1) " row has" else " rows have",
-        " a reported interval limit at the ",
-        if (extrapolated) "extrapolation" else "evaluated",
-        " range boundary ",
-        "(the highest concentration, after `xform`) because ",
-        share,
-        if (n == 1) " of its realisations" else " of realisations per row",
-        " did not cross within that range; see the ",
-        "`censored` column. Consider ",
-        if (extrapolated) {
-          "a higher `extrapolate` limit."
-        } else {
-          "a wider `x_range`."
-        }
+    for (bound in c("lower", "upper")) {
+      affected <- censored &
+        vapply(
+          summaries,
+          function(s) {
+            flag <- s[[paste0(bound, "_censored")]]
+            if (is.null(flag) && bound == "upper") {
+              return(!isTRUE(s$lower_censored))
+            }
+            isTRUE(flag)
+          },
+          logical(1)
+        )
+      if (!any(affected)) {
+        next
+      }
+      n <- sum(affected)
+      share <- format_share_range(vapply(
+        which(affected),
+        function(i) {
+          value <- summaries[[i]][[paste0(bound, "_share")]]
+          if (is.null(value)) result$censored[i] else value
+        },
+        numeric(1)
+      ))
+      lower <- identical(bound, "lower")
+      lower_groups <- unique(unlist(lapply(
+        summaries[affected],
+        `[[`,
+        "lower_groups"
+      )))
+      lower_text <- if (length(lower_groups)) {
+        paste0(" (set by ", paste(lower_groups, collapse = ", "), ")")
+      } else {
+        ""
+      }
+      lines <- c(
+        lines,
+        paste0(
+          n,
+          if (n == 1) " row has" else " rows have",
+          " a reported interval limit at the ",
+          if (extrapolated) "extrapolation" else "evaluated",
+          " range boundary ",
+          if (lower) {
+            paste0(
+              "(the lower grid bound",
+              lower_text,
+              ", after `xform`) because "
+            )
+          } else {
+            "(the highest concentration, after `xform`) because "
+          },
+          share,
+          if (n == 1) " of its realisations" else " of realisations per row",
+          if (lower) {
+            " fell below that bound; see the "
+          } else {
+            " did not cross within that range; see the "
+          },
+          "`censored` column. Consider ",
+          if (lower) {
+            "`x_control = \"shared\"`, a numeric `x_control`, or `pool = \"none\"."
+          } else if (extrapolated) {
+            "a higher `extrapolate` limit."
+          } else {
+            "a wider `x_range`."
+          }
+        )
       )
-    )
+    }
   }
   if (any(excluded)) {
     n <- sum(excluded)
@@ -387,6 +538,20 @@ warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
       "their controls were non-finite"
     } else {
       "their controls were non-finite or their references were undefined"
+    }
+    if (
+      any(vapply(
+        summaries,
+        function(s) {
+          isTRUE(s$opposite_excluded > 0)
+        },
+        logical(1)
+      ))
+    ) {
+      reason <- paste0(
+        reason,
+        " or their weighted means had no known bound because levels were censored at opposite ends"
+      )
     }
     lines <- c(
       lines,

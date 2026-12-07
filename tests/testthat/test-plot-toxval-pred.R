@@ -209,7 +209,7 @@ test_that("pooled rows, censored limits and extended grids have their own marks"
     p$layers
   )
   expect_length(dotted, 1)
-  expect_equal(dotted[[1]]$data$xintercept, 2)
+  expect_equal(dotted[[1]]$data$xintercept, c(2, 2))
 })
 
 test_that("metric proportions and types receive distinct valid colours", {

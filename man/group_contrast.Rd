@@ -49,7 +49,10 @@ first term of the difference.
 }
 \details{
 Each ratio and difference is calculated from values at the same posterior
-draw or bootstrap replicate. A censored estimate lies beyond the evaluated
+draw or bootstrap replicate. For population groups with observed levels,
+each group's mixture retains that draw position. Shared level keys are
+assigned together where possible; unmatched keys are assigned independently.
+A censored estimate lies beyond the evaluated
 concentration range. It is \code{Inf} after an increasing \code{xform} and \code{-Inf}
 after a decreasing one. On a positive transformed scale, a censored
 numerator puts a ratio in its upper tail; a censored denominator puts it
@@ -74,9 +77,9 @@ of the ratio of the original concentrations. A supplied \code{toxval} result
 already contains transformed draws, so \code{xform} cannot be supplied again.
 
 A pooled result cannot be compared because its rows no longer identify
-each fitted group. The supported fits are grouped \code{brmsfit}, \code{drc} and
-\code{glm} objects and lists of grouped \code{drc} fits. A \link{toxval_pred} made from
-one of these fits can also be supplied.
+each fitted group. The supported fits are grouped \code{brmsfit}, \code{drc}, \code{glm},
+\code{bayesnecfit} and \code{bayesmanecfit} objects, and lists of grouped \code{drc} fits.
+A \link{toxval_pred} made from one of these fits can also be supplied.
 }
 \examples{
 \dontshow{if (requireNamespace("drc", quietly = TRUE)) withAutoprint(\{ # examplesIf}

@@ -21,11 +21,19 @@
 #' of a group drawn from those fitted and includes variation between groups.
 #' For a single fit, this combines its groups, not model equations. A list of
 #' `drc` fits is model averaged before its groups are pooled.
+#' A spanning group-level term gives one curve per observed level. These
+#' levels use `"mixture"` by default, and `pool = "none"` reports each level.
+#' A population-level `group_var` mixes the observed levels within each group;
+#' its default `pool = "none"` returns one row per population group. Another
+#' `pool` then combines those group mixtures.
 #' `"mean_estimate"` takes the observation-weighted mean of the groups' ECx
 #' values within each realisation, after `xform`, and estimates the average
 #' ECx. If any group is censored, that realisation is censored.
 #' `"mean_curve"` averages the group curves on the response scale, including their controls
 #' and, for `type = "relative"`, their asymptotes, before finding the ECx.
+#' For a fit with observed levels, each level is predicted on the common grid.
+#' For a supplied `toxval_pred` with differing grids, curves are interpolated
+#' onto their overlap.
 #' It estimates the ECx of the average curve. Each method uses the original
 #' grid for a `"range"` span and searches to `extrapolate` when supplied.
 #'
@@ -116,14 +124,15 @@
 #'
 #'   - `metric`: `"ecx"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
-#'   - `group`: the level of `group_var`, or `"pooled"` when several groups
+#'   - `group`: a fitted group or observed level, or `"pooled"` when several
 #'     are pooled. A pooled one-level group retains its level.
 #'   - `response`: the response of a multivariate fit.
 #'   - `estimate`, `conf.low`, `conf.high`: the ECx, as the `prob_vals`
 #'     quantiles of the realisations, after `xform`.
 #'   - `proportion`, `type`: the arguments of the call. `proportion` is `NA`
 #'     under `type = "direct"`.
-#'   - `pool`: the selected method, including `"none"` by default.
+#'   - `pool`: the selected method, `"none"` by default except for observed
+#'     levels, which use `"mixture"`.
 #'   - `control`: the predicted response at the control concentration, or
 #'     `NA` under `type = "direct"`.
 #'   - `reference`: the response whose crossing is the ECx.
@@ -193,7 +202,7 @@ ecx <- function(
   pool = "none",
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975),
@@ -205,6 +214,7 @@ ecx <- function(
   by_group = lifecycle::deprecated()
 ) {
   chk_ecx_types(type)
+  pool_missing <- missing(pool)
   pool <- chk_pool(pool)
   # recorded before any argument is reassigned, which `missing()` would miss
   predict_args <- c(
@@ -283,11 +293,6 @@ ecx <- function(
   if (is_missing_value(group_var)) {
     group_var <- NULL
   }
-  if (
-    pool != "none" && is.null(group_var) && !inherits(object, "toxval_pred")
-  ) {
-    chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
-  }
   if (is_missing_value(x_range)) {
     x_range <- NULL
   }
@@ -315,13 +320,46 @@ ecx <- function(
     )
   }
 
+  if (
+    pool_missing &&
+      isTRUE(pred$meta$observed_levels) &&
+      is.null(pred$meta$population_group)
+  ) {
+    pool <- "mixture"
+  }
+
   if (pool != "none") {
     if (is.null(pred$meta$group_var)) {
-      chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
+      chk::abort_chk(
+        if (pred$meta$source_class %in% c("bayesnecfit", "bayesmanecfit")) {
+          "`pool` requires observed levels from a spanning group-level term in this `bnec()` fit."
+        } else {
+          "`group_var` must be supplied when `pool` is not 'none'."
+        }
+      )
     }
     counts <- pool_group_counts(object, pred)
     if (pool == "mean_curve") {
-      pred <- pool_mean_curve(pred, counts)
+      if (isTRUE(pred$meta$observed_levels)) {
+        pred <- common_mean_prediction(
+          object,
+          pred,
+          x_var,
+          group_var,
+          resolution,
+          extrapolate,
+          ...
+        )
+      }
+      pred <- if (is.null(pred$meta$population_group)) {
+        pool_mean_curve(pred, counts)
+      } else {
+        population_pred <- population_mixture_curves(pred)
+        pool_mean_curve(
+          population_pred,
+          unname(population_pred$meta$group_counts)
+        )
+      }
     }
   }
 
@@ -331,8 +369,11 @@ ecx <- function(
     type = type,
     reference = reference
   )
+  rows$.curve <- metric_curve_indices(rows, pred$keys)
   rows$pool <- pool
-  if (pool %in% c("mixture", "mean_estimate")) {
+  if (!is.null(pred$meta$population_group)) {
+    rows <- pool_population_rows(rows, pred, pool, xform)
+  } else if (pool %in% c("mixture", "mean_estimate")) {
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)
   }
   summarise_metric(

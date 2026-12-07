@@ -22,6 +22,11 @@
 #' variation between groups. For a single fit, this combines its groups, not
 #' model equations. A list of `drc` fits is model averaged before its groups
 #' are pooled.
+#' A spanning group-level term gives one curve per observed level. These
+#' levels use `"mixture"` by default, and `pool = "none"` reports each level.
+#' A population-level `group_var` mixes the observed levels within each group;
+#' its default `pool = "none"` returns one row per population group. Another
+#' `pool` then combines those group mixtures.
 #' `"mean_estimate"` takes the observation-weighted mean of the groups' NSECs
 #' within each realisation, after `xform`. Its `ecnsec` is the weighted mean of
 #' their effects at their own NSECs. If any group is censored, the pooled
@@ -29,6 +34,9 @@
 #' `"mean_curve"` averages the group curves on the response scale, including their controls, before
 #' finding the NSEC. Its reference is the `sig_val` quantile of the averaged
 #' control realisations, and its `ecnsec` is the effect on that averaged curve.
+#' For a fit with observed levels, each level is predicted on the common grid.
+#' For a supplied `toxval_pred` with differing grids, curves are interpolated
+#' onto their overlap.
 #' The NSEC of the average curve is not the average NSEC: averaging controls
 #' reduces their variation and changes the reference quantile, and hence the
 #' concentration where the averaged curve crosses it. Each method uses the
@@ -117,13 +125,14 @@
 #'
 #'   - `metric`: `"nsec"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
-#'   - `group`: the level of `group_var`, or `"pooled"` when several groups
+#'   - `group`: a fitted group or observed level, or `"pooled"` when several
 #'     are pooled. A pooled one-level group retains its level.
 #'   - `response`: the response of a multivariate fit.
 #'   - `estimate`, `conf.low`, `conf.high`: the NSEC, as the `prob_vals`
 #'     quantiles of the realisations, after `xform`.
 #'   - `sig_val`, `type`, `anchor`: the arguments of the call.
-#'   - `pool`: the selected method, including `"none"` by default.
+#'   - `pool`: the selected method, `"none"` by default except for observed
+#'     levels, which use `"mixture"`.
 #'   - `control`: the predicted response at the control concentration.
 #'   - `reference`: the `sig_val` (decreasing) or `1 - sig_val` (increasing)
 #'     quantile of the control realisations, whose crossing is the NSEC.
@@ -198,7 +207,7 @@ nsec <- function(
   pool = "none",
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
   extrapolate = FALSE,
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975),
@@ -210,6 +219,7 @@ nsec <- function(
   curveid = lifecycle::deprecated()
 ) {
   chk_ecx_types(type, allow_direct = FALSE)
+  pool_missing <- missing(pool)
   pool <- chk_pool(pool)
   # recorded before any argument is reassigned, which `missing()` would miss
   predict_args <- c(
@@ -275,11 +285,6 @@ nsec <- function(
   if (is_missing_value(group_var)) {
     group_var <- NULL
   }
-  if (
-    pool != "none" && is.null(group_var) && !inherits(object, "toxval_pred")
-  ) {
-    chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
-  }
   if (is_missing_value(x_range)) {
     x_range <- NULL
   }
@@ -308,13 +313,46 @@ nsec <- function(
     check_nsec_extension_size(pred, object, extrapolate, resolution)
   }
 
+  if (
+    pool_missing &&
+      isTRUE(pred$meta$observed_levels) &&
+      is.null(pred$meta$population_group)
+  ) {
+    pool <- "mixture"
+  }
+
   if (pool != "none") {
     if (is.null(pred$meta$group_var)) {
-      chk::abort_chk("`group_var` must be supplied when `pool` is not 'none'.")
+      chk::abort_chk(
+        if (pred$meta$source_class %in% c("bayesnecfit", "bayesmanecfit")) {
+          "`pool` requires observed levels from a spanning group-level term in this `bnec()` fit."
+        } else {
+          "`group_var` must be supplied when `pool` is not 'none'."
+        }
+      )
     }
     counts <- pool_group_counts(object, pred)
     if (pool == "mean_curve") {
-      pred <- pool_mean_curve(pred, counts)
+      if (isTRUE(pred$meta$observed_levels)) {
+        pred <- common_mean_prediction(
+          object,
+          pred,
+          x_var,
+          group_var,
+          resolution,
+          extrapolate,
+          ...
+        )
+      }
+      pred <- if (is.null(pred$meta$population_group)) {
+        pool_mean_curve(pred, counts)
+      } else {
+        population_pred <- population_mixture_curves(pred)
+        pool_mean_curve(
+          population_pred,
+          unname(population_pred$meta$group_counts)
+        )
+      }
     }
   }
 
@@ -327,8 +365,11 @@ nsec <- function(
   }
 
   rows <- compute_nsec(pred, sig_val = sig_val, type = type, anchor = anchor)
+  rows$.curve <- metric_curve_indices(rows, pred$keys)
   rows$pool <- pool
-  if (pool %in% c("mixture", "mean_estimate")) {
+  if (!is.null(pred$meta$population_group)) {
+    rows <- pool_population_rows(rows, pred, pool, xform)
+  } else if (pool %in% c("mixture", "mean_estimate")) {
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)
   }
   summarise_metric(

@@ -112,6 +112,9 @@ extend_prediction_grid <- function(base, extrapolate) {
 #' @return The grid without `original_range`.
 #' @noRd
 unmark_prediction_grid <- function(x_vec) {
+  if (is.list(x_vec)) {
+    return(lapply(x_vec, unmark_prediction_grid))
+  }
   attr(x_vec, "original_range") <- NULL
   x_vec
 }
@@ -124,6 +127,15 @@ unmark_prediction_grid <- function(x_vec) {
 #' @return `NULL`, invisibly, or an error beyond the node cap.
 #' @noRd
 check_nsec_extension_size <- function(pred, object, extrapolate, resolution) {
+  if (is.list(pred$x_vec)) {
+    for (i in seq_along(pred$x_vec)) {
+      part <- pred
+      part$x_vec <- curve_grid(pred, i)
+      part$meta <- curve_meta(pred$meta, i)
+      check_nsec_extension_size(part, object, extrapolate, resolution)
+    }
+    return(invisible(NULL))
+  }
   if (
     !is.numeric(extrapolate) ||
       length(extrapolate) != 2L ||

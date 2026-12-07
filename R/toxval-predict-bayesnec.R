@@ -58,6 +58,28 @@ bnec_recorded_x_control <- function(object) {
   object$call_args$x_control
 }
 
+#' Control shared by the curves of a bayesnec fit
+#' @param object A single fit or model set.
+#' @param data_x The fitted predictor values.
+#' @return The lowest recorded or observed control.
+#' @noRd
+bnec_shared_x_control <- function(object, data_x) {
+  fits <- if (inherits(object, "bayesmanecfit")) {
+    object$mod_fits
+  } else {
+    list(object)
+  }
+  fallback <- min(data_x)
+  min(vapply(
+    fits,
+    function(fit) {
+      recorded <- bnec_recorded_x_control(fit)
+      if (is.null(recorded)) fallback else recorded
+    },
+    numeric(1)
+  ))
+}
+
 #' Resolve a `bayesnec` fit's control for one prediction grid
 #'
 #' A model set needs the same recorded control in every equation because its
@@ -230,10 +252,24 @@ bnec_two_part_families <- function() {
 #' @noRd
 chk_no_group_var <- function(group_var, object) {
   if (!is.null(group_var)) {
+    fit <- if (inherits(object, "bayesmanecfit")) {
+      object$mod_fits[[1]]$fit
+    } else {
+      object$fit
+    }
+    nested <- any(vapply(
+      fitted_group_terms(fit),
+      function(term) {
+        group_var %in% all.vars(term)
+      },
+      logical(1)
+    ))
     chk::abort_chk(
-      "`group_var` must be NULL for a ",
-      chk::cc(class(object)[1]),
-      ", which has one curve; its group-level effects are marginalised."
+      if (nested) {
+        "`group_var` is nested within concentration: each level was observed at only one concentration and has no curve of its own."
+      } else {
+        "`group_var` must be NULL for a single-curve `bnec()` fit."
+      }
     )
   }
   invisible(group_var)
@@ -619,7 +655,7 @@ chk_one_family <- function(mod_fits) {
 #'   `decreasing` and `increasing`.
 #'
 #' @noRd
-bnec_asymptote <- function(fit) {
+bnec_asymptote <- function(fit, newdata = NULL, re_formula = NA) {
   n <- brms::ndraws(fit)
   family <- fit$family$family
   kind <- bnec_ogl_kind(fit)
@@ -630,8 +666,19 @@ bnec_asymptote <- function(fit) {
   ) {
     return(list(decreasing = rep(NA_real_, n), increasing = rep(NA_real_, n)))
   }
+  read_level <- function(par) {
+    unname(brms::posterior_linpred(
+      fit,
+      newdata = newdata[1, , drop = FALSE],
+      nlpar = par,
+      re_formula = re_formula,
+      transform = TRUE
+    )[, 1])
+  }
   offset <- if (is.null(kind)) {
     rep(0, n)
+  } else if (!is.null(newdata) && !identical(re_formula, NA)) {
+    read_level("ogl")
   } else {
     unname(as.matrix(fit, variable = "b_ogl_Intercept")[, 1])
   }
@@ -641,7 +688,11 @@ bnec_asymptote <- function(fit) {
     stats::make.link(fit$family$link)$linkinv
   }
   decreasing <- if ("b_bot_Intercept" %in% variables) {
-    bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+    bot <- if (!is.null(newdata) && !identical(re_formula, NA)) {
+      read_level("bot")
+    } else {
+      unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+    }
     linear_limit <- if (is.null(kind)) {
       bot
     } else {
