@@ -40,7 +40,9 @@ test_that("existing fit classes retain the reference results", {
       ecx = do.call(ecx, c(common, list(proportion = 0.1, draws = TRUE))),
       nsec = do.call(nsec, c(common, list(draws = TRUE)))
     )))
-    expect_identical(actual, baseline[[name]], label = name)
+    # Results on other platforms differ in the last digits, so compare to a
+    # tolerance far below any change in an estimate.
+    expect_equal(actual, baseline[[name]], tolerance = 1e-10, label = name)
   }
 })
 
@@ -52,7 +54,12 @@ test_that("stored reference predictions retain their ECx and NSEC results", {
       ecx = ecx(pred, proportion = 0.1, draws = TRUE),
       nsec = nsec(pred, draws = TRUE)
     )))
-    expect_identical(actual, baseline$results[[name]], label = name)
+    expect_equal(
+      actual,
+      baseline$results[[name]],
+      tolerance = 1e-10,
+      label = name
+    )
   }
 })
 
