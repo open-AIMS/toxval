@@ -21,6 +21,9 @@
 #' of a group drawn from those fitted and includes variation between groups.
 #' For a single fit, this combines its groups, not model equations. A list of
 #' `drc` fits is model averaged before its groups are pooled.
+#' In a `bayesnecgroupfit`, levels fitted separately are paired by draw index
+#' for `"mean_estimate"`. If their posterior lengths differ, `"mixture"`
+#' samples from the full posterior of each level.
 #' A spanning group-level term gives one curve per observed level. These
 #' levels use `"mixture"` by default, and `pool = "none"` reports each level.
 #' A population-level `group_var` mixes the observed levels within each group;
@@ -98,8 +101,19 @@
 #' For `type = "range"`, the response span is taken over the original grid.
 #'
 #' @section Fits from bayesnec:
-#' `ecx()` also accepts a `bayesnecfit` or `bayesmanecfit` from
-#' `bayesnec::bnec()` when `bayesnec` is installed. `bayesnec` has its own
+#' `ecx()` also accepts `bayesnecfit` and `bayesmanecfit` objects from
+#' `bayesnec::bnec()`, a `bayesnecgroupfit` from `bnec_group()`, a
+#' `bayesnecjointfit` from `bnec_joint()` on that grouped fit, and a
+#' `bayesnechurdlefit` from `bnec_hurdle()`. A grouped fit has a separate
+#' posterior for each level; a joint fit aligns the levels within one posterior.
+#' A hurdle fit uses the combined expected response per unit exposed by
+#' default. `which = "growth"` or `"survival"` selects one of its components.
+#' A joint refit of a hurdle pair is a two-part `bayesnecfit`; `dpar = "mu"`
+#' selects the positive response. Survival uses `dpar = "hu"` for a hurdle
+#' family and `dpar = "zi"` for a zero-inflated family.
+#' A fit is predicted again on the common grid for `pool = "mean_curve"`;
+#' a stored [toxval_pred] is interpolated to it, so values can differ slightly.
+#' `bayesnec` has its own
 #' `ecx()`, and when both packages are loaded with `library()`, the one loaded
 #' last is used. Call `toxval::ecx()` to make sure this function runs.
 #' Under matching options, both functions search the same grid for an
@@ -296,8 +310,10 @@ ecx <- function(
   if (is_missing_value(x_range)) {
     x_range <- NULL
   }
-  warn_relative(type)
-
+  warn_later <- defer_relative_warning(object)
+  if (!warn_later) {
+    warn_relative(type)
+  }
   if (inherits(object, "toxval_pred")) {
     if (any(predict_args)) {
       chk::abort_chk(
@@ -328,6 +344,11 @@ ecx <- function(
     pool <- "mixture"
   }
 
+  check_relative_available(pred, type)
+  if (warn_later) {
+    warn_relative(type)
+  }
+
   if (pool != "none") {
     if (is.null(pred$meta$group_var)) {
       chk::abort_chk(
@@ -340,7 +361,10 @@ ecx <- function(
     }
     counts <- pool_group_counts(object, pred)
     if (pool == "mean_curve") {
-      if (isTRUE(pred$meta$observed_levels)) {
+      if (
+        isTRUE(pred$meta$observed_levels) ||
+          pred$meta$source_class %in% c("bayesnecgroupfit", "bayesnecjointfit")
+      ) {
         pred <- common_mean_prediction(
           object,
           pred,
@@ -348,6 +372,7 @@ ecx <- function(
           group_var,
           resolution,
           extrapolate,
+          x_control = x_control,
           ...
         )
       }
@@ -369,13 +394,34 @@ ecx <- function(
     type = type,
     reference = reference
   )
+  if (identical(pred$meta$source_class, "bayesnecgroupfit")) {
+    rows <- full_bnec_group_rows(
+      rows,
+      pred,
+      pool,
+      "ecx",
+      list(proportion = proportion, type = type, reference = reference)
+    )
+  }
   rows$.curve <- metric_curve_indices(rows, pred$keys)
   rows$pool <- pool
   if (!is.null(pred$meta$population_group)) {
-    rows <- pool_population_rows(rows, pred, pool, xform)
+    rows <- pool_population_rows(
+      rows,
+      pred,
+      pool,
+      xform,
+      metric = "ecx",
+      arguments = list(
+        proportion = proportion,
+        type = type,
+        reference = reference
+      )
+    )
   } else if (pool %in% c("mixture", "mean_estimate")) {
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)
   }
+  rows <- mark_mean_curve_lower(rows, pred, xform)
   summarise_metric(
     rows,
     pred,

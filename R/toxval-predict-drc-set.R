@@ -13,7 +13,7 @@
 #'   `type = "relative"` requires an asymptote from every fit. Functions
 #'   without `lowerAs()` or `upperAs()` are refused, except `W1.*`, `W2.*`,
 #'   `EXD.*`, `AR.*` and `W2x.*`, whose `c` and `d` parameters give both limits.
-#' @order 9
+#' @order 12
 #'
 #' @export
 toxval_predict.list <- function(

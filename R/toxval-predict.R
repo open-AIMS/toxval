@@ -13,6 +13,16 @@
 #' `group_var`. Otherwise, supply `group_var` to get one curve per group. The
 #' curves follow the order of factor levels, and otherwise their sorted order.
 #' Each method states what `group_var` must name.
+#' A `bayesnecgroupfit` has separately fitted posteriors at its factor levels.
+#' A `bayesnecjointfit` has one posterior and level-specific curves. A
+#' `bayesnechurdlefit` combines growth conditional on survival with survival
+#' probability to give the expected response per unit exposed. Its `which`
+#' argument also selects `"growth"` or `"survival"`. A two-part `bayesnecfit`
+#' made by `bnec_joint()` on a hurdle pair uses `dpar = "mu"` for the positive
+#' response or `dpar = "hu"` (`"zi"` for a zero-inflated family) for survival.
+#' When grouped levels have different grids, `pool = "mean_curve"` on a fit
+#' predicts each level again on their common grid. A stored [toxval_pred]
+#' interpolates the curves to that grid, so estimates can differ slightly.
 #'
 #' The grid starts at the control concentration, where the control response is
 #' predicted, and every reference, ECx and NSEC is measured from that response.
@@ -36,7 +46,8 @@
 #'   `drc` fits of different equations to the same data.
 #' @param ... Additional arguments passed to methods, such as `n_boot` and
 #'   `seed` for a `drc` or `glm` fit or a set of `drc` fits, or `asymptote`
-#'   for a `brmsfit`.
+#'   for a `brmsfit`. `which` selects a component of a `bayesnechurdlefit`;
+#'   `dpar` selects a block of a two-part `bayesnecfit`.
 #'
 #' @return A [toxval_pred] object.
 #' @order 1
@@ -690,7 +701,11 @@ glm_curves <- function(object, data, x_vec, x_var, group_var, n_boot, seed) {
 #'   where the family has no such bound.
 #'   An `ogl()` term applies its population intercept to the lower asymptote.
 #'   A control recorded at fitting is read in units of `x`, including for
-#'   `crf(log(x))`.
+#'   `crf(log(x))`. For a two-part family, the default curve is the combined
+#'   expected response; `dpar` selects its positive or survival component.
+#' @param dpar For a two-part `bayesnecfit`, `NULL` for the combined curve
+#'   or `"mu"` for the positive response. Select survival with `"hu"` for a
+#'   hurdle family and `"zi"` for a zero-inflated family.
 #' @order 6
 #'
 #' @export
@@ -702,11 +717,30 @@ toxval_predict.bayesnecfit <- function(
   resolution = 500,
   x_range = NULL,
   x_control = "own",
-  extrapolate = FALSE
+  extrapolate = FALSE,
+  dpar = NULL
 ) {
   chk_dots_unused(..., source = "`bayesnecfit`")
   check_bayesnec_installed(object)
-  chk_bayesnec_supported(object)
+  family <- object$fit$family$family
+  two_part <- family %in% bnec_two_part_families()
+  chk_bayesnec_supported(object, two_part)
+  if (!two_part && !is.null(dpar)) {
+    chk::abort_chk("`dpar` applies only to a two-part bayesnec fit.")
+  }
+  if (two_part && !is.null(dpar)) {
+    chk::chk_string(dpar)
+    zero <- bnec_zero_dpar(family)
+    if (!dpar %in% c("mu", zero)) {
+      chk::abort_chk(
+        "`dpar` must be 'mu' or '",
+        zero,
+        "' for the ",
+        family,
+        " family."
+      )
+    }
+  }
   data <- object$fit$data
   x_var <- bnec_x_var(object$bayesnecformula, data, x_var)
   if (!is.null(group_var)) {
@@ -742,7 +776,8 @@ toxval_predict.bayesnecfit <- function(
         resolution,
         x_range,
         x_control,
-        extrapolate
+        extrapolate,
+        dpar = dpar
       ))
     }
   }
@@ -762,7 +797,7 @@ toxval_predict.bayesnecfit <- function(
     control_from_fit = control$recorded
   )
   upper <- extrapolation_upper(extrapolate, recorded, report_lower = FALSE)
-  extending <- !is.null(upper) && upper > tail(recorded, 1)
+  extending <- !is.null(upper) && upper > utils::tail(recorded, 1)
   newdata <- bnec_grid(object, recorded)
   fitted_grid <- bnec_fitted_grid(
     object,
@@ -794,37 +829,48 @@ toxval_predict.bayesnecfit <- function(
   if (!is.null(fitted_grid)) {
     attr(x_vec, "fitted_axis") <- fitted_grid$axis
   }
-  # Read from the stored brmsfit rather than through bayesnec's own
-  # posterior_epred() methods, which have none for the components of a model
-  # set, so that one call serves both bayesnec classes
-  curve <- posterior_epred(
-    object$fit,
-    newdata = newdata,
-    re_formula = if (is.null(object$re_formula)) NA else object$re_formula
-  )
+  re_formula <- if (is.null(object$re_formula)) NA else object$re_formula
+  curve <- if (two_part) {
+    bnec_two_part_curve(object, newdata, dpar, re_formula)
+  } else {
+    # The stored brms fit supplies the original single-equation draws.
+    posterior_epred(object$fit, newdata = newdata, re_formula = re_formula)
+  }
   chk_bnec_recorded_control(
     curve,
     if (control$recorded) control$value else NULL
   )
   chk_defined_grid(list(curve), x_vec)
 
+  asymptote <- if (two_part && is.null(dpar)) {
+    NULL
+  } else if (two_part) {
+    list(bnec_two_part_asymptote(object, dpar, newdata, re_formula))
+  } else {
+    list(bnec_asymptote(object$fit, newdata, re_formula))
+  }
+  meta <- build_meta(
+    object = object,
+    x_vec = x_vec,
+    x_var = x_var,
+    curves = list(curve),
+    realisation = "draws",
+    family = if (two_part && !is.null(dpar) && dpar %in% c("hu", "zi")) {
+      "bernoulli"
+    } else {
+      family
+    }
+  )
+  if (two_part) {
+    meta$component <- dpar
+    meta$relative_unavailable <- is.null(dpar)
+  }
   new_toxval_pred(
     curves = list(curve),
     keys = group_keys(),
     x_vec = unmark_prediction_grid(x_vec),
-    asymptote = list(bnec_asymptote(
-      object$fit,
-      newdata,
-      if (is.null(object$re_formula)) NA else object$re_formula
-    )),
-    meta = build_meta(
-      object = object,
-      x_vec = x_vec,
-      x_var = x_var,
-      curves = list(curve),
-      realisation = "draws",
-      family = object$fit$family$family
-    )
+    asymptote = asymptote,
+    meta = meta
   )
 }
 
@@ -914,7 +960,7 @@ toxval_predict.bayesmanecfit <- function(
     control_from_fit = control$recorded
   )
   upper <- extrapolation_upper(extrapolate, recorded, report_lower = FALSE)
-  extending <- !is.null(upper) && upper > tail(recorded, 1)
+  extending <- !is.null(upper) && upper > utils::tail(recorded, 1)
   newdata <- bnec_grid(object, recorded)
   fitted_grid <- bnec_fitted_grid(
     object,
@@ -1006,10 +1052,100 @@ toxval_predict.bayesmanecfit <- function(
   )
 }
 
-#' @describeIn toxval_predict Method for any other `bayesnec` fit, which
-#'   errors. Group fits, joint refits and hurdle pairs have prediction
-#'   structures beyond the two single-fit classes supported here.
+#' @describeIn toxval_predict Method for a `bayesnecgroupfit` from
+#'   `bayesnec::bnec_group()`. Each fitted level contributes its own posterior
+#'   curve and control. Draw indices pair the levels for contrasts and pooling.
 #' @order 8
+#'
+#' @export
+toxval_predict.bayesnecgroupfit <- function(
+  object,
+  ...,
+  x_var = NULL,
+  group_var = NULL,
+  resolution = 500,
+  x_range = NULL,
+  x_control = "own",
+  extrapolate = FALSE
+) {
+  chk_dots_unused(..., source = "`bayesnecgroupfit`")
+  check_bayesnec_installed(object)
+  predict_bnec_group(
+    object,
+    x_var,
+    group_var,
+    resolution,
+    x_range,
+    x_control,
+    extrapolate
+  )
+}
+
+#' @describeIn toxval_predict Method for a `bayesnecjointfit` from
+#'   `bayesnec::bnec_joint()` on a grouped fit. Level curves use one joint
+#'   posterior, so the same draw index identifies the same realisation.
+#' @order 9
+#'
+#' @export
+toxval_predict.bayesnecjointfit <- function(
+  object,
+  ...,
+  x_var = NULL,
+  group_var = NULL,
+  resolution = 500,
+  x_range = NULL,
+  x_control = "own",
+  extrapolate = FALSE
+) {
+  chk_dots_unused(..., source = "`bayesnecjointfit`")
+  check_bayesnec_installed(object)
+  predict_bnec_joint(
+    object,
+    x_var,
+    group_var,
+    resolution,
+    x_range,
+    x_control,
+    extrapolate
+  )
+}
+
+#' @describeIn toxval_predict Method for a `bayesnechurdlefit` from
+#'   `bayesnec::bnec_hurdle()`. `which` selects the combined expected response
+#'   per unit exposed, growth conditional on survival, or survival probability.
+#' @param which For a `bayesnechurdlefit`, `"combined"`, `"growth"` or
+#'   `"survival"`.
+#' @order 10
+#'
+#' @export
+toxval_predict.bayesnechurdlefit <- function(
+  object,
+  ...,
+  x_var = NULL,
+  group_var = NULL,
+  resolution = 500,
+  x_range = NULL,
+  x_control = "own",
+  extrapolate = FALSE,
+  which = "combined"
+) {
+  chk_dots_unused(..., source = "`bayesnechurdlefit`")
+  check_bayesnec_installed(object)
+  predict_bnec_hurdle(
+    object,
+    x_var,
+    group_var,
+    resolution,
+    x_range,
+    x_control,
+    extrapolate,
+    which
+  )
+}
+
+#' @describeIn toxval_predict Method for any other `bayesnec` fit, which
+#'   errors.
+#' @order 11
 #'
 #' @export
 toxval_predict.bnecfit <- function(

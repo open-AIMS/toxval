@@ -7,7 +7,8 @@
 #' @param object A model fitted with brms, drc, glm or bayesnec, or a
 #'   [toxval_pred] object.
 #' @param ... Additional arguments passed to [toxval_predict()], such as
-#'   `n_boot` and `seed` for a `drc` or `glm` fit, or `asymptote` for a `brmsfit`.
+#'   `n_boot` and `seed` for a `drc` or `glm` fit, `asymptote` for a `brmsfit`,
+#'   `which` for a `bayesnechurdlefit`, or `dpar` for a two-part `bayesnecfit`.
 #' @param x_var A string naming the predictor variable in `object`, or `NULL`
 #'   where the class of `object` records which of its variables is the
 #'   predictor. Each method states whether it accepts `NULL`.
@@ -33,7 +34,10 @@
 #'   they are evenly spaced on the recorded scale.
 #' @param x_range A numeric vector of length 2 giving the range of predictor
 #'   values to evaluate over, or `NULL` to use the range in the model data. The
-#'   first value must equal the control concentration.
+#'   first value must equal the control concentration. With `x_control = "own"`
+#'   and different controls across groups, it must equal the lowest group
+#'   control; each group still starts at its own control and uses the supplied
+#'   upper value.
 #' @param extrapolate `FALSE` (the default), a finite upper limit, or a finite
 #'   lower and upper pair on the recorded predictor scale. Nodes are appended
 #'   beyond the original grid at its spacing, with the limit as the last node.

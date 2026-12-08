@@ -82,13 +82,14 @@
 #'     average, each between 0 and 1 and summing to 1. A model whose weight
 #'     gives it no realisation is still listed.}
 #'   \item{`draw_model`}{Character, one value per realisation, naming the model
-#'     the realisation came from. Each value is a name in `model_weights` when
-#'     that is present.}
+#'     the realisation came from. A grouped fit with separate model sets may
+#'     give one such vector per curve. Each value is a name in `model_weights`
+#'     when that is present.}
 #'   \item{`model_control`}{An unnamed list, one element per row of `keys`, of
 #'     named lists of numeric vectors. Each vector holds the control response
 #'     of one model in every draw of its own fit, including draws left out of
 #'     the average, so its length can differ from `n_realisation`. It requires
-#'     `draw_model`, and every model named there has a vector. Under
+#'     `draw_model` for that curve, and every model named there has a vector. Under
 #'     `anchor = "component"`, [nsec()] takes each model's reference from it.}
 #'   \item{`group_counts`}{Optional named non-negative whole-number observation counts for
 #'     grouped predictions passed directly to [ecx()] or [nsec()] with
@@ -104,6 +105,24 @@
 #'   \item{`population_owner`}{Named list with one integer vector per
 #'     population group. Each vector selects that group's observed level at
 #'     each aligned draw. Shared level keys are paired across groups.}
+#'   \item{`draw_lengths`}{For a separately fitted bayesnec group, the full
+#'     posterior length of each fitted level, in level order. Each is at least
+#'     `n_realisation`.}
+#'   \item{`mixture_seed`}{Whole-number seed used to assign and sample draws
+#'     when separately fitted levels have different posterior lengths.}
+#'   \item{`full_parts`}{Compact metadata and posterior rows beyond
+#'     `n_realisation` for each separately fitted level. The grouped curves
+#'     already hold the aligned rows. Estimators reconstruct the full level
+#'     posteriors before pooling.}
+#'   \item{`component`}{A hurdle component selected by `which`, or a
+#'     distributional block selected by `dpar`.}
+#'   \item{`relative_unavailable`}{Logical flag for a combined hurdle curve
+#'     without a finite fitted asymptote.}
+#'   \item{`mean_curve_lower`}{Logical flag that a pooled mean curve begins
+#'     above a member's control. At that common start, a response already
+#'     beyond its reference is lower-censored rather than upper-censored.}
+#'   \item{`mean_curve_lower_groups`}{Names of the members whose control sets
+#'     that pooled curve's lower bound.}
 #' }
 #'
 #' @aliases toxval_pred
@@ -201,6 +220,7 @@ validate_toxval_pred <- function(x) {
     chk_group_counts(x$meta$group_counts, x$keys)
   }
   chk_observed_meta(x$meta, x$keys)
+  chk_bnec_group_meta(x$meta, x$keys)
   grids <- if (is.list(x$x_vec)) x$x_vec else rep(list(x$x_vec), nrow(x$keys))
   if (length(grids) != nrow(x$keys)) {
     chk::abort_chk("`x_vec` must give one grid per row of `keys`.")
@@ -258,6 +278,91 @@ validate_toxval_pred <- function(x) {
   }
 
   invisible(x)
+}
+
+#' Check metadata used by grouped bayesnec estimators
+#' @param meta Prediction metadata.
+#' @param keys Prediction curve keys.
+#' @return `meta`, invisibly, if its optional fields agree.
+#' @noRd
+chk_bnec_group_meta <- function(meta, keys) {
+  if (!is.null(meta$draw_lengths)) {
+    value <- meta$draw_lengths
+    groups <- if (is.null(meta$population_group)) {
+      nrow(keys)
+    } else {
+      length(unique(meta$population_group))
+    }
+    if (
+      !is.numeric(value) ||
+        length(value) != groups ||
+        anyNA(value) ||
+        any(value != as.integer(value)) ||
+        any(value < meta$n_realisation)
+    ) {
+      chk::abort_chk(
+        "`meta$draw_lengths` must give one full posterior length per fitted level."
+      )
+    }
+  }
+  if (!is.null(meta$mixture_seed)) {
+    chk::chk_whole_number(meta$mixture_seed, x_name = "`meta$mixture_seed`")
+  }
+  if (!is.null(meta$full_parts)) {
+    if (
+      is.null(meta$draw_lengths) ||
+        !is.list(meta$full_parts) ||
+        length(meta$full_parts) != length(meta$draw_lengths)
+    ) {
+      chk::abort_chk(
+        "`meta$full_parts` must give one compact part per full posterior length."
+      )
+    }
+    for (i in seq_along(meta$full_parts)) {
+      part <- meta$full_parts[[i]]
+      if (
+        !is.list(part) ||
+          !is.numeric(part$indices) ||
+          !is.list(part$curves) ||
+          length(part$curves) != length(part$indices) ||
+          any(
+            vapply(part$curves, nrow, integer(1)) !=
+              meta$draw_lengths[i] - meta$n_realisation
+          )
+      ) {
+        chk::abort_chk(
+          "`meta$full_parts` must store only the unaligned posterior rows."
+        )
+      }
+    }
+  }
+  if (!is.null(meta$component)) {
+    chk::chk_string(meta$component, x_name = "`meta$component`")
+    chk::chk_subset(
+      meta$component,
+      c("combined", "growth", "survival", "mu", "hu", "zi"),
+      x_name = "`meta$component`"
+    )
+  }
+  for (field in c("relative_unavailable", "mean_curve_lower")) {
+    if (!is.null(meta[[field]])) {
+      chk::chk_flag(meta[[field]], x_name = paste0("`meta$", field, "`"))
+    }
+  }
+  if (!is.null(meta$mean_curve_lower_groups)) {
+    value <- meta$mean_curve_lower_groups
+    if (
+      !is.character(value) ||
+        anyNA(value) ||
+        any(!nzchar(value)) ||
+        anyDuplicated(value)
+    ) {
+      chk::abort_chk(
+        "`meta$mean_curve_lower_groups` must name distinct fitted levels."
+      )
+    }
+  }
+  invisible(meta)
 }
 
 #' Check optional observed-level metadata against the prediction keys
@@ -441,7 +546,6 @@ chk_meta <- function(meta) {
       x_name = "`meta$x_axis`"
     )
   }
-
   if (
     !is.numeric(meta$x_control) ||
       !length(meta$x_control) ||
@@ -541,6 +645,15 @@ chk_model_weights <- function(model_weights) {
 
 #' @noRd
 chk_draw_model <- function(draw_model, meta) {
+  if (is.list(draw_model)) {
+    if (length(draw_model) != length(meta$x_control)) {
+      chk::abort_chk("`meta$draw_model` must give one vector per curve.")
+    }
+    for (value in draw_model) {
+      chk_draw_model(value, meta)
+    }
+    return(invisible(draw_model))
+  }
   x_name <- "`meta$draw_model`"
   chk::chk_character(draw_model, x_name = x_name)
   chk::chk_not_any_na(draw_model, x_name = x_name)
@@ -570,7 +683,12 @@ chk_model_control <- function(model_control, keys, meta) {
     nm <- element_name("meta$model_control", i)
     chk::chk_list(model_control[[i]], x_name = nm)
     chk::chk_named(model_control[[i]], x_name = nm)
-    unknown <- setdiff(meta$draw_model, names(model_control[[i]]))
+    drawn <- if (is.list(meta$draw_model)) {
+      meta$draw_model[[i]]
+    } else {
+      meta$draw_model
+    }
+    unknown <- setdiff(drawn, names(model_control[[i]]))
     if (length(unknown) > 0) {
       chk::abort_chk(
         nm,

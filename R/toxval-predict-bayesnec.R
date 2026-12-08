@@ -5,7 +5,13 @@
 #'
 #' @noRd
 bnec_supported_classes <- function() {
-  c("bayesnecfit", "bayesmanecfit")
+  c(
+    "bayesnecfit",
+    "bayesmanecfit",
+    "bayesnecgroupfit",
+    "bayesnecjointfit",
+    "bayesnechurdlefit"
+  )
 }
 
 #' Whether `bayesnec` is installed
@@ -186,15 +192,16 @@ chk_bnec_recorded_control <- function(curve, recorded_control) {
 
 #' Check that a `bayesnecfit` has a single expected-value curve
 #'
-#' Joint refit levels, two-part families and the count part of a hurdle fit
-#' are errors.
+#' Joint refit levels and the count part of a hurdle fit are errors. A
+#' two-part family is accepted only when its caller can read both parts.
 #'
 #' @param object A `bayesnecfit`.
+#' @param allow_two_part Whether the caller reads two-part expected values.
 #'
 #' @return `object`, invisibly.
 #'
 #' @noRd
-chk_bayesnec_supported <- function(object) {
+chk_bayesnec_supported <- function(object, allow_two_part = FALSE) {
   # One level of a joint refit inherits `bayesnecfit`, so it dispatches to this
   # method, but its brmsfit is fitted to every level's data
   if (inherits(object, "bayesnecjointlevel")) {
@@ -206,7 +213,7 @@ chk_bayesnec_supported <- function(object) {
   family <- object$fit$family$family
   # These families fit the zeros in a second part, so there is no single curve
   # to compute a metric on
-  if (family %in% bnec_two_part_families()) {
+  if (!allow_two_part && family %in% bnec_two_part_families()) {
     chk::abort_chk(
       "`object` must not be fitted with the family ",
       chk::cc(family),
@@ -335,10 +342,13 @@ bnec_grid <- function(object, x_vec) {
 
 #' Read an inline transformation from a bayesnec crf term
 #'
-#' @param object A single fit or model average.
+#' @param object A single fit, model average or hurdle pair.
 #' @return The transformation call, or `NULL` for a bare predictor.
 #' @noRd
 bnec_inline_call <- function(object) {
+  if (inherits(object, "bayesnechurdlefit")) {
+    object <- object$survival
+  }
   if (inherits(object, "bayesmanecfit")) {
     object <- object$mod_fits[[1]]
   }
@@ -583,7 +593,7 @@ bnec_fitted_grid <- function(
     extra_values <- direction * suppressWarnings(forward(extra_x))
     if (
       any(!is.finite(extra_values)) ||
-        any(diff(c(tail(inverse$values, 1), extra_values)) <= 0)
+        any(diff(c(utils::tail(inverse$values, 1), extra_values)) <= 0)
     ) {
       chk::abort_chk(
         "The inline predictor transformation has no monotone inverse over the extrapolation."
@@ -650,19 +660,27 @@ chk_one_family <- function(mod_fits) {
 #' so the increasing asymptote is 1 for a proportion and otherwise `NA`.
 #'
 #' @param fit The `brmsfit` of one equation.
+#' @param newdata Data for an observed or joint level, or `NULL`.
+#' @param re_formula Formula selecting its spanning group terms.
+#' @param level Whether `newdata` selects a level of a joint refit.
 #'
 #' @return A list of two numeric vectors with one value per draw, named
 #'   `decreasing` and `increasing`.
 #'
 #' @noRd
-bnec_asymptote <- function(fit, newdata = NULL, re_formula = NA) {
+bnec_asymptote <- function(
+  fit,
+  newdata = NULL,
+  re_formula = NA,
+  level = FALSE
+) {
   n <- brms::ndraws(fit)
   family <- fit$family$family
   kind <- bnec_ogl_kind(fit)
   variables <- brms::variables(fit)
   if (
     identical(kind, NA_character_) ||
-      (!is.null(kind) && !"b_ogl_Intercept" %in% variables)
+      (!is.null(kind) && !"b_ogl_Intercept" %in% variables && !level)
   ) {
     return(list(decreasing = rep(NA_real_, n), increasing = rep(NA_real_, n)))
   }
@@ -677,7 +695,7 @@ bnec_asymptote <- function(fit, newdata = NULL, re_formula = NA) {
   }
   offset <- if (is.null(kind)) {
     rep(0, n)
-  } else if (!is.null(newdata) && !identical(re_formula, NA)) {
+  } else if (!is.null(newdata) && (!identical(re_formula, NA) || level)) {
     read_level("ogl")
   } else {
     unname(as.matrix(fit, variable = "b_ogl_Intercept")[, 1])
@@ -687,8 +705,11 @@ bnec_asymptote <- function(fit, newdata = NULL, re_formula = NA) {
   } else {
     stats::make.link(fit$family$link)$linkinv
   }
-  decreasing <- if ("b_bot_Intercept" %in% variables) {
-    bot <- if (!is.null(newdata) && !identical(re_formula, NA)) {
+  has_bot <- "b_bot_Intercept" %in%
+    variables ||
+    (level && any(grepl("^b_bot_", variables)))
+  decreasing <- if (has_bot) {
+    bot <- if (!is.null(newdata) && (!identical(re_formula, NA) || level)) {
       read_level("bot")
     } else {
       unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
@@ -714,7 +735,16 @@ bnec_asymptote <- function(fit, newdata = NULL, re_formula = NA) {
     linkinv(if (kind == "none") offset else rep(0, n))
   }
   if (family %in% c("zero_inflated_poisson", "zero_inflated_negbinomial")) {
-    zi <- unname(as.matrix(fit, variable = "zi")[, 1])
+    zi <- if (level) {
+      unname(brms::posterior_epred(
+        fit,
+        newdata = newdata[1, , drop = FALSE],
+        dpar = "zi",
+        re_formula = re_formula
+      )[, 1])
+    } else {
+      unname(as.matrix(fit, variable = "zi")[, 1])
+    }
     decreasing <- (1 - zi) * decreasing
   }
   upper <- response_upper_bound(list(family = family), NULL, 1)
