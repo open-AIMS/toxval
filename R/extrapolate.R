@@ -132,7 +132,16 @@ check_nsec_extension_size <- function(pred, object, extrapolate, resolution) {
       part <- pred
       part$x_vec <- curve_grid(pred, i)
       part$meta <- curve_meta(pred$meta, i)
-      check_nsec_extension_size(part, object, extrapolate, resolution)
+      level <- object
+      if (inherits(object, "bayesnecgroupfit")) {
+        name <- if (is.null(pred$meta$population_group)) {
+          as.character(pred$keys$group[i])
+        } else {
+          pred$meta$population_group[i]
+        }
+        level <- object$fits[[name]]
+      }
+      check_nsec_extension_size(part, level, extrapolate, resolution)
     }
     return(invisible(NULL))
   }
@@ -170,7 +179,7 @@ check_nsec_extension_size <- function(pred, object, extrapolate, resolution) {
     step <- (axis$values[resolution] - axis$values[1]) / (resolution - 1L)
     span <- axis$values[1] -
       lower +
-      tail(axis$values, 1) -
+      utils::tail(axis$values, 1) -
       axis$values[resolution]
   }
   if (!is.finite(span / step) || span / step > 20000) {

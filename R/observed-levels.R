@@ -176,6 +176,85 @@ observed_level_labels <- function(combinations) {
   )
 }
 
+#' Grouping factors implied by one fitted group expression
+#' @param expression A fitted group expression, possibly nested with `/`.
+#' @return A list of variable sets for its grouping factors.
+#' @noRd
+observed_term_vars <- function(expression) {
+  if (is.call(expression) && identical(expression[[1]], as.name("/"))) {
+    outer <- observed_term_vars(expression[[2]])
+    inner <- unique(c(outer[[length(outer)]], all.vars(expression[[3]])))
+    return(c(outer, list(inner)))
+  }
+  list(all.vars(expression))
+}
+
+#' Assign observed levels of a joint refit with shared grouping terms paired
+#' @param specs Observed-level specifications in joint level order.
+#' @param fit The shared fitted brms model.
+#' @param n Number of posterior draws.
+#' @return One observed-level index vector per joint level.
+#' @noRd
+joint_observed_owners <- function(specs, fit, n) {
+  terms <- lapply(specs, function(spec) {
+    if (is.null(spec)) {
+      return(NULL)
+    }
+    expressions <- fitted_group_terms(fit)
+    vars <- unique(unlist(
+      lapply(expressions, observed_term_vars),
+      recursive = FALSE
+    ))
+    vars <- vars[vapply(
+      vars,
+      function(v) {
+        all(v %in% spec$group_vars)
+      },
+      logical(1)
+    )]
+    out <- lapply(vars, function(v) {
+      observed_level_labels(spec$combinations[v])
+    })
+    names(out) <- vapply(vars, paste, character(1), collapse = ":")
+    out
+  })
+  term_names <- unique(unlist(lapply(terms, names), use.names = FALSE))
+  shared <- term_names[vapply(
+    term_names,
+    function(term) {
+      labels <- unlist(lapply(terms, `[[`, term), use.names = FALSE)
+      anyDuplicated(labels) > 0L
+    },
+    logical(1)
+  )]
+  keys <- lapply(seq_along(specs), function(j) {
+    if (is.null(specs[[j]])) {
+      return(NULL)
+    }
+    parts <- lapply(shared, function(term) {
+      value <- terms[[j]][[term]]
+      if (is.null(value)) {
+        rep(paste0("\001", j), length(specs[[j]]$counts))
+      } else {
+        value
+      }
+    })
+    if (length(parts)) {
+      do.call(paste, c(parts, sep = "\n"))
+    } else {
+      rep("", length(specs[[j]]$counts))
+    }
+  })
+  weights <- lapply(specs, function(spec) {
+    if (is.null(spec)) NULL else spec$counts
+  })
+  present <- which(!vapply(weights, is.null, logical(1)))
+  owner <- coupled_level_owners(keys[present], weights[present], n)
+  result <- vector("list", length(specs))
+  result[present] <- owner
+  result
+}
+
 #' Report combinations that occur at only one concentration
 #' @param spec Observed-level specification.
 #' @return `NULL`, invisibly.
@@ -291,6 +370,7 @@ observed_level_grids <- function(
 #' @param x_range Optional requested grid range.
 #' @param x_control `"own"`, `"shared"` or one number.
 #' @param extrapolate Optional upper extension.
+#' @param dpar Distributional component for a two-part fit, or `NULL`.
 #' @return A prediction object with one curve per observed level.
 #' @noRd
 predict_bnec_observed <- function(
@@ -301,7 +381,8 @@ predict_bnec_observed <- function(
   resolution,
   x_range,
   x_control,
-  extrapolate
+  extrapolate,
+  dpar = NULL
 ) {
   note_excluded_levels(spec)
   recorded <- bnec_recorded_x_control(object)
@@ -335,6 +416,9 @@ predict_bnec_observed <- function(
       x_control = grids[[i]][1],
       extrapolate = extrapolate
     )
+    if (!is.null(dpar)) {
+      args$dpar <- dpar
+    }
     withCallingHandlers(
       if (inherits(object, "bayesmanecfit")) {
         do.call(toxval_predict.bayesmanecfit, args)

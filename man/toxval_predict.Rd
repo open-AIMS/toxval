@@ -8,6 +8,9 @@
 \alias{toxval_predict.glm}
 \alias{toxval_predict.bayesnecfit}
 \alias{toxval_predict.bayesmanecfit}
+\alias{toxval_predict.bayesnecgroupfit}
+\alias{toxval_predict.bayesnecjointfit}
+\alias{toxval_predict.bayesnechurdlefit}
 \alias{toxval_predict.bnecfit}
 \alias{toxval_predict.list}
 \title{Generate realisations of a fitted curve over a predictor grid}
@@ -80,7 +83,8 @@ toxval_predict(
   resolution = 500,
   x_range = NULL,
   x_control = "own",
-  extrapolate = FALSE
+  extrapolate = FALSE,
+  dpar = NULL
 )
 
 \method{toxval_predict}{bayesmanecfit}(
@@ -92,6 +96,40 @@ toxval_predict(
   x_range = NULL,
   x_control = "own",
   extrapolate = FALSE
+)
+
+\method{toxval_predict}{bayesnecgroupfit}(
+  object,
+  ...,
+  x_var = NULL,
+  group_var = NULL,
+  resolution = 500,
+  x_range = NULL,
+  x_control = "own",
+  extrapolate = FALSE
+)
+
+\method{toxval_predict}{bayesnecjointfit}(
+  object,
+  ...,
+  x_var = NULL,
+  group_var = NULL,
+  resolution = 500,
+  x_range = NULL,
+  x_control = "own",
+  extrapolate = FALSE
+)
+
+\method{toxval_predict}{bayesnechurdlefit}(
+  object,
+  ...,
+  x_var = NULL,
+  group_var = NULL,
+  resolution = 500,
+  x_range = NULL,
+  x_control = "own",
+  extrapolate = FALSE,
+  which = "combined"
 )
 
 \method{toxval_predict}{bnecfit}(
@@ -124,7 +162,8 @@ toxval_predict(
 
 \item{...}{Additional arguments passed to methods, such as \code{n_boot} and
 \code{seed} for a \code{drc} or \code{glm} fit or a set of \code{drc} fits, or \code{asymptote}
-for a \code{brmsfit}.}
+for a \code{brmsfit}. \code{which} selects a component of a \code{bayesnechurdlefit};
+\code{dpar} selects a block of a two-part \code{bayesnecfit}.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the
@@ -142,7 +181,10 @@ they are evenly spaced on the recorded scale.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
-first value must equal the control concentration.}
+first value must equal the control concentration. With \code{x_control = "own"}
+and different controls across groups, it must equal the lowest group
+control; each group still starts at its own control and uses the supplied
+upper value.}
 
 \item{x_control}{\code{"own"} (the default, also selected by \code{NULL}) starts each
 curve at its own lowest observed concentration, or at the control
@@ -175,6 +217,13 @@ replicates to draw.}
 
 \item{seed}{A whole number used to seed the bootstrap draw, or \code{NULL} to use
 the current random number state.}
+
+\item{dpar}{For a two-part \code{bayesnecfit}, \code{NULL} for the combined curve
+or \code{"mu"} for the positive response. Select survival with \code{"hu"} for a
+hurdle family and \code{"zi"} for a zero-inflated family.}
+
+\item{which}{For a \code{bayesnechurdlefit}, \code{"combined"}, \code{"growth"} or
+\code{"survival"}.}
 }
 \value{
 A \link{toxval_pred} object.
@@ -193,6 +242,16 @@ A spanning group-level term gives one curve per observed level even without
 \code{group_var}. Otherwise, supply \code{group_var} to get one curve per group. The
 curves follow the order of factor levels, and otherwise their sorted order.
 Each method states what \code{group_var} must name.
+A \code{bayesnecgroupfit} has separately fitted posteriors at its factor levels.
+A \code{bayesnecjointfit} has one posterior and level-specific curves. A
+\code{bayesnechurdlefit} combines growth conditional on survival with survival
+probability to give the expected response per unit exposed. Its \code{which}
+argument also selects \code{"growth"} or \code{"survival"}. A two-part \code{bayesnecfit}
+made by \code{bnec_joint()} on a hurdle pair uses \code{dpar = "mu"} for the positive
+response or \code{dpar = "hu"} (\code{"zi"} for a zero-inflated family) for survival.
+When grouped levels have different grids, \code{pool = "mean_curve"} on a fit
+predicts each level again on their common grid. A stored \link{toxval_pred}
+interpolates the curves to that grid, so estimates can differ slightly.
 
 The grid starts at the control concentration, where the control response is
 predicted, and every reference, ECx and NSEC is measured from that response.
@@ -282,7 +341,8 @@ the lower limit is multiplied by \code{1 - zi} per draw. An asymptote is \code{N
 where the family has no such bound.
 An \code{ogl()} term applies its population intercept to the lower asymptote.
 A control recorded at fitting is read in units of \code{x}, including for
-\code{crf(log(x))}.
+\code{crf(log(x))}. For a two-part family, the default curve is the combined
+expected response; \code{dpar} selects its positive or survival component.
 
 \item \code{toxval_predict(bayesmanecfit)}: Method for a model average from
 \code{bayesnec::bnec()}, of class \code{bayesmanecfit}, which requires \code{bayesnec} to
@@ -293,9 +353,20 @@ asymptotes from its own model. The random number state of the session is
 left unchanged. Every equation must record the same control for the
 default grid; an explicit \code{x_control} gives the set one control instead.
 
+\item \code{toxval_predict(bayesnecgroupfit)}: Method for a \code{bayesnecgroupfit} from
+\code{bayesnec::bnec_group()}. Each fitted level contributes its own posterior
+curve and control. Draw indices pair the levels for contrasts and pooling.
+
+\item \code{toxval_predict(bayesnecjointfit)}: Method for a \code{bayesnecjointfit} from
+\code{bayesnec::bnec_joint()} on a grouped fit. Level curves use one joint
+posterior, so the same draw index identifies the same realisation.
+
+\item \code{toxval_predict(bayesnechurdlefit)}: Method for a \code{bayesnechurdlefit} from
+\code{bayesnec::bnec_hurdle()}. \code{which} selects the combined expected response
+per unit exposed, growth conditional on survival, or survival probability.
+
 \item \code{toxval_predict(bnecfit)}: Method for any other \code{bayesnec} fit, which
-errors. Group fits, joint refits and hurdle pairs have prediction
-structures beyond the two single-fit classes supported here.
+errors.
 
 \item \code{toxval_predict(list)}: Method for a non-empty list of \code{\link[drc:drm]{drc::drm()}}
 fits to the same response, predictor, data and \code{curveid}. The fits may

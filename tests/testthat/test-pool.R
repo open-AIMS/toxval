@@ -307,10 +307,11 @@ test_that("mean-curve interpolation retains a fitted predictor axis", {
   )
   averaged <- toxval:::pool_mean_curve(pred, c(1, 1))
   expect_false(is.null(attr(averaged$x_vec, "fitted_axis")))
-  expect_s3_class(
-    ecx(pred, pool = "mean_curve", type = "direct", reference = 10.5),
-    "toxval"
+  expect_warning(
+    result <- ecx(pred, pool = "mean_curve", type = "direct", reference = 10.5),
+    "lower grid bound"
   )
+  expect_s3_class(result, "toxval")
 })
 
 test_that("relative pooling averages estimates or curves in the stated order", {

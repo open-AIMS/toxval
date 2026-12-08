@@ -11,6 +11,9 @@
 #' draw or bootstrap replicate. For population groups with observed levels,
 #' each group's mixture retains that draw position. Shared level keys are
 #' assigned together where possible; unmatched keys are assigned independently.
+#' For a `bayesnecgroupfit`, the level posteriors were fitted separately, so
+#' `group_contrast()` pairs their realisations by draw index. For a
+#' `bayesnecjointfit`, the same index refers to one draw of the joint posterior.
 #' A censored estimate lies beyond the evaluated
 #' concentration range. It is `Inf` after an increasing `xform` and `-Inf`
 #' after a decreasing one. On a positive transformed scale, a censored
@@ -37,7 +40,8 @@
 #'
 #' A pooled result cannot be compared because its rows no longer identify
 #' each fitted group. The supported fits are grouped `brmsfit`, `drc`, `glm`,
-#' `bayesnecfit` and `bayesmanecfit` objects, and lists of grouped `drc` fits.
+#' `bayesnecfit`, `bayesmanecfit`, `bayesnecgroupfit` and `bayesnecjointfit`
+#' objects, and lists of grouped `drc` fits.
 #' A [toxval_pred] made from one of these fits can also be supplied.
 #'
 #' @param object A supported grouped fit, a grouped [toxval_pred], or a
@@ -139,6 +143,8 @@ group_contrast <- function(
           "glm",
           "bayesnecfit",
           "bayesmanecfit",
+          "bayesnecgroupfit",
+          "bayesnecjointfit",
           "toxval_pred"
         )
       ) &&
@@ -207,6 +213,14 @@ group_contrast <- function(
     second <- rows[match(groups[2], as.character(rows$group)), ]
     a <- first$draws[[1]]
     b <- second$draws[[1]]
+    if (
+      !identical(a$.draw, b$.draw) &&
+        identical(attr(result, "settings")$source_class, "bayesnecgroupfit")
+    ) {
+      paired_draws <- intersect(a$.draw, b$.draw)
+      a <- a[match(paired_draws, a$.draw), , drop = FALSE]
+      b <- b[match(paired_draws, b$.draw), , drop = FALSE]
+    }
     if (!identical(a$.draw, b$.draw)) {
       chk::abort_chk("The selected groups must have aligned `.draw` values.")
     }

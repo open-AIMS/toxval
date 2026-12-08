@@ -52,6 +52,9 @@ Each ratio and difference is calculated from values at the same posterior
 draw or bootstrap replicate. For population groups with observed levels,
 each group's mixture retains that draw position. Shared level keys are
 assigned together where possible; unmatched keys are assigned independently.
+For a \code{bayesnecgroupfit}, the level posteriors were fitted separately, so
+\code{group_contrast()} pairs their realisations by draw index. For a
+\code{bayesnecjointfit}, the same index refers to one draw of the joint posterior.
 A censored estimate lies beyond the evaluated
 concentration range. It is \code{Inf} after an increasing \code{xform} and \code{-Inf}
 after a decreasing one. On a positive transformed scale, a censored
@@ -78,7 +81,8 @@ already contains transformed draws, so \code{xform} cannot be supplied again.
 
 A pooled result cannot be compared because its rows no longer identify
 each fitted group. The supported fits are grouped \code{brmsfit}, \code{drc}, \code{glm},
-\code{bayesnecfit} and \code{bayesmanecfit} objects, and lists of grouped \code{drc} fits.
+\code{bayesnecfit}, \code{bayesmanecfit}, \code{bayesnecgroupfit} and \code{bayesnecjointfit}
+objects, and lists of grouped \code{drc} fits.
 A \link{toxval_pred} made from one of these fits can also be supplied.
 }
 \examples{

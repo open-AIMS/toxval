@@ -32,7 +32,8 @@ nsec(
 \link{toxval_pred} object.}
 
 \item{...}{Additional arguments passed to \code{\link[=toxval_predict]{toxval_predict()}}, such as
-\code{n_boot} and \code{seed} for a \code{drc} or \code{glm} fit, or \code{asymptote} for a \code{brmsfit}.}
+\code{n_boot} and \code{seed} for a \code{drc} or \code{glm} fit, \code{asymptote} for a \code{brmsfit},
+\code{which} for a \code{bayesnechurdlefit}, or \code{dpar} for a two-part \code{bayesnecfit}.}
 
 \item{sig_val}{A number strictly between 0 and 0.5, the quantile of the
 control realisations that sets the decreasing reference; \code{1 - sig_val}
@@ -53,9 +54,10 @@ changed meaning. See \code{\link[=ecx]{ecx()}}.}
 \item{anchor}{For a model-averaged fit, the control the reference is taken
 from: \code{"model"} uses the control of the averaged model, and \code{"component"}
 uses the control of each component model over every draw of its fit. The
-default is \code{"component"} for a \code{bayesmanecfit}, matching
-\code{bayesnec::nsec()}, and \code{"model"} otherwise, including a list of \code{drc}
-fits. Both give the same result for a single model. Under \code{"component"},
+default is \code{"component"} for a \code{bayesmanecfit} or a separately fitted
+\code{bayesnecgroupfit} level that is a model set, matching \code{bayesnec::nsec()}.
+It is \code{"model"} otherwise, including a list of \code{drc} fits. Both give the
+same result for a single model. Under \code{"component"},
 the \code{reference} column reports the \code{prob_vals[1]} quantile of the
 component references across realisations, as \code{control} does.}
 
@@ -88,7 +90,10 @@ they are evenly spaced on the recorded scale.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
-first value must equal the control concentration.}
+first value must equal the control concentration. With \code{x_control = "own"}
+and different controls across groups, it must equal the lowest group
+control; each group still starts at its own control and uses the supplied
+upper value.}
 
 \item{x_control}{\code{"own"} (the default, also selected by \code{NULL}) starts each
 curve at its own lowest observed concentration, or at the control
@@ -204,6 +209,9 @@ It estimates the NSEC of a group drawn from those fitted and includes
 variation between groups. For a single fit, this combines its groups, not
 model equations. A list of \code{drc} fits is model averaged before its groups
 are pooled.
+In a \code{bayesnecgroupfit}, levels fitted separately are paired by draw index
+for \code{"mean_estimate"}. If their posterior lengths differ, \code{"mixture"}
+samples from the full posterior of each level.
 A spanning group-level term gives one curve per observed level. These
 levels use \code{"mixture"} by default, and \code{pool = "none"} reports each level.
 A population-level \code{group_var} mixes the observed levels within each group;
@@ -263,8 +271,19 @@ is \code{Inf} per realisation; its summary quantile is reported at the bound, 1.
 }
 \section{Fits from bayesnec}{
 
-\code{nsec()} also accepts a \code{bayesnecfit} or \code{bayesmanecfit} from
-\code{bayesnec::bnec()} when \code{bayesnec} is installed. \code{bayesnec} has its own
+\code{nsec()} also accepts \code{bayesnecfit} and \code{bayesmanecfit} objects from
+\code{bayesnec::bnec()}, a \code{bayesnecgroupfit} from \code{bnec_group()}, a
+\code{bayesnecjointfit} from \code{bnec_joint()} on that grouped fit, and a
+\code{bayesnechurdlefit} from \code{bnec_hurdle()}. A grouped fit has a separate
+posterior for each level; a joint fit aligns the levels within one posterior.
+A hurdle fit uses the combined expected response per unit exposed by
+default. \code{which = "growth"} or \code{"survival"} selects one of its components.
+A joint refit of a hurdle pair is a two-part \code{bayesnecfit}; \code{dpar = "mu"}
+selects the positive response. Survival uses \code{dpar = "hu"} for a hurdle
+family and \code{dpar = "zi"} for a zero-inflated family.
+A fit is predicted again on the common grid for \code{pool = "mean_curve"};
+a stored \link{toxval_pred} is interpolated to it, so values can differ slightly.
+\code{bayesnec} has its own
 \code{nsec()}, and when both packages are loaded with \code{library()}, the one loaded
 last is used. Call \code{toxval::nsec()} to make sure this function runs.
 

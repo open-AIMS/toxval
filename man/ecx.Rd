@@ -32,7 +32,8 @@ ecx(
 \link{toxval_pred} object.}
 
 \item{...}{Additional arguments passed to \code{\link[=toxval_predict]{toxval_predict()}}, such as
-\code{n_boot} and \code{seed} for a \code{drc} or \code{glm} fit, or \code{asymptote} for a \code{brmsfit}.}
+\code{n_boot} and \code{seed} for a \code{drc} or \code{glm} fit, \code{asymptote} for a \code{brmsfit},
+\code{which} for a \code{bayesnechurdlefit}, or \code{dpar} for a two-part \code{bayesnecfit}.}
 
 \item{proportion}{A numeric vector of effects, as proportions of the span
 named by \code{type}; 0.1 is the EC10. Each value gives its own rows. Not
@@ -75,7 +76,10 @@ they are evenly spaced on the recorded scale.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
-first value must equal the control concentration.}
+first value must equal the control concentration. With \code{x_control = "own"}
+and different controls across groups, it must equal the lowest group
+control; each group still starts at its own control and uses the supplied
+upper value.}
 
 \item{x_control}{\code{"own"} (the default, also selected by \code{NULL}) starts each
 curve at its own lowest observed concentration, or at the control
@@ -178,6 +182,9 @@ The selection follows each group's observation count. It estimates the ECx
 of a group drawn from those fitted and includes variation between groups.
 For a single fit, this combines its groups, not model equations. A list of
 \code{drc} fits is model averaged before its groups are pooled.
+In a \code{bayesnecgroupfit}, levels fitted separately are paired by draw index
+for \code{"mean_estimate"}. If their posterior lengths differ, \code{"mixture"}
+samples from the full posterior of each level.
 A spanning group-level term gives one curve per observed level. These
 levels use \code{"mixture"} by default, and \code{pool = "none"} reports each level.
 A population-level \code{group_var} mixes the observed levels within each group;
@@ -257,8 +264,19 @@ For \code{type = "range"}, the response span is taken over the original grid.
 }
 \section{Fits from bayesnec}{
 
-\code{ecx()} also accepts a \code{bayesnecfit} or \code{bayesmanecfit} from
-\code{bayesnec::bnec()} when \code{bayesnec} is installed. \code{bayesnec} has its own
+\code{ecx()} also accepts \code{bayesnecfit} and \code{bayesmanecfit} objects from
+\code{bayesnec::bnec()}, a \code{bayesnecgroupfit} from \code{bnec_group()}, a
+\code{bayesnecjointfit} from \code{bnec_joint()} on that grouped fit, and a
+\code{bayesnechurdlefit} from \code{bnec_hurdle()}. A grouped fit has a separate
+posterior for each level; a joint fit aligns the levels within one posterior.
+A hurdle fit uses the combined expected response per unit exposed by
+default. \code{which = "growth"} or \code{"survival"} selects one of its components.
+A joint refit of a hurdle pair is a two-part \code{bayesnecfit}; \code{dpar = "mu"}
+selects the positive response. Survival uses \code{dpar = "hu"} for a hurdle
+family and \code{dpar = "zi"} for a zero-inflated family.
+A fit is predicted again on the common grid for \code{pool = "mean_curve"};
+a stored \link{toxval_pred} is interpolated to it, so values can differ slightly.
+\code{bayesnec} has its own
 \code{ecx()}, and when both packages are loaded with \code{library()}, the one loaded
 last is used. Call \code{toxval::ecx()} to make sure this function runs.
 Under matching options, both functions search the same grid for an

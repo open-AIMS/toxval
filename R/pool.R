@@ -33,7 +33,16 @@ pool_group_counts <- function(object, pred) {
     !inherits(object, "toxval_pred") &&
       !inherits(
         object,
-        c("brmsfit", "drc", "glm", "bayesnecfit", "bayesmanecfit")
+        c(
+          "brmsfit",
+          "drc",
+          "glm",
+          "bayesnecfit",
+          "bayesmanecfit",
+          "bayesnecgroupfit",
+          "bayesnecjointfit",
+          "bayesnechurdlefit"
+        )
       ) &&
       !(is.list(object) && all(vapply(object, inherits, logical(1), "drc")))
   ) {
@@ -101,6 +110,183 @@ mixture_draw_indices <- function(lengths, weights, n, seed = 216) {
   unname(lapply(split(shuffled, owner), sort))
 }
 
+#' Place grouped mixture draws and sample unequal full posteriors
+#' @param draw_lengths Number of available draws in each group.
+#' @param counts Fitted observation counts in group order.
+#' @param n Number of aligned output draws.
+#' @param seed Assignment and sampling seed.
+#' @return A list of output slots and source draw indices per group.
+#' @noRd
+group_mixture_selection <- function(draw_lengths, counts, n, seed) {
+  slots <- mixture_draw_indices(draw_lengths, counts, n, seed)
+  selected <- if (all(draw_lengths == n)) {
+    slots
+  } else {
+    withr::with_seed(
+      as.integer(seed %% .Machine$integer.max),
+      Map(
+        function(length, count) sample.int(length, count),
+        draw_lengths,
+        base::lengths(slots)
+      ),
+      .rng_sample_kind = "Rejection"
+    )
+  }
+  list(slots = slots, selected = selected)
+}
+
+#' Keep only posterior rows beyond the aligned group length
+#' @param parts Full prediction objects for separate fitted levels.
+#' @param n Number of draws already retained in the grouped prediction.
+#' @return Compact parts holding metadata and extra posterior rows.
+#' @noRd
+pack_bnec_parts <- function(parts, n) {
+  starts <- cumsum(c(
+    1L,
+    utils::head(lengths(lapply(parts, `[[`, "curves")), -1L)
+  ))
+  lapply(seq_along(parts), function(i) {
+    part <- parts[[i]]
+    indices <- starts[i] + seq_along(part$curves) - 1L
+    extra <- if (n < part$meta$n_realisation) {
+      seq.int(n + 1L, part$meta$n_realisation)
+    } else {
+      integer()
+    }
+    list(
+      indices = indices,
+      keys = part$keys,
+      meta = part$meta,
+      had_control = !is.null(part$control),
+      had_asymptote = !is.null(part$asymptote),
+      curves = lapply(part$curves, function(curve) {
+        curve[extra, , drop = FALSE]
+      }),
+      control = if (is.null(part$control)) {
+        NULL
+      } else {
+        lapply(part$control, `[`, extra)
+      },
+      asymptote = if (is.null(part$asymptote)) {
+        NULL
+      } else {
+        lapply(part$asymptote, function(value) lapply(value, `[`, extra))
+      }
+    )
+  })
+}
+
+#' Reconstruct one level posterior from aligned and extra draws
+#' @param packed Compact part created by `pack_bnec_parts()`.
+#' @param pred The grouped prediction with the aligned rows.
+#' @return A full prediction object for one separately fitted level.
+#' @noRd
+unpack_bnec_part <- function(packed, pred) {
+  indices <- packed$indices
+  grids <- pred$x_vec[indices]
+  curves <- Map(rbind, pred$curves[indices], packed$curves)
+  controls <- if (packed$had_control) {
+    Map(c, pred$control[indices], packed$control)
+  } else {
+    NULL
+  }
+  asymptote <- if (packed$had_asymptote) {
+    Map(
+      function(aligned, extra) {
+        Map(c, aligned, extra)
+      },
+      pred$asymptote[indices],
+      packed$asymptote
+    )
+  } else {
+    NULL
+  }
+  new_toxval_pred(
+    curves = curves,
+    keys = packed$keys,
+    x_vec = if (is.list(packed$meta$x_range)) grids else grids[[1L]],
+    control = controls,
+    asymptote = asymptote,
+    meta = packed$meta
+  )
+}
+
+#' Use full level posteriors for a grouped bayesnec metric
+#' @param rows Metric rows computed from the aligned prediction.
+#' @param pred A grouped prediction with full level predictions in its metadata.
+#' @param pool The requested pooling method.
+#' @param metric `"ecx"` or `"nsec"`.
+#' @param arguments Arguments forwarded to the metric calculation.
+#' @return Metric rows with each level read from its full posterior before pooling.
+#' @noRd
+full_bnec_group_rows <- function(rows, pred, pool, metric, arguments) {
+  packed <- pred$meta$full_parts
+  if (
+    is.null(packed) ||
+      pool == "mean_curve" ||
+      !is.null(pred$meta$population_group)
+  ) {
+    return(rows)
+  }
+  parts <- lapply(packed, unpack_bnec_part, pred = pred)
+  lengths <- pred$meta$draw_lengths
+  n <- pred$meta$n_realisation
+  seed <- pred$meta$mixture_seed
+  if (is.null(seed)) {
+    seed <- 216
+  }
+  if (pool == "mixture") {
+    counts <- pred$meta$group_counts
+    level_counts <- if (is.null(pred$meta$population_group)) {
+      unname(counts)
+    } else {
+      as.numeric(tapply(counts, pred$meta$population_group, sum)[
+        unique(pred$meta$population_group)
+      ])
+    }
+    selection <- group_mixture_selection(lengths, level_counts, n, seed)
+    slots <- selection$slots
+    selected <- selection$selected
+  }
+  row_index <- 0L
+  columns <- intersect(
+    c(
+      "control",
+      "reference",
+      "asymptote",
+      "no_span",
+      "draws",
+      "first_change_away",
+      "on_no_effect_side",
+      "ecnsec"
+    ),
+    names(rows)
+  )
+  for (i in seq_along(parts)) {
+    indices <- if (pool == "none") seq_len(lengths[i]) else seq_len(n)
+    if (pool == "mixture") {
+      indices[slots[[i]]] <- selected[[i]]
+    }
+    part <- parts[[i]]
+    full <- if (metric == "ecx") {
+      do.call(compute_ecx, c(list(pred = part), arguments))
+    } else {
+      do.call(compute_nsec, c(list(pred = part), arguments))
+    }
+    for (j in seq_len(nrow(full))) {
+      row_index <- row_index + 1L
+      for (column in columns) {
+        value <- full[[column]][[j]]
+        if (length(value) == lengths[i]) {
+          value <- value[indices]
+        }
+        rows[[column]][[row_index]] <- value
+      }
+    }
+  }
+  rows
+}
+
 #' Assign observed levels with bayesnec's single-fit draw sequence
 #' @param weights Positive observation counts in level order.
 #' @param n Number of aligned draws.
@@ -138,6 +324,17 @@ population_level_owners <- function(spec, n, seed = 216) {
   keys <- lapply(indices, function(i) {
     observed_level_labels(spec$combinations[i, spec$group_vars, drop = FALSE])
   })
+  stats::setNames(coupled_level_owners(keys, weights, n, seed), groups)
+}
+
+#' Couple observed-level assignments across fitted groups
+#' @param keys Character key vectors, one per fitted group.
+#' @param weights Observed-level counts corresponding to each key vector.
+#' @param n Number of posterior draws to assign.
+#' @param seed Seed used for repeatable assignment.
+#' @return One vector of observed-level indices per fitted group.
+#' @noRd
+coupled_level_owners <- function(keys, weights, n, seed = 216) {
   key_set <- unique(unlist(keys, use.names = FALSE))
   bytes <- key_set
   Encoding(bytes) <- "bytes"
@@ -145,7 +342,7 @@ population_level_owners <- function(spec, n, seed = 216) {
   keys <- lapply(keys, match, table = key_set)
   left <- do.call(
     rbind,
-    lapply(seq_along(groups), function(j) {
+    lapply(seq_along(keys), function(j) {
       mixture_counts(
         vapply(
           seq_along(key_set),
@@ -162,7 +359,7 @@ population_level_owners <- function(spec, n, seed = 216) {
     as.integer(seed),
     {
       position <- sample.int(n)
-      key_at <- matrix(0L, nrow = n, ncol = length(groups))
+      key_at <- matrix(0L, nrow = n, ncol = length(keys))
       repeat {
         holders <- colSums(left > 0L)
         matched <- 0L
@@ -179,7 +376,7 @@ population_level_owners <- function(spec, n, seed = 216) {
         }
         if (matched == 0L) break
       }
-      lapply(seq_along(groups), function(j) {
+      lapply(seq_along(keys), function(j) {
         open <- which(key_at[, j] == 0L)
         key_at[open[sample.int(length(open))], j] <-
           rep(seq_along(key_set), left[j, ])
@@ -198,7 +395,7 @@ population_level_owners <- function(spec, n, seed = 216) {
     },
     .rng_sample_kind = "Rejection"
   )
-  stats::setNames(out, groups)
+  out
 }
 
 #' Match each group's rows on the other keys and metric settings
@@ -244,6 +441,9 @@ collect_group_realisations <- function(rows, keys) {
 #' @param counts Observation counts in key order.
 #' @param pool `"mixture"` or `"mean_estimate"`.
 #' @param xform The concentration transformation.
+#' @param owner_seed Seed for an observed-level assignment without stored owners.
+#' @param common_bounds Whether to censor each group's estimate at the shared
+#'   grid bounds before outer pooling.
 #' @return Rows suitable for `summarise_metric()`.
 #' @noRd
 pool_metric_rows <- function(
@@ -252,7 +452,8 @@ pool_metric_rows <- function(
   counts,
   pool,
   xform,
-  owner_seed = 216
+  owner_seed = 216,
+  common_bounds = TRUE
 ) {
   n_group <- length(counts)
   n <- pred$meta$n_realisation
@@ -264,7 +465,12 @@ pool_metric_rows <- function(
     Inf
   }
   slots <- if (pool == "mixture" && !isTRUE(pred$meta$observed_levels)) {
-    mixture_draw_indices(rep(n, n_group), counts, n)
+    seed <- if (is.null(pred$meta$mixture_seed)) {
+      owner_seed
+    } else {
+      pred$meta$mixture_seed
+    }
+    group_mixture_selection(rep(n, n_group), counts, n, seed)$slots
   }
   owner <- if (pool == "mixture") {
     if (isTRUE(pred$meta$observed_levels)) {
@@ -350,15 +556,38 @@ pool_metric_rows <- function(
       cbind,
       lapply(summaries, function(s) s$draws$value.draw)
     )
-    beyond <- if (censored_at > 0) {
-      placed_by_group > upper_limit
+    beyond <- if (common_bounds) {
+      if (censored_at > 0) {
+        placed_by_group > upper_limit
+      } else {
+        placed_by_group < upper_limit
+      }
     } else {
-      placed_by_group < upper_limit
+      censored & placed_by_group == censored_at
     }
-    below_by_group <- if (censored_at > 0) {
-      placed_by_group < lower_limit
+    below_by_group <- if (common_bounds) {
+      # Extended fitted grids can round a crossing onto the lower bound.
+      # The bayesnec grouped estimators place those draws below it.
+      at_lower <- pred$meta$source_class %in%
+        c("bayesnecgroupfit", "bayesnecjointfit") &&
+        identical(pred$meta$x_axis, "fitted") &&
+        !is.null(pred$meta$x_original_range) &&
+        all(pred$meta$x_control == pred$meta$x_control[1L])
+      if (censored_at > 0) {
+        if (at_lower) {
+          placed_by_group <= lower_limit
+        } else {
+          placed_by_group < lower_limit
+        }
+      } else {
+        if (at_lower) {
+          placed_by_group >= lower_limit
+        } else {
+          placed_by_group > lower_limit
+        }
+      }
     } else {
-      placed_by_group > lower_limit
+      censored & placed_by_group == -censored_at
     }
     beyond[is.na(beyond)] <- FALSE
     below_by_group[is.na(below_by_group)] <- FALSE
@@ -429,7 +658,23 @@ pool_metric_rows <- function(
 #' @param xform Concentration transformation.
 #' @return Per-group mixture rows, or one row pooled across those groups.
 #' @noRd
-pool_population_rows <- function(rows, pred, pool, xform) {
+pool_population_rows <- function(
+  rows,
+  pred,
+  pool,
+  xform,
+  metric = NULL,
+  arguments = NULL
+) {
+  if (!is.null(pred$meta$full_parts) && !is.null(metric)) {
+    return(pool_full_bnec_population_rows(
+      pred,
+      pool,
+      xform,
+      metric,
+      arguments
+    ))
+  }
   population <- pred$meta$population_group
   labels <- unique(population)
   out <- lapply(seq_along(labels), function(j) {
@@ -498,6 +743,145 @@ pool_population_rows <- function(rows, pred, pool, xform) {
   )
   result$pool <- pool
   result
+}
+
+#' Pool nested levels before selecting from unequal group posteriors
+#' @param pred A grouped bayesnec prediction carrying full level parts.
+#' @param pool Outer group pooling choice.
+#' @param xform Concentration reporting transform.
+#' @param metric `"ecx"` or `"nsec"`.
+#' @param arguments Arguments for the metric calculation.
+#' @return Per-group or pooled metric rows with source draws preserved.
+#' @noRd
+pool_full_bnec_population_rows <- function(
+  pred,
+  pool,
+  xform,
+  metric,
+  arguments
+) {
+  parts <- lapply(pred$meta$full_parts, unpack_bnec_part, pred = pred)
+  names(parts) <- names(pred$meta$full_parts)
+  labels <- names(parts)
+  lengths <- pred$meta$draw_lengths
+  n <- pred$meta$n_realisation
+  counts <- vapply(
+    labels,
+    function(label) {
+      sum(pred$meta$group_counts[pred$meta$population_group == label])
+    },
+    numeric(1)
+  )
+  if (pool == "mixture") {
+    seed <- pred$meta$mixture_seed
+    if (is.null(seed)) {
+      seed <- 216
+    }
+    selection <- group_mixture_selection(lengths, counts, n, seed)
+    slots <- selection$slots
+    selected <- selection$selected
+  }
+  inner <- lapply(seq_along(parts), function(i) {
+    part <- parts[[i]]
+    raw <- if (metric == "ecx") {
+      do.call(compute_ecx, c(list(pred = part), arguments))
+    } else {
+      do.call(compute_nsec, c(list(pred = part), arguments))
+    }
+    if (isTRUE(part$meta$observed_levels)) {
+      raw$.curve <- metric_curve_indices(raw, part$keys)
+      if (is.null(part$meta$observed_owner)) {
+        part$meta$observed_owner <- observed_mixture_owner(
+          unname(part$meta$group_counts),
+          lengths[i]
+        )
+      }
+      raw <- pool_metric_rows(
+        raw,
+        part,
+        unname(part$meta$group_counts),
+        "mixture",
+        xform
+      )
+    } else {
+      part$keys <- group_keys(labels[i])
+      part$meta$group_var <- pred$meta$group_var
+      part$meta$group_counts <- stats::setNames(counts[i], labels[i])
+      raw$group <- factor(labels[i], levels = labels[i])
+      raw$.curve <- metric_curve_indices(raw, part$keys)
+      raw <- pool_metric_rows(raw, part, counts[i], "mixture", xform)
+    }
+    raw$group <- factor(labels[i], levels = labels)
+    raw$pool <- "none"
+    if (pool != "none") {
+      indices <- seq_len(n)
+      if (pool == "mixture") {
+        indices[slots[[i]]] <- selected[[i]]
+      }
+      fields <- intersect(
+        c(
+          "control",
+          "reference",
+          "asymptote",
+          "no_span",
+          "draws",
+          "first_change_away",
+          "on_no_effect_side",
+          "ecnsec"
+        ),
+        names(raw)
+      )
+      for (field in fields) {
+        raw[[field]] <- lapply(raw[[field]], function(value) {
+          if (length(value) == lengths[i]) value[indices] else value
+        })
+      }
+      if ("pool_state" %in% names(raw)) {
+        raw$pool_state <- lapply(seq_len(nrow(raw)), function(j) {
+          state <- raw$pool_state[[j]]
+          for (field in c(
+            "excluded",
+            "censored",
+            "below",
+            "opposite_excluded"
+          )) {
+            if (length(state[[field]]) == lengths[i]) {
+              state[[field]] <- state[[field]][indices]
+            }
+          }
+          state$has_crossing <- any(is.finite(raw$draws[[j]]))
+          state$lower_censored <- any(state$below & !state$excluded)
+          state
+        })
+      }
+    }
+    raw
+  })
+  rows <- dplyr::bind_rows(inner)
+  if (pool == "none") {
+    return(rows)
+  }
+  outer <- pred
+  outer$keys <- group_keys(labels)
+  outer$x_vec <- lapply(seq_along(parts), function(i) {
+    if (isTRUE(parts[[i]]$meta$observed_levels)) {
+      inner[[i]]$pool_state[[1]]$bounds
+    } else {
+      range(parts[[i]]$x_vec)
+    }
+  })
+  outer$meta$group_counts <- stats::setNames(counts, labels)
+  outer$meta$observed_levels <- FALSE
+  outer$meta$observed_owner <- NULL
+  rows$.curve <- match(as.character(rows$group), labels)
+  pool_metric_rows(
+    rows,
+    outer,
+    counts,
+    pool,
+    xform,
+    common_bounds = TRUE
+  )
 }
 
 #' Put each population group's observed-level mixture on a common grid
@@ -617,6 +1001,10 @@ population_mixture_curves <- function(pred) {
     sum(common <= meta$x_original_range[2L])
   }
   meta$model_control <- NULL
+  meta$draw_model <- NULL
+  meta$draw_lengths <- NULL
+  meta$full_parts <- NULL
+  meta$mixture_seed <- NULL
   new_toxval_pred(
     curves = lapply(parts, `[[`, "curve"),
     keys = group_keys(labels),
@@ -655,6 +1043,7 @@ mark_interpolated_axis <- function(common, source) {
 #' @param x_var,group_var Predictor and optional population grouping names.
 #' @param resolution Grid resolution before extrapolation.
 #' @param extrapolate Requested extension.
+#' @param x_control Control choice for the original prediction.
 #' @param ... Prediction method arguments.
 #' @return `pred` for a prediction object, or levels predicted on a common grid.
 #' @noRd
@@ -665,17 +1054,37 @@ common_mean_prediction <- function(
   group_var,
   resolution,
   extrapolate,
+  x_control = "own",
   ...
 ) {
   if (inherits(object, "toxval_pred") || !is.list(pred$x_vec)) {
     return(pred)
   }
-  lower <- max(vapply(pred$x_vec, `[`, numeric(1), 1L))
+  starts <- vapply(pred$x_vec, `[`, numeric(1), 1L)
+  lower <- max(starts)
   original <- pred$meta$x_original_range
   upper <- if (is.list(original)) {
     min(vapply(original, `[[`, numeric(1), 2L))
   } else {
     min(vapply(pred$x_vec, max, numeric(1)))
+  }
+  if (
+    identical(x_control, "own") &&
+      inherits(object, c("bayesnecgroupfit", "bayesnecjointfit"))
+  ) {
+    levels <- if (inherits(object, "bayesnecgroupfit")) {
+      lapply(object$fits, bnec_level_data)
+    } else {
+      split(object$data, object$data[[object$group_var]])[object$levels]
+    }
+    upper <- min(
+      upper,
+      vapply(
+        levels,
+        function(data) max(data[[pred$meta$x_var]]),
+        numeric(1)
+      )
+    )
   }
   if (lower >= upper) {
     chk::abort_chk(
@@ -694,12 +1103,18 @@ common_mean_prediction <- function(
       ...
     ),
     warning = function(w) {
+      # Existing observed-level fits keep their internal reprediction warning
+      # hidden; composed fits report the shared control used for their levels.
       if (
-        grepl(
-          "No observation at the shared control concentration",
-          conditionMessage(w),
-          fixed = TRUE
-        )
+        !inherits(
+          object,
+          c("bayesnecgroupfit", "bayesnecjointfit", "bayesnechurdlefit")
+        ) &&
+          grepl(
+            "No observation at the shared control concentration",
+            conditionMessage(w),
+            fixed = TRUE
+          )
       ) {
         invokeRestart("muffleWarning")
       }
@@ -712,6 +1127,12 @@ common_mean_prediction <- function(
   }
   repred$asymptote <- pred$asymptote
   repred$meta$model_control <- pred$meta$model_control
+  repred$meta$mean_curve_lower_groups <- as.character(pred$keys$group)[
+    starts == lower
+  ]
+  if (any(starts < lower)) {
+    repred$meta$mean_curve_lower <- TRUE
+  }
   repred
 }
 
@@ -818,6 +1239,10 @@ pool_mean_curve <- function(pred, counts) {
   }
   meta <- pred$meta
   meta$model_control <- NULL
+  meta$draw_model <- NULL
+  meta$draw_lengths <- NULL
+  meta$full_parts <- NULL
+  meta$mixture_seed <- NULL
   meta$group_counts <- stats::setNames(sum(counts), label)
   if (is.list(pred$x_vec)) {
     meta$resolution <- length(common_grid)
@@ -843,7 +1268,28 @@ pool_mean_curve <- function(pred, counts) {
     }
   }
   meta$observed_levels <- FALSE
+  if (identical(pred$meta$source_class, "bayesnechurdlefit")) {
+    meta$observed_owner <- NULL
+    meta$population_owner <- NULL
+  }
   meta$population_group <- NULL
+  lower_needed <- isTRUE(pred$meta$mean_curve_lower)
+  lower_groups <- pred$meta$mean_curve_lower_groups
+  meta$mean_curve_lower <- NULL
+  meta$mean_curve_lower_groups <- NULL
+  if (is.list(pred$x_vec)) {
+    starts <- vapply(pred$x_vec, `[`, numeric(1), 1L)
+    if (is.null(lower_groups)) {
+      lower_groups <- as.character(pred$keys$group)[
+        starts == common_grid[1L]
+      ]
+    }
+    lower_needed <- lower_needed || any(starts < common_grid[1L])
+  }
+  if (lower_needed) {
+    meta$mean_curve_lower <- TRUE
+    meta$mean_curve_lower_groups <- lower_groups
+  }
   new_toxval_pred(
     curves = curves,
     keys = keys,
@@ -852,4 +1298,72 @@ pool_mean_curve <- function(pred, counts) {
     meta = meta,
     asymptote = asymptote
   )
+}
+
+#' Classify a pooled crossing below the common curve grid
+#' @param rows Metric rows from a mean curve.
+#' @param pred Its pooled prediction object.
+#' @param xform Concentration transformation.
+#' @return Rows with lower censoring and transformed draws recorded.
+#' @noRd
+mark_mean_curve_lower <- function(rows, pred, xform) {
+  if (!isTRUE(pred$meta$mean_curve_lower)) {
+    return(rows)
+  }
+  grid <- curve_grid(pred, 1L)
+  lower <- xform(grid[1L])
+  rows$pool_state <- vector("list", nrow(rows))
+  for (i in seq_len(nrow(rows))) {
+    curve <- pred$curves[[1L]]
+    reference <- rows$reference[[i]]
+    reference <- rep_len(reference, nrow(curve))
+    control <- rows$control[[i]]
+    below <- if (rows$direction[i] == "decreasing") {
+      curve[, 1L] <= reference
+    } else {
+      curve[, 1L] >= reference
+    }
+    if ("sig_val" %in% names(rows)) {
+      below <- below &
+        if (rows$direction[i] == "decreasing") {
+          control > reference
+        } else {
+          control < reference
+        }
+    }
+    below[is.na(below)] <- FALSE
+    values <- rows$draws[[i]]
+    if ("sig_val" %in% names(rows)) {
+      already_past <- if (rows$direction[i] == "decreasing") {
+        control <= reference
+      } else {
+        control >= reference
+      }
+      already_past <- already_past &
+        !(rows$first_change_away[[i]] & rows$on_no_effect_side[[i]])
+      at_control <- already_past & is.na(values)
+      values[at_control] <- grid[1L]
+      rows$ecnsec[[i]][at_control] <- 0
+    }
+    excluded <- !is.finite(control) | is.na(reference)
+    below <- below & !excluded
+    censored <- (is.na(values) & !excluded) | below
+    values[below] <- -Inf
+    finite <- is.finite(values)
+    values[finite] <- xform(values[finite])
+    rows$draws[[i]] <- values
+    rows$pool_state[[i]] <- list(
+      excluded = excluded,
+      censored = censored,
+      below = below,
+      lower_limit = lower,
+      bounds = range(grid),
+      lower_groups = pred$meta$mean_curve_lower_groups,
+      lower_censored = any(below),
+      no_overlap = FALSE,
+      opposite_excluded = rep(FALSE, length(values)),
+      has_crossing = any(finite | below)
+    )
+  }
+  rows
 }

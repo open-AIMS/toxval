@@ -94,7 +94,10 @@ compute_ecx <- function(
     by_type <- lapply(type, function(one_type) {
       asymptote <- curve_asymptote(pred, one_type, i)
       if (one_type == "relative") {
-        warn_models_without_asymptote(asymptote, pred$meta$draw_model)
+        warn_models_without_asymptote(
+          asymptote,
+          curve_draw_model(pred$meta, i)
+        )
       }
       no_span <- if (one_type == "range") {
         no_span_by_direction(range_curve, one_type, upper, control = control)
@@ -220,7 +223,7 @@ compute_nsec <- function(
       reference_by_row <- component_reference(
         control,
         sig_val,
-        pred$meta$draw_model,
+        curve_draw_model(pred$meta, i),
         pred$meta$model_control[[i]]
       )
     }
@@ -245,7 +248,10 @@ compute_nsec <- function(
     by_type <- lapply(type, function(one_type) {
       asymptote <- curve_asymptote(pred, one_type, i)
       if (one_type == "relative") {
-        warn_models_without_asymptote(asymptote, pred$meta$draw_model)
+        warn_models_without_asymptote(
+          asymptote,
+          curve_draw_model(pred$meta, i)
+        )
       }
       ecnsec <- ecnsec_value(
         if (one_type == "range") range_curve else curve,
@@ -303,6 +309,38 @@ chk_asymptote_supplied <- function(pred, type) {
     )
   }
   invisible(pred)
+}
+
+#' Select model origins for one prediction curve
+#' @param meta Prediction metadata.
+#' @param i Curve index.
+#' @return A model name per draw, or `NULL`.
+#' @noRd
+curve_draw_model <- function(meta, i) {
+  if (is.list(meta$draw_model)) meta$draw_model[[i]] else meta$draw_model
+}
+
+#' Identify fits whose relative warning follows a possible refusal
+#' @param object A fitted model or stored prediction.
+#' @return `TRUE` for a composed or two-part bayesnec response.
+#' @noRd
+defer_relative_warning <- function(object) {
+  if (inherits(object, "toxval_pred")) {
+    return(isTRUE(object$meta$relative_unavailable))
+  }
+  if (
+    inherits(
+      object,
+      c("bayesnecgroupfit", "bayesnecjointfit", "bayesnechurdlefit")
+    )
+  ) {
+    return(TRUE)
+  }
+  if (!inherits(object, "bayesnecfit")) {
+    return(FALSE)
+  }
+  family <- object$fit$family$family
+  length(family) == 1L && family %in% bnec_two_part_families()
 }
 
 #' Warn which models of a model average have no asymptote
@@ -696,5 +734,24 @@ ecnsec_value <- function(
   list(
     decreasing = (control - reference[["decreasing"]]) / span$decreasing,
     increasing = (reference[["increasing"]] - control) / span$increasing
+  )
+}
+#' Refuse relative metrics for a combined two-part curve without an asymptote
+#' @param pred Prediction whose relative asymptote may be unavailable.
+#' @param type Requested metric types.
+#' @return `NULL` invisibly, or an error for an unavailable relative metric.
+#' @noRd
+check_relative_available <- function(pred, type) {
+  if (!isTRUE(pred$meta$relative_unavailable) || !"relative" %in% type) {
+    return(invisible(NULL))
+  }
+  chk::abort_chk(
+    "`type = \"relative\"` is unavailable for the selected hurdle curve; ",
+    if (identical(pred$meta$source_class, "bayesnecfit")) {
+      "select a component with `dpar = \"mu\"`, `\"hu\"` or `\"zi\"`, or "
+    } else {
+      ""
+    },
+    "use `type = \"absolute\"` or `type = \"range\"`."
   )
 }

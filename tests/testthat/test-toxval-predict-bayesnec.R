@@ -561,25 +561,19 @@ test_that("toxval_predict refuses one level of a joint refit", {
   )
 })
 
-test_that("toxval_predict refuses a bayesnecfit with a two-part family", {
-  for (family in c(
-    "hurdle_gamma",
-    "hurdle_poisson",
-    "hurdle_negbinomial",
-    "zero_inflated_beta"
-  )) {
-    fit <- bnec_model_1
-    fit$fit$family$family <- family
-    expect_error(
-      toxval_predict(fit),
-      paste0(
-        "`object` must not be fitted with the family '",
-        family,
-        "', which models the zeros in a separate part"
-      ),
-      fixed = TRUE
-    )
-  }
+test_that("toxval_predict reads the expected response of a joint two-part fit", {
+  pred <- toxval_predict(bayesnec_joint_hurdle_gamma, resolution = 30)
+  newdata <- bayesnec::bnec_newdata(
+    bayesnec_joint_hurdle_gamma,
+    resolution = 30,
+    x_range = range(pred$x_vec)
+  )
+  expected <- brms::posterior_epred(
+    bayesnec_joint_hurdle_gamma,
+    newdata = newdata
+  )
+  expect_equal(pred$curves[[1]], expected, tolerance = 1e-12)
+  expect_true(isTRUE(pred$meta$relative_unavailable))
 })
 
 test_that("toxval_predict refuses the count part of a bnec_hurdle() fit", {
@@ -594,20 +588,9 @@ test_that("toxval_predict refuses the count part of a bnec_hurdle() fit", {
   )
 })
 
-test_that("toxval_predict refuses the bayesnec classes without a method", {
-  for (cls in c("bayesnecgroupfit", "bayesnechurdlefit", "bayesnecjointfit")) {
-    fit <- structure(list(), class = c(cls, "bnecfit"))
-    expect_error(
-      toxval_predict(fit),
-      paste0(
-        "`object` must be a 'bayesnecfit' or 'bayesmanecfit' to be predicted ",
-        "by `toxval_predict()`, not a '",
-        cls,
-        "'."
-      ),
-      fixed = TRUE
-    )
-  }
+test_that("toxval_predict refuses a bayesnec subclass without a method", {
+  fit <- structure(list(), class = c("bayesnecfuturefit", "bnecfit"))
+  expect_error(toxval_predict(fit), "bayesnecfuturefit", fixed = TRUE)
 })
 
 test_that("toxval_predict on a bayesnecfit errors when bayesnec is not installed", {
