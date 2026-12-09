@@ -202,7 +202,7 @@ new_toxval_pred <- function(
   x
 }
 
-#' Check that a toxval_pred satisfies its slot contract
+#' Check that a toxval_pred is well formed
 #'
 #' Called by `new_toxval_pred()`.
 #'

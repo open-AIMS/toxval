@@ -37,7 +37,7 @@ new_toxval <- function(x, meta) {
   x
 }
 
-#' Check that a toxval tibble satisfies its column contract
+#' Check the class, columns and settings of a toxval tibble
 #'
 #' @param x An object of class `toxval`.
 #'

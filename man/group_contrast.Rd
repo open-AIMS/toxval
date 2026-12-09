@@ -37,8 +37,9 @@ ECx), response (if present) and \code{contrast} (\code{"ratio"} or
 order. \code{estimate}, \code{conf.low} and \code{conf.high} give the contrast's
 \code{prob_vals} quantiles. \code{censored} and \code{excluded} are shares of all paired
 realisations for that contrast. \code{draws} contains \code{.draw} and \code{value.draw}.
-The result has a distinct settings field, so it cannot be combined with
-ordinary \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}} results under the \code{toxval} tibble contract.
+The printed header shows the model class, resolution and number of
+realisations. The run settings also record that this is a group contrast,
+so it cannot be combined with an \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}} result.
 }
 \description{
 \code{group_contrast()} compares an ECx or NSEC between two groups whose

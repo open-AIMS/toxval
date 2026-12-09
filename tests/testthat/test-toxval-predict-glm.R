@@ -7,7 +7,7 @@ glm_test_data <- function() {
   )
 }
 
-test_that("glm prediction satisfies the toxval_pred contract and seeds", {
+test_that("glm prediction has the expected class, shapes and meta with reproducible seeded draws", {
   d <- glm_test_data()
   fit <- stats::glm(y ~ x, data = d)
   a <- toxval_predict(

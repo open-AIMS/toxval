@@ -1,8 +1,10 @@
 # bayesnec robustness check
 
-These scripts fit one example of each model structure that `bayesnec` can build, and of the five structures that CR_workflows fits. They then compare `toxval_predict()` on each fit with `bayesnec`'s own `posterior_epred()`, and run the ECx and NSEC computations on every prediction. `BAYESNEC-claude.md` §3.7 records the results of the run on `predev` at `116ea91b`.
+These scripts fit one example of each model structure that `bayesnec` can build, and of the five structures that CR_workflows fits. They then compare `toxval_predict()` on each fit with `bayesnec`'s own `posterior_epred()`, and run the ECx and NSEC computations on every prediction.
 
-The scripts assert nothing, and R CMD check does not run them. They print what they find. They are kept as the source of fits for the comparison tests of task 5 (`BAYESNEC-claude.md` §4).
+With `resolution = 50`, all 128 predicted objects (33 fits and 95 components) were identical to the corresponding `bayesnec` `posterior_epred()` matrices. `ecx()` and the NSEC computation ran without error on every prediction. Four structures could not be fitted: the zero-truncated count part of `bnec_hurdle()`, `disp(~z)` with a covariate other than `x`, addition of fits with different numbers of draws, and `pull_out()` with two equations.
+
+The scripts assert nothing, and R CMD check does not run them. They print what they find. One test in `tests/local/test-bayesnec-compare.R` uses these saved fits and skips when they are absent.
 
 ## Order of the scripts
 
@@ -34,4 +36,4 @@ The fits are written outside the repository because they take about 3.3 GB. Insi
 
 ## Provenance
 
-The run in §3.7 was made on 2026-10-23 with R 4.6.1, `brms` 2.23.0 and `rstan` 2.32.7, under WSL2. `bayesnec` was `predev` at `116ea91b` (2.1.3.42), exported with `git archive` and loaded through `BAYESNEC_SOURCE`, so nothing was installed. Steps 1 to 5 took about 75 minutes, with the runs of steps 3 and 4 made in parallel.
+The robustness run was made on 2026-10-23 with R 4.6.1, `brms` 2.23.0 and `rstan` 2.32.7, under WSL2. `bayesnec` was `predev` at `116ea91b` (2.1.3.42), exported with `git archive` and loaded through `BAYESNEC_SOURCE`, so nothing was installed. Steps 1 to 5 took about 75 minutes, with the runs of steps 3 and 4 made in parallel.

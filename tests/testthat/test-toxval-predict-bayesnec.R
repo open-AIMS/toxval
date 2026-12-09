@@ -488,7 +488,7 @@ test_that("ecx() passes x_control to a bayesnecfit", {
   expect_true(all(c(result$conf.low, result$conf.high) >= 0.6))
 })
 
-test_that("toxval_predict on a bayesnecfit records the meta contract", {
+test_that("toxval_predict on a bayesnecfit records the required meta fields", {
   pred <- toxval_predict(bayesnec_nec4param, resolution = 50)
   meta <- pred$meta
 

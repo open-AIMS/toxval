@@ -11,7 +11,7 @@ the refactor, is kept as a record and no longer sets the order of work.
 The run works on 21 of the 29 issues open on 2026-11-27. #101 is closed,
 because it records a comparison that needed no change in `toxval`, and seven
 issues are left for later. None of the open issues is a phase of the refactor
-set out in `REFACTOR-human.md`: phases 2 to 5 and 7 merged in #59 as toxval
+set out in [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md): phases 2 to 5 and 7 merged in #59 as toxval
 2.0.0, #97 added the four case studies as pkgdown articles, and only phase 6,
 the CRAN release, remains.
 
@@ -98,9 +98,9 @@ a `drc` fit are bootstrap replicates, not posterior draws, so the share of them
 exceeding a threshold is not a posterior probability. The options for what
 `exceedance()` returns for such a fit are listed on #41.
 
-Under item 19, RF also decides whether `REFACTOR-human.md`,
-`REFACTOR-claude.md`, `BAYESNEC-human.md`, `BAYESNEC-claude.md` and
-`PHASE1_DEPENDENCY_UNTANGLE.md` are removed, as Ayla Pearson asked on #67 for
+Under item 19, RF decided on 2026-12-09 that [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md),
+[REFACTOR-claude.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md), [BAYESNEC-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/BAYESNEC-human.md), [BAYESNEC-claude.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/BAYESNEC-claude.md) and
+[PHASE1_DEPENDENCY_UNTANGLE.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/PHASE1_DEPENDENCY_UNTANGLE.md) are removed from the repository, as Ayla Pearson asked on #67 at
 the end of the refactor.
 
 ## Issues not in this run

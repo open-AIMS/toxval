@@ -192,7 +192,7 @@ save(
 strip_stanmodel("tests/testthat/fixtures/brms_model_6.rda")
 
 # A multivariate fit with a binomial response whose trials vary between
-# observations, which toxval_predict() predicts at one trial (T26)
+# observations, which toxval_predict() predicts at one trial
 data <- data.frame(
   x = rep(c(0.001, 0.01, 0.1, 0.5, 1, 1.5), each = 2),
   survived = c(19, 17, 18, 19, 15, 17, 10, 9, 4, 5, 1, 0),
@@ -301,8 +301,8 @@ strip_stanmodel("tests/testthat/fixtures/bayesnec_ecx4param.rda")
 
 # toxval_predict methods for bayesnec fits -----------------------------------
 
-# Fits for the toxval_predict() methods for bayesnecfit and bayesmanecfit
-# (BAYESNEC-claude.md §4, task 1). Generated with bayesnec 2.1.3.39.
+# Fits for the toxval_predict() methods for bayesnecfit and bayesmanecfit.
+# Generated with bayesnec 2.1.3.39.
 
 # The model average of nec4param and ecx4param. Stored whole, rather than read
 # from bayesnec in the tests, because the stored object is the one whose draw
@@ -346,8 +346,8 @@ save(
 strip_stanmodel("tests/testthat/fixtures/bayesnec_binomial.rda")
 
 # A predictor transformed inside crf(). The brmsfit data and the bayesnec grid
-# hold raw x while Stan applies log(), which is what the predictor-scale tests
-# (§2.1) need; a log column made before fitting would not exercise it.
+# hold raw x while Stan applies log(), which the predictor-scale tests need;
+# a log column made before fitting would not exercise it.
 # Loaded without bayesnec installed, this fixture warns that the bayesnec
 # namespace was replaced by .GlobalEnv: the beta family bayesnec builds for it
 # holds a reference to a bayesnec function frame. It is stored as bnec()
