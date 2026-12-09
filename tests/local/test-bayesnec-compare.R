@@ -1,5 +1,5 @@
-# Comparisons of toxval's estimates with bayesnec's own on bnec() fits
-# (BAYESNEC-claude.md §2.2 and task 5). Run by hand from the repository root:
+# Compare toxval's estimates with bayesnec's own on bnec() fits.
+# Run by hand from the repository root:
 #
 #   testthat::test_file(
 #     "tests/local/test-bayesnec-compare.R",

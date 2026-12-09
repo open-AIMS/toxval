@@ -10,6 +10,8 @@ rulings for the backlog run into `predev` (`03_backlog_run.md`), and 2026-12-01
 with T47 and T48, and T49 for grouped-fit pooling. A session implements these
 rather than re-opening them.
 
+The five plan documents were removed from the repository on 2026-12-09; the links below give their text at commit `0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7`.
+
 **Scope.** This file records decisions about the **package** — what the code
 does and why. Workflow is not recorded here: branching, remotes and review live
 in `CLAUDE.md`, and the unattended-session protocol is a local working note.
@@ -94,7 +96,7 @@ differently:
   the `type` vocabulary and supersedes this half of T7.
 - The **`nsec`** half — which control the reference comes from under model
   averaging — was exposed as `anchor = c("model", "component", "control")`
-  (`REFACTOR-claude.md` §3.8) rather than resolved, so only the *default*
+  ([REFACTOR-claude.md §3.8](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)) rather than resolved, so only the *default*
   needed agreeing. **Ratified 2026-09-05 as `"model"`: see T12.**
 
 **#1 and #8** (`hormesis_def = "max"`) are absorbed by the direction decision
@@ -119,7 +121,7 @@ by `...` in two of them. There is no separate `ecnsec` vocabulary to maintain:
 the per-`type` definitions are §3.10's and are stated once, in §3.9's table.
 
 Stated in full, with the formulas and the per-method changes, in
-`REFACTOR-claude.md` §3.9. Two points from there that affect other work:
+[REFACTOR-claude.md §3.9](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md). Two points from there that affect other work:
 `nsec.brmsfit` and `nsec.drc` report a smaller `ecnsec` than they do now at
 default settings, so phase 1 golden values must be captured for `ecnsec` under
 each `type`; and adding `type` to the `nsec` generic is an S3 signature change,
@@ -134,7 +136,7 @@ retired by #20 rather than realigned here.
 ## T9 — the `ecx` reference and the `type` vocabulary (#19)
 
 Settled 2026-09-04 (RF), superseding the "still blocks" half of T7. Stated in
-full in `REFACTOR-claude.md` §3.10.
+full in [REFACTOR-claude.md §3.10](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 **The reference is computed per realisation**, from that realisation's own
 control. The single reference built from posterior medians in `ecx.bnecfit`
@@ -175,7 +177,7 @@ new vocabulary.
 
 ## T10 — direction is a property of the result (#20)
 
-Settled 2026-09-04 (RF). Stated in full in `REFACTOR-claude.md` §3.6.
+Settled 2026-09-04 (RF). Stated in full in [REFACTOR-claude.md §3.6](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 An estimate is sought in both directions on every curve and `direction` is a
 column of the result, so there is no `direction` argument and no `auto`
@@ -205,7 +207,7 @@ fourth phase 0 item, the `anchor` default, is T12; #43 is T11.
 ## T11 — frequentist realisations come from a parametric bootstrap (#43)
 
 Settled 2026-09-05 (RF); amended 2026-10-30 (RF, #76) for the log-scale draw.
-Stated in full in `REFACTOR-claude.md` §3.4.
+Stated in full in [REFACTOR-claude.md §3.4](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 Realisations are generated the same way for every model class: posterior draws
 for a Bayesian fit, a parametric bootstrap for a frequentist one — draw
@@ -257,7 +259,7 @@ This is an approach rather than a definition, so it did not gate phase 0.
 
 ## T12 — the default NSEC reference (#19, `nsec` half)
 
-Ratified 2026-09-05 (RF). Stated in full in `REFACTOR-claude.md` §3.8.
+Ratified 2026-09-05 (RF). Stated in full in [REFACTOR-claude.md §3.8](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 The original default was `"model"`: its NSEC reference is the `sig_val`
 quantile of the model-averaged control posterior. The `"component"` reference
@@ -268,12 +270,12 @@ agrees with `bayesnec::nsec()` on the same fit. Other classes continue to use
 the result. The reserved `"control"` choice is not implemented.
 
 **This completes phase 0.** #19, #20, #49 and the `anchor` default are all
-settled, so `REFACTOR-claude.md` §4 phase 1 can begin.
+settled, so [REFACTOR-claude.md §4](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) phase 1 can begin.
 
 ## T13 — per-curve `control` (#59)
 
 Settled 2026-09-12 (AP), ratified 2026-10-09 (RF). Stated in full in
-`REFACTOR-claude.md` §3.4.
+[REFACTOR-claude.md §3.4](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 `control` holds one vector of control realisations per curve, aligned to the
 rows of `keys` (T14), rather than a single vector. A grouped fit has one control
@@ -284,7 +286,7 @@ fit must be grouped as the dose-response fit is, and a mismatch is an error.
 
 ## T14 — the `keys` table of `toxval_pred` (#59, #20)
 
-Settled 2026-10-09 (RF). Stated in full in `REFACTOR-claude.md` §3.4.
+Settled 2026-10-09 (RF). Stated in full in [REFACTOR-claude.md §3.4](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 `toxval_pred` identifies each curve by a row of `keys`, a data frame whose
 columns are drawn from `group` and `response`. An ungrouped fit has one row and
@@ -304,7 +306,7 @@ same reason (2026-10-11, AP).
 
 Settled 2026-09-04 (RF) on #20. Recorded 2026-10-09 (RF), after the review of
 #59 found the plan still listing `nsec_multi` as a separate metric function.
-Stated in full in `REFACTOR-claude.md` §3.3.
+Stated in full in [REFACTOR-claude.md §3.3](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 `nsec_multi()` becomes a deprecated wrapper around `nsec()`. Amended
 2026-10-24 (RF): `nsec_multi()` is defunct rather than a wrapper (T37). Its
@@ -321,7 +323,7 @@ arguments are redistributed:
 
 ## T16 — marginalised group-level effects in a `brmsfit` (#59)
 
-Settled 2026-10-09 (RF). Stated in full in `REFACTOR-claude.md` §3.7.
+Settled 2026-10-09 (RF). Stated in full in [REFACTOR-claude.md §3.7](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 Group-level (random) effects are marginalised with `re_formula = NA`, so every
 estimate is a population-level estimate. A user who wants one estimate per group
@@ -334,7 +336,7 @@ within concentration still has every deviation set to zero.
 
 ## T17 — the predictor of a `drc` fit (#59)
 
-Settled 2026-10-09 (RF). Stated in full in `REFACTOR-claude.md` §3.7.
+Settled 2026-10-09 (RF). Stated in full in [REFACTOR-claude.md §3.7](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 `x_var` is optional for a `drc` fit. It is read from
 `object$dataList$names$dName` when `NULL`, and a supplied value must equal that
@@ -343,8 +345,7 @@ accepted the response as the predictor without an error.
 
 ## T18 — the increasing `absolute` reference (#19, #20)
 
-Settled 2026-10-17 (RF), amending T9. Stated in full in `REFACTOR-claude.md`
-§3.10.
+Settled 2026-10-17 (RF), amending T9. Stated in full in [REFACTOR-claude.md §3.10](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 Every `type` except `direct` sets the reference as the control minus
 (decreasing) or plus (increasing) a percentage of a span. Under `absolute` the
@@ -376,8 +377,7 @@ bounds supplied by the user and a type reproducing `drc::ED()`, are left to
 
 ## T19 — `nsec()` refuses `type = "direct"` (#49)
 
-Settled 2026-10-17 (RF), amending T8. Stated in full in `REFACTOR-claude.md`
-§3.9.
+Settled 2026-10-17 (RF), amending T8. Stated in full in [REFACTOR-claude.md §3.9](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 Under `direct` the `ecnsec` would be the NSEC reference itself, which the
 `reference` column already reports. It does not vary between realisations, so it
@@ -432,7 +432,7 @@ censored instead (T38).
 adds `meta$x_control`, the concentration assumed to be the control (RF,
 2026-10-19). The `x_` prefix, as in `x_var` and `x_range`, separates it from the
 `control` slot (T13), which holds response realisations from a control-only fit. Adding it changes the public
-`toxval_pred` contract (§3.3).
+`toxval_pred` contract ([REFACTOR-claude.md §3.3](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)).
 
 Amended 2026-10-27 (RF) on #74, for `nsec()` only. For a realisation whose
 control is past the NSEC reference in the direction sought:
@@ -510,7 +510,7 @@ The 2026-10-27 amendment departed from `bayesnec` D17 ruling 1 and the
 Settled 2026-10-18 (RF).
 
 The deprecations in this plan use `lifecycle::deprecate_warn()`, as T9 and
-`REFACTOR-claude.md` §3.5 specify: of `hormesis_def` and `horme` (T28), of
+[REFACTOR-claude.md §3.5](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) specify: of `hormesis_def` and `horme` (T28), of
 `nsec_multi()` (T15), and of `posterior` (§3.5). `lifecycle` is added to
 `Imports` in phase 4. Amended 2026-10-24 (RF): `nsec_multi()` and `posterior`
 are made defunct with `lifecycle::deprecate_stop()` instead (T37). The change of meaning of `relative` is not a deprecation,
@@ -518,8 +518,7 @@ and has a plain warning (T29).
 
 ## T23 — the scope of `anchor` in phase 4 (T12)
 
-Settled 2026-10-18 (RF). The argument is specified in `REFACTOR-claude.md`
-§3.8.
+Settled 2026-10-18 (RF). The argument is specified in [REFACTOR-claude.md §3.8](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 `nsec()` accepts `"model"` and `"component"`. Its default resolves to
 `"component"` for a `bayesmanecfit` and `"model"` for other classes (T12).
@@ -532,7 +531,7 @@ of every draw of that equation's fit, recorded in `meta$model_control`, as
 realisations alone gave a lower limit 0.176 below `bayesnec`'s on
 `manec_example`, because a 1% quantile of an equation's 17 realisations lies
 nearer the centre of its control than one of its 100 draws
-(`BAYESNEC-claude.md` §3.2). They give the same values for every other class.
+([BAYESNEC-claude.md §3.2](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/BAYESNEC-claude.md)). They give the same values for every other class.
 The `anchor` column appears on the result from phase 4, which is done with
 phase 5 (T33).
 
@@ -551,7 +550,7 @@ replaced by a route to LECx method 1 rather than implemented later (#63).
 
 ## T24 — the source and storage of the asymptote (#63)
 
-Settled 2026-10-18 (RF). `REFACTOR-claude.md` §3.4 and §3.10 refer to it.
+Settled 2026-10-18 (RF). [REFACTOR-claude.md §3.4 and §3.10](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) refer to it.
 
 - `toxval_predict.brmsfit()` gains `asymptote = NULL`. It takes the names of
   the non-linear parameters, as `c(decreasing = "bot", increasing = "top")`, or
@@ -630,7 +629,7 @@ A fit whose trials are a normalising total rather than a ceiling on the
 response then also takes extra risk, which puts its increasing `ecnsec` close to
 0 (#63, comment of 2026-10-19). That is accepted for phase 4 as an edge case
 (RF, 2026-10-19). It is to be handled when #63 is taken up, by a span the user
-names (#63 option 1 in its second form). `REFACTOR-claude.md` §3.10 states it.
+names (#63 option 1 in its second form). [REFACTOR-claude.md §3.10](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) states it.
 Amended 2026-12-04 (#136): T52 names that span `"relative_deviation"`.
 
 ## T27 — `ecx()` for `drc` fits
@@ -761,7 +760,7 @@ on the release. `ssdtools` took the same path in 2.0.0, deprecating
 
 `ecnsec` becomes a proportion in the same release, so that it stays the inverse
 of the `ecx` reference (T8). The `ecx_val` column of the tibble
-(`REFACTOR-claude.md` §3.1) is renamed `proportion`. `proportion` accepts
+([REFACTOR-claude.md §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)) is renamed `proportion`. `proportion` accepts
 several values from the start, one row each, which answers #9.
 
 Under `type = "direct"` the value is a response, not a proportion, and it is
@@ -772,7 +771,7 @@ refused under `direct` (T3). The `proportion` column is `NA` on a `direct` row.
 In the deprecation release, `ecx_val` under `direct` is taken as `reference`,
 not divided by 100. `nsec()` does not take `reference`, since it refuses
 `direct` (T19). `response` was not used, because it names the column that
-identifies each response of a multivariate fit (`REFACTOR-claude.md` §3.1).
+identifies each response of a multivariate fit ([REFACTOR-claude.md §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)).
 
 `drc::ED()` offers no alternative. Its `type = "absolute"` is toxval's `direct`,
 and it takes the response value through `respLev`, the same argument that holds
@@ -826,7 +825,7 @@ so no realisation is excluded.
 ## T35 — `toxval` contains the `toxval_predict()` methods for `bayesnec` fits (#68)
 
 Settled 2026-10-23 (RF and AP) on #68, replacing the split proposed on #39.
-Stated in full in `BAYESNEC-claude.md` §1.
+Stated in full in [BAYESNEC-claude.md §1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/BAYESNEC-claude.md).
 
 `toxval` contains the `toxval_predict()` methods for fits made with `bayesnec`,
 and lists `bayesnec` in `Suggests`. `ecx()` and `nsec()` then accept a `bnec()`
@@ -868,7 +867,7 @@ coercion (T3).
 ## T37 — `nsec_multi()` and `posterior` are defunct
 
 Settled 2026-10-24 (RF) on PR #66, amending T15, T22, T30 and
-`REFACTOR-claude.md` §3.5.
+[REFACTOR-claude.md §3.5](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 `nsec_multi()` and the `posterior` argument of `ecx()` and `nsec()` are made
 defunct with `lifecycle::deprecate_stop()`, rather than kept as a deprecated
@@ -954,11 +953,11 @@ let `dplyr::bind_rows()` combine `toxval` tibbles whose `settings` are
 identical, keeping the class and header. Tibbles whose settings differ, such as
 `ecx()` on a `brmsfit` and `nsec()` on a `drc` fit, are an error that says to
 convert each with `tibble::as_tibble()` first. The header describes every row
-(§3.1), and no single header describes rows from different runs.
+([REFACTOR-claude.md §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)), and no single header describes rows from different runs.
 
 Before, `bind_rows()` kept the settings of the first tibble and printed
 "Model: brmsfit" and "posterior draws" above the `drc` rows. A
-`dplyr_reconstruct.toxval()` method, which §3.1 and the phase 5 row planned,
+`dplyr_reconstruct.toxval()` method, which [REFACTOR-claude.md §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) and the phase 5 row planned,
 cannot prevent this: `bind_rows()` passes it only the first tibble as the
 template, and the generic strips the combined data to a bare data frame, so the
 settings of the other tibbles are never seen. No `dplyr_reconstruct()` method is
@@ -968,7 +967,7 @@ which copies them from the input they describe.
 
 An error was chosen over dropping to a plain tibble, which `bind_rows()` cannot
 be made to do, and over moving the settings into columns, which would change
-§3.1. `vctrs` is added to Imports; it is already a dependency of `dplyr` and
+[REFACTOR-claude.md §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md). `vctrs` is added to Imports; it is already a dependency of `dplyr` and
 `tibble`.
 
 ## T41 — the grid starts at the control concentration (#73)
@@ -1267,11 +1266,11 @@ valid.
 Listed so they are not mistaken for oversights.
 
 - ~~**#4** — always return a tibble.~~ **Decided 2026-08-19**: yes, a `toxval`
-  tibble subclass. See `REFACTOR-claude.md` §3.1 and PR #42 / #44.
+  tibble subclass. See [REFACTOR-claude.md §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) and PR #42 / #44.
 - **#22** — whether `toxval` takes on model-fitting wrappers at all. Scope
   question for the author; it changes what the package *is*. Not at this stage
   (RF, 2026-10-19). `anchor = "control"`, the case for a helper over
-  `brms::brm(y ~ 1, ...)` (`REFACTOR-claude.md` §3.8), is left out of phase 4
+  `brms::brm(y ~ 1, ...)` ([REFACTOR-claude.md §3.8](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)), is left out of phase 4
   (T23).
 - **#17, #18, #25** — NOEC, model-averaged N(S)EC, N(S)EC. Each needs its
   definition agreed before any code.
@@ -1279,7 +1278,7 @@ Listed so they are not mistaken for oversights.
   spike referenced elsewhere as `03_uniroot_spike.md` was never written; the
   code is `bayesnec/ignore/uniroot.R`. The numerical part is tractable, and the
   `type` reference semantics it depends on are now explicit (T9,
-  `REFACTOR-claude.md` §3.10), so that blocker is removed.
+  [REFACTOR-claude.md §3.10](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)), so that blocker is removed.
 
 ## Issues — status 2026-09-05
 
@@ -1298,6 +1297,6 @@ Listed so they are not mistaken for oversights.
   2026-09-05**: see T11.
 - Filed since: **#45** — scope CRAN readiness, which blocks #39.
 - **bayesnec #216** — model-averaged output is not reproducible. **Closed
-  2026-08-21**, so the `anchor` measurement in `REFACTOR-claude.md` §3.8 can now
+  2026-08-21**, so the `anchor` measurement in [REFACTOR-claude.md §3.8](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) can now
   be reproduced. The default was ratified without re-running it (T12); the
   measurement is still owed before any figure is quoted.

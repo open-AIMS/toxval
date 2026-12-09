@@ -61,8 +61,9 @@
 #'   order. `estimate`, `conf.low` and `conf.high` give the contrast's
 #'   `prob_vals` quantiles. `censored` and `excluded` are shares of all paired
 #'   realisations for that contrast. `draws` contains `.draw` and `value.draw`.
-#'   The result has a distinct settings field, so it cannot be combined with
-#'   ordinary [ecx()] or [nsec()] results under the `toxval` tibble contract.
+#'   The printed header shows the model class, resolution and number of
+#'   realisations. The run settings also record that this is a group contrast,
+#'   so it cannot be combined with an [ecx()] or [nsec()] result.
 #'
 #' @examplesIf requireNamespace("drc", quietly = TRUE)
 #' \donttest{

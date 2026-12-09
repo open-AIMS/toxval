@@ -1186,7 +1186,7 @@ toxval_predict.bnecfit <- function(
 #' @param ... Optional elements of `meta`, such as `draw_model` and
 #'   `model_weights`, appended to the required ones.
 #'
-#' @return A named list satisfying the `meta` contract of [toxval_pred].
+#' @return A named list with the required `meta` fields of [toxval_pred].
 #'
 #' @noRd
 build_meta <- function(

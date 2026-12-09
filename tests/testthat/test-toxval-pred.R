@@ -84,7 +84,7 @@ test_that("new_toxval_pred keeps the keys of a multivariate fit", {
 })
 
 test_that("new_toxval_pred keeps the keys of a grouped multivariate fit", {
-  # built by hand to show the contract can hold one curve per combination of
+  # built by hand to show the object can hold one curve per combination of
   # group and response
   keys <- pred_keys(
     group = factor(c("A", "A", "B", "B")),
