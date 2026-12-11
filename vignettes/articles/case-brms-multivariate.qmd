@@ -77,13 +77,12 @@ also shows how toxval measures the size of an increase for a beta-binomial
 response whose number of trials is the gene's total count rather than a
 ceiling on the response.
 
-The data and the fit are from the gene expression analysis of Luter et al. (in
-review), in
-which one multivariate model with a beta-binomial response for each gene was
-fitted with `brm()`, and an NSEC was estimated for each gene in each direction
-(i.e. for a decrease and for an increase in expression). We take six of those
-genes, together with the posterior draws of the original fit. The NSEC and the
-ECx are defined in the vignettes on the
+The data and the fit are from the gene expression analysis of Luter et al.
+(2027), in which one multivariate model with a beta-binomial response for each
+gene was fitted with `brm()`, and an NSEC was estimated for each gene in each
+direction (i.e. for a decrease and for an increase in expression). We take six
+of those genes, together with the posterior draws of the original fit. The NSEC
+and the ECx are defined in the vignettes on the
 [NSEC](https://open-aims.github.io/toxval/articles/nsec-definition.html) and the
 [ECx](https://open-aims.github.io/toxval/articles/ecx-definition.html).
 
@@ -665,8 +664,7 @@ also sets the reference of the increasing EC10, and no gene attains it.
 fit_size <- file.size("fits/fit_multivariate.rds") / 2^20
 ```
 
-- Data: Luter et al., "Molecular responses to 1-methylnaphthalene in *Acropora
-  millepora* larvae" (in review). The data are held in the [AIMS Data
+- Data: Luter et al. (2027). The data are held in the [AIMS Data
   Repository](https://apps.aims.gov.au/metadata/view/f6e79a3a-78d4-4d0c-aa18-706cd29b5c50).
   The original script reads
   `BatchCorrectedData.csv`. The analysis folder contains the batch-corrected
@@ -700,3 +698,9 @@ fit_size <- file.size("fits/fit_multivariate.rds") / 2^20
   `r provenance$toxval_commit`.
 - Software at rendering: `r R.version.string`; toxval
   `r as.character(utils::packageVersion("toxval"))` at commit `r toxval_commit`.
+
+Luter, H. M., Nordborg, F. M., Damjanovic, K., Laffy, P. W., Brinkman, D. L.,
+Fisher, R. and Negri, A. P. (2027). Integrating transcriptomics into
+environmental risk assessment: gene sensitivity distributions for coral exposed
+to 1-methylnaphthalene. *Marine Pollution Bulletin*.
+<https://doi.org/10.1016/j.marpolbul.2026.120580>
