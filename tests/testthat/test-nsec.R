@@ -135,6 +135,45 @@ test_that("nsec works for drc using continuous data", {
   )
 })
 
+test_that("grouped S.alba nsec returns censoring shares", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(
+    DryMatter ~ Dose,
+    curveid = Herbicide,
+    data = drc::S.alba,
+    fct = drc::LL.4()
+  )
+  warnings <- character()
+  result <- withCallingHandlers(
+    nsec(
+      fit,
+      group_var = "Herbicide",
+      x_range = c(0, 20),
+      seed = 42,
+      draws = TRUE
+    ),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+
+  # All increasing draws are Inf because none crosses; those rows have no
+  # reported quantiles, so their share of 1 does not raise a warning.
+  expect_equal(result$censored, c(0.160, 1, 0.756, 1))
+  expect_equal(result$excluded, rep(0, 4))
+  expect_equal(
+    result$censored,
+    vapply(result$draws, function(d) mean(is.infinite(d$value.draw)), 0.0)
+  )
+  expect_length(warnings, 1)
+  expect_length(strsplit(warnings, "\n", fixed = TRUE)[[1]], 1)
+  expect_match(
+    warnings,
+    "2 rows have a reported interval limit at the evaluated range boundary"
+  )
+})
+
 test_that("nsec for drc works for curveid and binomial data", {
   skip_if_not_installed("drc")
   daphnids_m2 <- drc::drm(
@@ -154,17 +193,54 @@ test_that("nsec for drc works for curveid and binomial data", {
   })
 })
 
-test_that("nsec for drc returns an error for an nec model", {
+test_that("nsec for drc NEC.3 has a median at or above fitted e within one grid step of 1.531", {
   skip_if_not_installed("drc")
-  rye_NEC4 <- drc::drm(
-    rootl ~ conc,
-    data = drc::ryegrass,
-    fct = drc::NEC.4(names = c("Slope", "Lower Limit", "Upper Limit", "ED50"))
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.3())
+  result <- nsec(fit, resolution = 500, n_boot = 1000, seed = 42)
+  decreasing <- result[result$direction == "decreasing", ]
+  grid_step <- diff(range(bayesnec_nec_data$x)) / (500 - 1)
+
+  expect_true(is.finite(decreasing$estimate))
+  expect_gte(decreasing$estimate, stats::coef(fit)[["e:(Intercept)"]])
+  expect_lte(abs(decreasing$estimate - 1.531), grid_step)
+})
+
+test_that("nsec for drc NEC.2 with tied controls is near fitted e", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.2())
+  result <- nsec(fit, resolution = 500, n_boot = 1000, seed = 42)
+  decreasing <- result[result$direction == "decreasing", ]
+  grid_step <- diff(range(bayesnec_nec_data$x)) / (500 - 1)
+
+  expect_equal(decreasing$reference, decreasing$control)
+  expect_true(is.finite(decreasing$estimate))
+  expect_lte(
+    abs(decreasing$estimate - stats::coef(fit)[["e:(Intercept)"]]),
+    grid_step
   )
-  expect_error(
-    nsec(rye_NEC4, x_var = "conc"),
-    "`object` must not be a `drc` NEC model; NSECs are estimated for smooth curves only"
+})
+
+test_that("nsec for drc NEC.3 agrees through the toxval_pred route", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.3())
+  direct <- nsec(fit, resolution = 500, n_boot = 1000, seed = 42)
+  pred <- toxval_predict(fit, resolution = 500, n_boot = 1000, seed = 42)
+  from_pred <- nsec(pred)
+
+  expect_equal(
+    direct$estimate[direct$direction == "decreasing"],
+    from_pred$estimate[from_pred$direction == "decreasing"]
   )
+})
+
+test_that("nsec for drc accepts an NEC.4 model", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.4())
+
+  expect_no_error(
+    result <- nsec(fit, resolution = 500, n_boot = 1000, seed = 42)
+  )
+  expect_true(is.finite(result$estimate[result$direction == "decreasing"]))
 })
 
 test_that("nsec for drc throws an error for an increasing function", {
@@ -251,7 +327,10 @@ test_that("nsec gives NA when no realisation has a finite control", {
   y[1] <- NaN
   pred <- compute_pred(list(rbind(y, y)), x_vec)
 
-  expect_warning(output <- nsec(pred), "decreasing: 100.0% excluded")
+  expect_warning(
+    output <- nsec(pred),
+    "2 rows have excluded realisations \\(100% per row\\) because their controls were non-finite"
+  )
   expect_equal(output$reference, c(NA_real_, NA_real_))
   expect_equal(output$estimate, c(NA_real_, NA_real_))
 })
@@ -336,6 +415,7 @@ test_that("brms model runs when multiple variables in data and group_var specifi
     brms_model_2,
     x_var = "x",
     group_var = "z",
+    x_control = "shared",
     by_group = TRUE
   ))
 
@@ -397,18 +477,18 @@ test_that("nsec censors the brms_model_1 realisations that show no effect (#74)"
   )
 })
 
-test_that("nsec censors the brms_model_6 realisations that show no effect (#74)", {
+test_that("nsec censors observed-level realisations that show no effect", {
   pred <- toxval_predict(brms_model_6, x_var = "x")
-  output <- suppressWarnings(nsec(pred, draws = TRUE))
+  output <- suppressWarnings(nsec(pred, draws = TRUE, pool = "none"))
 
-  # all 10 realisations at or below the decreasing reference rise and pass
-  # above it without returning, so they are censored.
+  # Six of the ten draws of the first level that start past the reference
+  # show no effect again in the tested range.
   past <- pred$curves[[1]][, 1] <= output$reference[[1]]
   expect_equal(sum(past), 10)
-  expect_equal(sum(is.infinite(output$draws[[1]]$value.draw[past])), 10)
+  expect_equal(sum(is.infinite(output$draws[[1]]$value.draw[past])), 6)
   expect_equal(
     unlist(output[1, c("estimate", "conf.low", "conf.high")]),
-    c(estimate = 1.05, conf.low = 0.9696808, conf.high = 1.05),
+    c(estimate = 1.05, conf.low = 1.0123602, conf.high = 1.05),
     tolerance = 1e-6
   )
 })
@@ -521,7 +601,22 @@ test_that("drc model provides NA estimates when no realisation crosses the refer
 # in the decreasing direction, so that row is NA.
 test_that("brms grouped nsec with draws has one row per group and direction", {
   output <- suppressWarnings(
-    nsec(brms_model_2, x_var = "x", group_var = "z", draws = TRUE)
+    nsec(
+      brms_model_2,
+      x_var = "x",
+      group_var = "z",
+      x_control = "shared",
+      draws = TRUE
+    )
+  )
+
+  expect_equal(
+    output$censored,
+    vapply(output$draws, function(d) mean(is.infinite(d$value.draw)), 0.0)
+  )
+  expect_equal(
+    output$excluded,
+    vapply(output$draws, function(d) mean(is.na(d$value.draw)), 0.0)
   )
 
   expect_snapshot({
@@ -608,12 +703,15 @@ test_that("nsec drc model has expected structure and shape", {
       "sig_val",
       "type",
       "anchor",
+      "pool",
       "control",
       "reference",
       "asymptote",
       "ecnsec",
       "ecnsec.low",
-      "ecnsec.high"
+      "ecnsec.high",
+      "censored",
+      "excluded"
     )
   )
 
@@ -698,7 +796,7 @@ test_that("anchor is model or component and is recorded in the result", {
   )
 })
 
-test_that("nsec gives NA ecnsec when no realisation has a span", {
+test_that("nsec censors range effects when no realisation has a span", {
   x_vec <- 0:10
   # rising curves have no decreasing span under range
   pred <- compute_pred(list(rbind(10 + x_vec, 11 + x_vec)), x_vec)
@@ -710,7 +808,7 @@ test_that("nsec gives NA ecnsec when no realisation has a span", {
       output[1, c("ecnsec", "ecnsec.low", "ecnsec.high")],
       use.names = FALSE
     ),
-    c(NA_real_, NA_real_, NA_real_)
+    c(1, 1, 1)
   )
 })
 
@@ -783,6 +881,8 @@ test_that("nsec of a multivariate fit against the deprecated nsec_multi", {
   output <- suppressWarnings(
     nsec(nsec_multi_model_2, x_var = "dose", resolution = 50)
   )
+  expect_length(output$censored, nrow(output))
+  expect_length(output$excluded, nrow(output))
 
   expect_equal(
     output$estimate,
@@ -827,4 +927,130 @@ test_that("nsec of a multivariate toxval_pred matches nsec of the fit", {
       nsec(nsec_multi_model_2, x_var = "dose", resolution = 50)
     )
   )
+})
+
+test_that("nsec returns both types from the same predictions", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(rbind(0.2 + 0.05 * x_vec, 0.3 + 0.05 * x_vec)),
+    x_vec,
+    family = "beta"
+  )
+
+  result <- nsec(pred, type = c("absolute", "relative_deviation"))
+  expect_identical(
+    result$type,
+    c("absolute", "absolute", "relative_deviation", "relative_deviation")
+  )
+  expect_equal(result$estimate[1:2], result$estimate[3:4])
+  expect_equal(result$ecnsec[1], result$ecnsec[3])
+  expect_gt(result$ecnsec[4], result$ecnsec[2])
+})
+
+test_that("nsec orders several types within each group and preserves single-type draws", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(
+      rbind(0.2 + 0.05 * x_vec, 0.3 + 0.05 * x_vec),
+      rbind(0.1 + 0.04 * x_vec, 0.15 + 0.04 * x_vec)
+    ),
+    x_vec,
+    keys = data.frame(group = factor(c("A", "B"))),
+    group_var = "group",
+    family = "beta"
+  )
+
+  types <- c("absolute", "relative_deviation")
+  both <- suppressWarnings(nsec(pred, type = types, draws = TRUE))
+  absolute <- suppressWarnings(nsec(pred, type = "absolute", draws = TRUE))
+  relative_deviation <- suppressWarnings(nsec(
+    pred,
+    type = "relative_deviation",
+    draws = TRUE
+  ))
+
+  expect_identical(as.character(both$group), rep(c("A", "B"), each = 4))
+  expect_identical(both$type, rep(rep(types, each = 2), 2))
+  expect_identical(both$direction, rep(c("decreasing", "increasing"), 4))
+  for (single in list(absolute, relative_deviation)) {
+    selected <- both[both$type == single$type[1], ]
+    expect_identical(selected$estimate, single$estimate)
+    expect_identical(selected$reference, single$reference)
+    expect_identical(selected$ecnsec, single$ecnsec)
+    expect_identical(selected$draws, single$draws)
+  }
+})
+
+test_that("nsec several types retain their rows through pooling and contrasts", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(
+      rbind(0.2 + 0.05 * x_vec, 0.3 + 0.05 * x_vec),
+      rbind(0.1 + 0.04 * x_vec, 0.15 + 0.04 * x_vec)
+    ),
+    x_vec,
+    keys = data.frame(group = factor(c("A", "B"))),
+    group_var = "group",
+    family = "beta"
+  )
+  pred$meta$group_counts <- c(A = 10, B = 20)
+  types <- c("absolute", "relative_deviation")
+
+  for (pool in c("mixture", "mean_estimate", "mean_curve")) {
+    both <- suppressWarnings(nsec(pred, type = types, pool = pool))
+    expect_identical(both$type, rep(types, each = 2))
+    for (one_type in types) {
+      single <- suppressWarnings(nsec(pred, type = one_type, pool = pool))
+      selected <- both[both$type == one_type, ]
+      expect_equal(selected$estimate, single$estimate)
+      expect_equal(selected$ecnsec, single$ecnsec)
+    }
+  }
+
+  source <- suppressWarnings(nsec(pred, type = types, draws = TRUE))
+  from_fit <- suppressWarnings(group_contrast(
+    pred,
+    c("A", "B"),
+    metric = "nsec",
+    type = types
+  ))
+  from_source <- suppressWarnings(group_contrast(source, c("A", "B")))
+  expect_identical(from_fit, from_source)
+  expect_identical(from_fit$type, rep(rep(types, each = 4), 1))
+})
+
+test_that("nsec refuses direct before prediction, alone or among other types", {
+  object <- structure(list(), class = "unrecognised_fit")
+  message <- "`type` must not be 'direct' for an NSEC"
+
+  expect_error(nsec(object, type = "direct"), message, fixed = TRUE)
+  expect_error(
+    nsec(object, type = c("absolute", "direct")),
+    message,
+    fixed = TRUE
+  )
+  expect_error(
+    nsec(object, type = c("absolute", "invalid")),
+    "'absolute', 'range', 'relative' or 'relative_deviation'",
+    fixed = TRUE
+  )
+})
+
+test_that("invalid nsec type leaves the relative warning for a valid call", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- FALSE
+  predict_calls <- 0L
+  local_mocked_bindings(toxval_predict = function(...) {
+    predict_calls <<- predict_calls + 1L
+    stop("prediction was called")
+  })
+
+  expect_no_warning(expect_error(
+    nsec(brms_model_1, x_var = "x", type = c("relative", "invalid")),
+    "invalid"
+  ))
+  expect_identical(predict_calls, 0L)
+  expect_false(warning_state$warned)
 })

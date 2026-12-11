@@ -41,5 +41,13 @@ interp_crossing <- function(j, d, x_vec) {
   }
   j <- min(j)
   frac <- d[j] / (d[j] - d[j + 1])
+  if (frac == 0) {
+    return(as.numeric(x_vec[j]))
+  }
+  axis <- attr(x_vec, "fitted_axis")
+  if (!is.null(axis)) {
+    fitted <- axis$values[j] + frac * (axis$values[j + 1] - axis$values[j])
+    return(as.numeric(bnec_axis_inverse(axis, fitted)))
+  }
   x_vec[j] + frac * (x_vec[j + 1] - x_vec[j])
 }

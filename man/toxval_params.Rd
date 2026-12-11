@@ -4,29 +4,65 @@
 \alias{toxval_params}
 \title{Parameters common to multiple toxval functions}
 \arguments{
-\item{object}{A model fitted with brms, drc or bayesnec, or a \link{toxval_pred}
-object.}
+\item{object}{A model fitted with brms, drc, glm or bayesnec, or a
+\link{toxval_pred} object.}
 
 \item{...}{Additional arguments passed to \code{\link[=toxval_predict]{toxval_predict()}}, such as
-\code{n_boot} and \code{seed} for a \code{drc} fit, or \code{asymptote} for a \code{brmsfit}.}
+\code{n_boot} and \code{seed} for a \code{drc} or \code{glm} fit, \code{asymptote} for a \code{brmsfit},
+\code{which} for a \code{bayesnechurdlefit}, or \code{dpar} for a two-part \code{bayesnecfit}.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the
 predictor. Each method states whether it accepts \code{NULL}.}
 
 \item{group_var}{A string naming the grouping variable in \code{object}, or \code{NULL}
-for a single curve.}
+for its default curve or mixture of observed levels.}
+
+\item{pool}{One of \code{"none"}, \code{"mixture"}, \code{"mean_estimate"} or
+\code{"mean_curve"}. \code{"none"} is the default for population groups; an
+observed level of a spanning group-level term defaults to \code{"mixture"}.
+A population-level \code{group_var} first mixes the observed levels within
+each population group, then applies the requested \code{pool} across groups.
+A method other than \code{"none"} requires fitted groups or observed levels.
+Supported grouped inputs are a \code{brmsfit},
+\code{drc}, \code{glm} or \code{bayesnec} fit, a list of \code{drc} fits, or a \link{toxval_pred}.
+Groups are weighted by their number of
+fitted observations. A prediction object made by \code{\link[=toxval_predict]{toxval_predict()}}
+includes these counts; a custom \code{toxval_pred} needs named counts in
+\code{meta$group_counts}. See \code{\link[=ecx]{ecx()}} and \code{\link[=nsec]{nsec()}} for the estimands.}
 
 \item{resolution}{A whole number giving the number of predictor values to
-evaluate the curve at. Larger values estimate a metric more precisely.}
+evaluate the curve at. Larger values estimate a metric more precisely. For
+a \code{bayesnec} fit with an inline transformation in \code{crf()}, these values are
+evenly spaced on the fitted predictor scale and inverted to recorded
+concentrations when both transformed endpoints are finite; otherwise
+they are evenly spaced on the recorded scale.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
-first value must equal the control concentration.}
+first value must equal the control concentration. With \code{x_control = "own"}
+and different controls across groups, it must equal the lowest group
+control; each group still starts at its own control and uses the supplied
+upper value.}
 
-\item{x_control}{A number, the control concentration, at which the control
-response is predicted and the grid starts, or \code{NULL} for the lowest
-predictor value in the data. A value outside the range of the data warns.}
+\item{extrapolate}{\code{FALSE} (the default), a finite upper limit, or a finite
+lower and upper pair on the recorded predictor scale. Nodes are appended
+beyond the original grid at its spacing, with the limit as the last node.
+The search starts at the control, so a lower limit below it has no effect.
+A limit below the upper end is refused; one equal to it leaves the grid
+unchanged. For an inline
+transformed \code{bayesnec} predictor, nodes are appended on the fitted scale.
+Supply this only with a fitted model; a \link{toxval_pred} already has a grid.}
+
+\item{x_control}{\code{"own"} (the default, also selected by \code{NULL}) starts each
+curve at its own lowest observed concentration, or at the control
+recorded when a \code{bayesnec} fit was made. \code{"shared"} starts every curve
+at the lowest of those controls. A finite number sets one control
+concentration for all curves. An observed level under \code{"own"} ends at
+its own highest tested concentration; a population group retains the
+fit's highest concentration. A shared or numeric control without an
+observation in a group warns and names that group. A control outside
+the data range also warns.}
 
 \item{draws}{A flag. If \code{TRUE}, a \code{draws} list column holds the
 per-realisation values of each row.}

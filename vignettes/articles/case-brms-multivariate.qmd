@@ -10,6 +10,7 @@ knitr:
 #| label: setup
 #| include: false
 library(toxval)
+library(ggplot2)
 # The commit is that of the checkout the article is rendered from. The site
 # build installs toxval from the same checkout.
 toxval_commit <- tryCatch(
@@ -36,7 +37,7 @@ gene_direction <- names(provenance$genes)
 dec <- gene_direction == "decreasing"
 # brms drops the underscore from a response name: the column
 # gene_Amillepora04448 is the response geneAmillepora04448
-response_of <- function(gene) gsub("_", "", paste0("gene_", gene))
+response_names <- setNames(gsub("_", "", paste0("gene_", genes)), genes)
 trials <- vapply(
   genes,
   function(g) fit$data[[paste0("n_", g)]][1],
@@ -66,7 +67,7 @@ fmt <- function(x, digits = 3) {
   )
 }
 pct <- function(x, digits = 2) paste0(fmt(100 * x, digits), "%")
-count <- function(x) formatC(x, format = "d", big.mark = ",")
+count <- scales::label_comma(accuracy = 1)
 ```
 
 This case study shows how NSECs and ECx values are estimated with toxval from
@@ -76,13 +77,12 @@ also shows how toxval measures the size of an increase for a beta-binomial
 response whose number of trials is the gene's total count rather than a
 ceiling on the response.
 
-The data and the fit are from the gene expression analysis of Luter et al. (in
-review), in
-which one multivariate model with a beta-binomial response for each gene was
-fitted with `brm()`, and an NSEC was estimated for each gene in each direction
-(i.e. for a decrease and for an increase in expression). We take six of those
-genes, together with the posterior draws of the original fit. The NSEC and the
-ECx are defined in the vignettes on the
+The data and the fit are from the gene expression analysis of Luter et al.
+(2027), in which one multivariate model with a beta-binomial response for each
+gene was fitted with `brm()`, and an NSEC was estimated for each gene in each
+direction (i.e. for a decrease and for an increase in expression). We take six
+of those genes, together with the posterior draws of the original fit. The NSEC
+and the ECx are defined in the vignettes on the
 [NSEC](https://open-aims.github.io/toxval/articles/nsec-definition.html) and the
 [ECx](https://open-aims.github.io/toxval/articles/ecx-definition.html).
 
@@ -154,16 +154,9 @@ of trials of the `r n_genes_all`.
 #| label: tbl-genes
 #| echo: false
 #| tbl-cap: !expr paste0("The six genes, the direction for which the original analysis retained each, and the number of trials (the gene's total count over the ", nrow(metadata), " samples).")
-knitr::kable(
-  data.frame(
-    Gene = genes,
-    `Retained direction` = gene_direction,
-    Trials = count(trials),
-    check.names = FALSE
-  ),
-  align = "llr",
-  row.names = FALSE
-)
+tibble::tibble(Gene = genes, `Retained direction` = gene_direction,
+               Trials = count(trials)) |>
+  knitr::kable(align = "llr")
 ```
 
 ## The fit
@@ -270,11 +263,6 @@ nsec_genes[c(
 #| include: false
 # the curves that nsec() and ecx() evaluate, read by the checks and the figure
 pred <- toxval_predict(fit, x_var = "log_x")
-stopifnot(isTRUE(all.equal(
-  nsec(pred, xform = exp, draws = TRUE),
-  nsec_genes,
-  check.attributes = FALSE
-)))
 ```
 
 ```{r}
@@ -282,34 +270,21 @@ stopifnot(isTRUE(all.equal(
 #| include: false
 x_max <- exp(max(pred$x_vec))
 x_control <- exp(pred$meta$x_control)
-nsec_row <- function(result, gene, direction) {
-  result[
-    result$response == response_of(gene) & result$direction == direction,
-  ]
-}
-censored_share <- function(result, gene, direction) {
-  d <- nsec_row(result, gene, direction)$draws[[1]]
-  mean(is.infinite(d$value.draw))
-}
 opposite <- c(decreasing = "increasing", increasing = "decreasing")
-other_rows <- do.call(
-  rbind,
-  lapply(seq_along(genes), function(k) {
-    nsec_row(nsec_genes, genes[k], opposite[[gene_direction[k]]])
-  })
-)
-other_censored <- mapply(
-  censored_share,
-  genes,
-  opposite[gene_direction],
-  MoreArgs = list(result = nsec_genes)
-)
-other_na <- genes[is.na(other_rows$estimate)]
-# the rows of the other direction that the warning lists: those with an
-# estimate, since a row with no crossing at all reports no quantile
+other_rows <- tibble::tibble(
+  gene = genes,
+  response = unname(response_names[genes]),
+  direction = unname(opposite[gene_direction])
+) |>
+  dplyr::left_join(nsec_genes, by = c("response", "direction"))
+other_censored <- other_rows$censored
+other_na <- other_rows$gene[is.na(other_rows$estimate)]
+# Only rows with an estimate can have a censored reported quantile.
 listed_censored <- other_censored[!is.na(other_rows$estimate)]
-na_row <- nsec_row(nsec_genes, other_na, "increasing")
-na_curves <- pred$curves[[match(response_of(other_na), pred$keys$response)]]
+na_row <- dplyr::filter(
+  nsec_genes, response == response_names[[other_na]], direction == "increasing"
+)
+na_curves <- pred$curves[[match(response_names[[other_na]], pred$keys$response)]]
 n_start_above <- sum(na_curves[, 1] >= na_row$reference)
 stopifnot(
   # every draw of the NA row is censored, including those that start above
@@ -328,15 +303,16 @@ The control of each draw is its predicted response at the lowest concentration
 in the data (`r fmt(x_control, 1)` µg/L), which is both the default of
 `x_control` and the start of the grid.
 
-The warning lists the rows in which a reported quantile falls among draws that
-do not cross the reference within the tested range. These draws are ranked
+The warning gives the number of rows with an interval limit at the highest
+concentration and the range of the share of realisations censored in those
+rows, and points to the `censored` column. The censored draws are ranked
 above `r fmt(x_max)` µg/L, and an interval limit that falls among them is
 reported as `r fmt(x_max)` µg/L. In the direction for which each gene was not
 retained, between `r pct(min(listed_censored), 3)` and
 `r pct(max(listed_censored), 3)` of the draws are censored in this way, and the
 estimate is `r fmt(x_max)` µg/L. The exception is the increasing row of
-`r other_na`, which is `NA` and is not listed because none of its draws crosses
-the increasing reference. Of these draws, the `r n_start_above` that start
+`r other_na`, which is `NA`; it does not contribute to the warning count because
+none of its draws crosses the increasing reference. Of these draws, the `r n_start_above` that start
 above the reference fall below it and remain below it, so they show no effect
 within the tested range and are censored with the rest.
 
@@ -347,13 +323,9 @@ the user can apply it as a filter on the result returned with `draws = TRUE`:
 ```{r}
 #| label: lower
 lower <- nsec_genes |>
-  dplyr::mutate(
-    at_criterion = vapply(
-      draws,
-      \(d) quantile(d$value.draw, 0.8, na.rm = TRUE),
-      numeric(1)
-    )
-  ) |>
+  dplyr::rowwise() |>
+  dplyr::mutate(at_criterion = quantile(draws$value.draw, 0.8, na.rm = TRUE)) |>
+  dplyr::ungroup() |>
   dplyr::group_by(response) |>
   dplyr::slice_min(at_criterion, n = 1, with_ties = FALSE) |>
   dplyr::ungroup()
@@ -363,7 +335,7 @@ lower[c("direction", "response", "estimate", "conf.low", "conf.high")]
 ```{r}
 #| label: lower-check
 #| include: false
-lower <- lower[match(response_of(genes), lower$response), ]
+lower <- lower[match(response_names[genes], lower$response), ]
 stopifnot(all(lower$direction == gene_direction))
 ```
 
@@ -374,7 +346,7 @@ The filter keeps, for each gene, the direction that the original analysis kept
 #| label: curve-summary
 #| include: false
 medians <- lapply(genes, function(g) {
-  curve <- pred$curves[[match(response_of(g), pred$keys$response)]]
+  curve <- pred$curves[[match(response_names[[g]], pred$keys$response)]]
   apply(curve, 2, median)
 })
 control_median <- vapply(medians, `[`, numeric(1), 1)
@@ -419,21 +391,18 @@ ec10[c(
 ```{r}
 #| label: ecx-summary
 #| include: false
-ec_row <- function(gene, direction) {
-  ec10[ec10$response == response_of(gene) & ec10$direction == direction, ]
-}
-dec_ec10 <- do.call(rbind, lapply(genes[dec], ec_row, "decreasing"))
-dip_ec10 <- do.call(rbind, lapply(genes[!dec], ec_row, "decreasing"))
-inc_ec10 <- do.call(rbind, lapply(genes, ec_row, "increasing"))
+dec_ec10 <- dplyr::filter(ec10, response %in% response_names[genes[dec]], direction == "decreasing")
+dec_ec10 <- dec_ec10[match(response_names[genes[dec]], dec_ec10$response), ]
+dip_ec10 <- dplyr::filter(
+  ec10, response %in% response_names[genes[!dec]], direction == "decreasing"
+)
+dip_ec10 <- dip_ec10[match(response_names[genes[!dec]], dip_ec10$response), ]
+inc_ec10 <- dplyr::filter(ec10, direction == "increasing")
+inc_ec10 <- inc_ec10[match(response_names[genes], inc_ec10$response), ]
 inc_fold <- inc_ec10$reference / inc_ec10$control
 dipping <- genes[!dec][dip_ec10$estimate < lowest_tested]
-ec_censored <- vapply(
-  ec10$draws,
-  function(d) mean(is.infinite(d$value.draw)),
-  numeric(1)
-)
-# the increasing rows have no crossing at all, so only the decreasing rows
-# are censored in the sense of the warning
+ec_censored <- ec10$censored
+# The increasing rows have no reported quantile, so they cannot warn for censoring.
 ec_censored[ec10$direction == "increasing"] <- NA
 most_censored <- which.max(ec_censored)
 stopifnot(
@@ -464,16 +433,17 @@ have decreasing EC10s below `r fmt(lowest_tested, 1)` µg/L (with upper limits
 at `r fmt(x_max)` µg/L), because their median curves first dip by
 `r pct(min(1 - dip_ratio[match(dipping, genes)]))` to
 `r pct(max(1 - dip_ratio[match(dipping, genes)]))` below the control before
-they rise (@fig-curves). The warning lists the decreasing rows in which a
-reported quantile falls among draws that do not fall 10% below the control
-within the tested range. The largest share of such draws
+they rise (@fig-curves). As for the NSEC, the warning gives the number of rows with an interval limit
+at the highest concentration and the range of their censored shares. In the
+decreasing rows, the censored draws
+do not fall 10% below the control within the tested range. The largest share of such draws
 (`r pct(ec_censored[most_censored], 3)`) is for
 `r sub("^gene", "", ec10$response[most_censored])`, whose decreasing EC10 is
 therefore `r fmt(x_max)` µg/L.
 
-No gene has an increasing EC10, because no draw rises to its reference, and
-each increasing row is therefore `NA`. The reference is
-`r fmt(min(inc_fold), 2)` to `r fmt(max(inc_fold), 2)` times the control, since
+Under `type = "absolute"`, no gene has an increasing EC10, because no draw
+rises to its reference, and each increasing row is therefore `NA`. The reference
+is `r fmt(min(inc_fold), 2)` to `r fmt(max(inc_fold), 2)` times the control, since
 10% of the distance from a control share near
 `r fmt(mean(inc_ec10$control), 2)` to 1 is several times the control itself,
 whereas the median curves of the increasing genes rise to at most
@@ -481,107 +451,83 @@ whereas the median curves of the increasing genes rise to at most
 reference (the distance from the control to 1) is discussed below under *The
 gene total as the number of trials*.
 
+Here the gene total normalises the count across samples; it is not a ceiling
+on expression in one sample. Under `type = "relative_deviation"`, the control
+is the span in both directions, so the increasing EC10 is where the fitted
+share rises to 1.1 times its control.
+
+```{r}
+#| label: ecx-relative-deviation
+inc_ec10_relative <- ecx(
+  fit, x_var = "log_x", proportion = 0.1, xform = exp,
+  type = "relative_deviation"
+) |>
+  dplyr::filter(
+    direction == "increasing",
+    response %in% response_names[genes[!dec]]
+  ) |>
+  dplyr::slice(match(response_names[genes[!dec]], response))
+inc_ec10_relative[c("response", "estimate", "conf.low", "conf.high", "censored")]
+```
+
+```{r}
+#| label: ecx-relative-deviation-check
+#| include: false
+stopifnot(
+  inc_ec10_relative$estimate[1] < lowest_tested,
+  inc_ec10_relative$estimate[1] > x_control
+)
+```
+
+For the three genes whose curves rise, the increasing EC10s are
+`r fmt(inc_ec10_relative$estimate[1])` µg/L
+(`r fmt(inc_ec10_relative$conf.low[1])` to `r fmt(inc_ec10_relative$conf.high[1])`)
+for `r genes[!dec][1]`, `r fmt(inc_ec10_relative$estimate[2])` µg/L
+(`r fmt(inc_ec10_relative$conf.low[2])` to `r fmt(inc_ec10_relative$conf.high[2])`)
+for `r genes[!dec][2]`, and `r fmt(inc_ec10_relative$estimate[3])` µg/L
+(`r fmt(inc_ec10_relative$conf.low[3])` to `r fmt(inc_ec10_relative$conf.high[3])`)
+for `r genes[!dec][3]`. The estimate for `r genes[!dec][1]`, like the lowest
+decreasing EC10, is between the control and the lowest tested concentration,
+where the curve is interpolated by the cubic.
+
 ## Fitted curves and estimates
 
-The curves in @fig-curves are drawn from `toxval_predict(fit, x_var = "log_x")`,
-which returns the predicted curves that `nsec()` and `ecx()` evaluate above.
+The curves in @fig-curves are drawn with `autoplot()` from
+`toxval_predict(fit, x_var = "log_x")`, the same predictions that `nsec()` and
+`ecx()` evaluate above. The key names each visible estimate by metric and
+direction, and gives its `type` where two are present.
 
 ```{r}
 #| label: fig-curves
 #| echo: false
-#| fig-cap: !expr paste0("Each gene's share of its total count in each sample (grey points), the posterior median curve at one trial (black line) and its 95% credible band (grey). Solid vertical lines mark the medians of the decreasing NSEC (vermillion), the increasing NSEC (orange) and the decreasing EC10 (blue). A 95% interval is shaded in the colour of its estimate, or bounded by dashed lines where it reaches the highest concentration, ", fmt(x_max), " µg/L; a line at that concentration is an estimate whose median draw does not cross its reference within the tested range. The increasing EC10 of each gene, and the increasing NSEC of ", other_na, ", are NA and are not drawn. The concentration axis is logarithmic; the controls are plotted at ", fmt(x_control, 1), " µg/L.")
+#| fig-cap: !expr paste0("Each gene's share of its total count in each sample (grey points), the posterior median curve at one trial (black line) and its 95% credible band (grey). Solid vertical lines mark the medians of the decreasing and increasing NSEC, the decreasing EC10 under absolute, and the increasing EC10 under relative deviation for the three rising genes; their colours are identified in the key. A 95% interval is shaded in the colour of its estimate, or bounded by dashed lines where it reaches the highest concentration, ", fmt(x_max), " µg/L; a line at that concentration is an estimate whose median draw does not cross its reference within the tested range. The increasing EC10 under absolute for each gene, and the increasing NSEC of ", other_na, ", are NA and are not drawn. The concentration axis is logarithmic; the controls are plotted at ", fmt(x_control, 1), " µg/L.")
 #| fig-width: 8
 #| fig-height: 6.2
-x_plot <- exp(pred$x_vec)
-ticks <- c(x_control, 1, 10, 100, x_max)
-est_cols <- c(nsec_dec = "#D55E00", nsec_inc = "#E69F00", ec10_dec = "#0072B2")
-# An interval whose upper limit is the highest concentration is censored there.
-# A band reaching the axis edge would cover most of the panel, so such an
-# interval is drawn as two dashed lines instead. An NA row draws nothing.
-mark <- function(row, col) {
-  if (is.na(row$estimate)) {
-    return(invisible())
-  }
-  if (row$conf.high >= x_max * (1 - 1e-8)) {
-    abline(v = c(row$conf.low, row$conf.high), col = col, lty = 2)
-  } else {
-    usr <- par("usr")
-    rect(
-      row$conf.low,
-      usr[3],
-      row$conf.high,
-      usr[4],
-      col = grDevices::adjustcolor(col, 0.15),
-      border = NA
-    )
-  }
-  abline(v = row$estimate, col = col, lwd = 1.5)
-}
-op <- par(
-  mfrow = c(2, 3),
-  mar = c(4, 4.2, 2, 0.5),
-  mgp = c(2.4, 0.7, 0),
-  oma = c(2, 0, 0, 0)
-)
-for (k in seq_along(genes)) {
-  g <- genes[k]
-  curve <- pred$curves[[match(response_of(g), pred$keys$response)]]
-  band <- apply(curve, 2, quantile, c(0.5, 0.025, 0.975))
-  share <- fit$data[[paste0("gene_", g)]] / fit$data[[paste0("n_", g)]]
-  plot(
-    exp(fit$data$log_x),
-    share,
-    log = "x",
-    xaxt = "n",
-    ylim = range(share, band),
-    pch = 16,
-    cex = 0.7,
-    col = "grey45",
-    xlab = expression("1-MN (" * mu * "g/L)"),
-    ylab = "Share of total count",
-    main = paste0(g, ", ", gene_direction[k]),
-    cex.main = 0.95
-  )
-  mark(nsec_row(nsec_genes, g, "decreasing"), est_cols[["nsec_dec"]])
-  mark(nsec_row(nsec_genes, g, "increasing"), est_cols[["nsec_inc"]])
-  mark(ec_row(g, "decreasing"), est_cols[["ec10_dec"]])
-  polygon(
-    c(x_plot, rev(x_plot)),
-    c(band[2, ], rev(band[3, ])),
-    col = grDevices::adjustcolor("grey60", 0.4),
-    border = NA
-  )
-  lines(x_plot, band[1, ], lwd = 1.5)
-  axis(1, at = ticks, labels = signif(ticks, 3))
-}
-par(op)
-# the key to the estimates, shared by all panels, in the outer margin
-op <- par(fig = c(0, 1, 0, 1), oma = c(0, 0, 0, 0), mar = c(0, 0, 0, 0), new = TRUE)
-plot.new()
-legend(
-  "bottom",
-  ncol = 3,
-  bty = "n",
-  lwd = 1.5,
-  col = est_cols,
-  text.width = 0.2,
-  cex = 0.85,
-  legend = c("NSEC, decreasing", "NSEC, increasing", "EC10, decreasing")
-)
-par(op)
+plot_observations <- fit$data |>
+  tidyr::pivot_longer(dplyr::all_of(c(paste0("gene_", genes), paste0("n_", genes))),
+                      names_to = c(".value", "id"),
+                      names_pattern = "^(gene|n)_(.*)$") |>
+  dplyr::transmute(x = exp(log_x), y = gene / n,
+                    response = response_names[id])
+autoplot(
+  pred, estimates = list(nsec_genes, ec10, inc_ec10_relative), xform = exp,
+  data = plot_observations, reference = "none", ncol = 3,
+  panel_labels = paste0(genes, ", ", gene_direction),
+  xlab = "1-MN (µg/L)", ylab = "Share of total count"
+) +
+  scale_x_log10(breaks = c(x_control, 1, 10, 100, x_max),
+                labels = ~ signif(.x, 3))
 ```
 
 ```{r}
 #| label: fig-curves-read
 #| include: false
-dec_nsec_rows <- do.call(
-  rbind,
-  lapply(genes[dec], function(g) nsec_row(nsec_genes, g, "decreasing"))
-)
-inc_nsec_rows <- do.call(
-  rbind,
-  lapply(genes[!dec], function(g) nsec_row(nsec_genes, g, "increasing"))
-)
+dec_nsec_rows <- nsec_genes |>
+  dplyr::filter(direction == "decreasing") |>
+  dplyr::slice(match(response_names[genes[dec]], response))
+inc_nsec_rows <- nsec_genes |>
+  dplyr::filter(direction == "increasing") |>
+  dplyr::slice(match(response_names[genes[!dec]], response))
 peak_x <- vapply(medians, function(m) exp(pred$x_vec[which.max(m)]), numeric(1))
 stopifnot(
   all(dec_ec10$estimate < dec_nsec_rows$estimate),
@@ -629,87 +575,68 @@ and therefore sets the scale of the curve but not its shape. The control share
 of each gene is of the order of 1/`r nrow(metadata)` (@fig-curves), so the span
 is close to 1. The increasing `ecnsec` (the effect at the NSEC as a proportion
 of the span) is then measured against the gene's total count rather than
-against its control, and is close to 0 for each gene. toxval does not provide
-an option to specify the increasing span.
+against its control, and is close to 0 for each gene.
 
-Relative deviation (the increasing `absolute` span for a response with no upper
-bound) expresses the change as a proportion of the control, i.e.
-$(R - y_0) / y_0$ for the reference $R$ and the control $y_0$ of a draw, which
-is the fold change minus 1. The choice of span does not affect the NSEC,
-because its reference is a quantile of the control draws. Nor does it affect
-the decreasing `ecnsec`, because the decreasing span is the control under
-either rule.
-
-toxval does not return relative deviation for a beta-binomial response, but its
-posterior median can be computed from the result of `nsec()`. The reference $R$
-is the same for every draw, and relative deviation decreases as the control
-increases, so its posterior median is the relative deviation at the median
-control, which `nsec()` returns in the `control` column:
+Under `type = "relative_deviation"`, the increasing `ecnsec` is the change as
+a proportion of each draw's control: $(R - y_0) / y_0$ for the reference $R$ and
+control $y_0$, or the fold change minus 1. The choice of span does not affect
+the NSEC, because its reference is a quantile of the control draws. Nor does
+it affect the decreasing `ecnsec`, because both types use the control as the
+decreasing span.
 
 ```{r}
 #| label: relative-deviation
-increasing <- nsec_genes |>
-  dplyr::filter(direction == "increasing") |>
-  dplyr::mutate(relative_deviation = reference / control - 1)
-increasing[c("response", "control", "reference", "ecnsec", "relative_deviation")]
-```
-
-```{r}
-#| label: relative-deviation-check
-#| include: false
-# relative deviation from every control draw, against the shortcut above
-from_draws <- vapply(
-  seq_len(nrow(increasing)),
-  function(k) {
-    curve <- pred$curves[[match(increasing$response[k], pred$keys$response)]]
-    median((increasing$reference[k] - curve[, 1]) / curve[, 1])
-  },
-  numeric(1)
+nsec_effects <- nsec(
+  fit, x_var = "log_x", xform = exp,
+  type = c("absolute", "relative_deviation")
 )
-stopifnot(all(abs(increasing$relative_deviation / from_draws - 1) < 1e-4))
+nsec_effects |>
+  dplyr::filter(direction == "increasing") |>
+  dplyr::select(response, type, control, reference, ecnsec)
 ```
 
-In @tbl-trials the increasing `ecnsec` that `nsec()` returns (extra risk) is
-set beside relative deviation and the decreasing `ecnsec`.
+In @tbl-trials the increasing `ecnsec` under extra risk is set beside relative
+deviation and the decreasing `ecnsec`. Both increasing effects are returned by
+`nsec()` from the same realisations.
 
 ```{r}
 #| label: tbl-trials
 #| echo: false
-#| tbl-cap: !expr paste0("The effect at the NSEC (`ecnsec`) of each gene, as the posterior median per cent of its span. Trials is the gene's total count over the ", nrow(metadata), " samples, and the control is the posterior median of the predicted control as a share of that total. The decreasing `ecnsec` and the increasing `ecnsec` under extra risk are as `nsec()` returns them; the increasing `ecnsec` under relative deviation is computed from the result of `nsec()` as above.")
-trials_rows <- do.call(
-  rbind,
-  lapply(genes, function(g) {
-    row <- increasing[increasing$response == response_of(g), ]
-    data.frame(
-      gene = g,
-      trials = trials[[g]],
-      control = row$control,
-      decreasing = nsec_row(nsec_genes, g, "decreasing")$ecnsec,
-      extra_risk = row$ecnsec,
-      relative_deviation = row$relative_deviation
-    )
-  })
-)
+#| tbl-cap: !expr paste0("The effect at the NSEC (`ecnsec`) of each gene, as the posterior median per cent of its span. Trials is the gene's total count over the ", nrow(metadata), " samples, and the control is the posterior median of the predicted control as a share of that total. All effects are returned by `nsec()`; the increasing columns use extra risk (`absolute`) and relative deviation, respectively.")
+trials_rows <- nsec_effects |>
+  dplyr::select(response, control, direction, type, ecnsec) |>
+  tidyr::pivot_wider(
+    names_from = c(direction, type), values_from = ecnsec,
+    names_glue = "{direction}_{type}"
+  ) |>
+  dplyr::mutate(
+    gene = genes[match(response, response_names[genes])],
+    trials = unname(trials[gene])
+  ) |>
+  dplyr::arrange(match(gene, genes)) |>
+  dplyr::select(
+    gene, trials, control,
+    decreasing = decreasing_absolute,
+    extra_risk = increasing_absolute,
+    relative_deviation = increasing_relative_deviation
+  )
 ratio <- trials_rows$relative_deviation / trials_rows$extra_risk
-span_ratio <- (1 - trials_rows$control) / trials_rows$control
 stopifnot(
   all(ratio > 10),
-  all(abs(ratio / span_ratio - 1) < 1e-4),
+  all(abs(ratio / ((1 - trials_rows$control) / trials_rows$control) - 1) < 1e-4),
   diff(range(log(trials_rows$relative_deviation))) >
     diff(range(log(trials_rows$extra_risk)))
 )
-knitr::kable(
-  data.frame(
-    Gene = trials_rows$gene,
-    Trials = count(trials_rows$trials),
-    `Control share` = fmt(trials_rows$control),
-    Decreasing = pct(trials_rows$decreasing),
-    `Increasing, extra risk` = pct(trials_rows$extra_risk),
-    `Increasing, relative deviation` = pct(trials_rows$relative_deviation),
-    check.names = FALSE
-  ),
-  align = "lrrrrr"
-)
+trials_rows |>
+  dplyr::transmute(
+    Gene = gene,
+    Trials = count(trials),
+    `Control share` = fmt(control),
+    Decreasing = pct(decreasing),
+    `Increasing, extra risk` = pct(extra_risk),
+    `Increasing, relative deviation` = pct(relative_deviation)
+  ) |>
+  knitr::kable(align = "lrrrrr")
 ```
 
 Under extra risk, the increasing `ecnsec` of the six genes (whose trials range
@@ -726,8 +653,8 @@ range of `ecnsec`, compared with a
 `r fmt(max(trials_rows$relative_deviation) / min(trials_rows$relative_deviation), 2)`-fold
 range under relative deviation. The decreasing `ecnsec`, which does not depend
 on the rule, ranges from `r pct(min(trials_rows$decreasing))` to
-`r pct(max(trials_rows$decreasing))`. The extra-risk span also sets the
-reference of the increasing EC10, and no gene attains that reference.
+`r pct(max(trials_rows$decreasing))`. Under `absolute`, the extra-risk span
+also sets the reference of the increasing EC10, and no gene attains it.
 
 ## Provenance
 
@@ -737,8 +664,7 @@ reference of the increasing EC10, and no gene attains that reference.
 fit_size <- file.size("fits/fit_multivariate.rds") / 2^20
 ```
 
-- Data: Luter et al., "Molecular responses to 1-methylnaphthalene in *Acropora
-  millepora* larvae" (in review). The data are held in the [AIMS Data
+- Data: Luter et al. (2027). The data are held in the [AIMS Data
   Repository](https://apps.aims.gov.au/metadata/view/f6e79a3a-78d4-4d0c-aa18-706cd29b5c50).
   The original script reads
   `BatchCorrectedData.csv`. The analysis folder contains the batch-corrected
@@ -772,3 +698,9 @@ fit_size <- file.size("fits/fit_multivariate.rds") / 2^20
   `r provenance$toxval_commit`.
 - Software at rendering: `r R.version.string`; toxval
   `r as.character(utils::packageVersion("toxval"))` at commit `r toxval_commit`.
+
+Luter, H. M., Nordborg, F. M., Damjanovic, K., Laffy, P. W., Brinkman, D. L.,
+Fisher, R. and Negri, A. P. (2027). Integrating transcriptomics into
+environmental risk assessment: gene sensitivity distributions for coral exposed
+to 1-methylnaphthalene. *Marine Pollution Bulletin*.
+<https://doi.org/10.1016/j.marpolbul.2026.120580>

@@ -62,10 +62,12 @@ test_that("toxval_predict errors for a class with no method", {
     toxval_predict(1:10),
     "`object` must be a fitted model with a `toxval_predict\\(\\)` method"
   )
+})
 
+test_that("toxval_predict refuses a plain list without drc fits", {
   expect_error(
     toxval_predict(list(x = 1:10), x_var = "x"),
-    "`object` must be a fitted model with a `toxval_predict\\(\\)` method"
+    "element 1 has class 'integer'"
   )
 })
 
@@ -233,18 +235,15 @@ test_that("toxval_predict returns different curves for different groups", {
   expect_false(identical(result$curves[[1]], result$curves[[2]]))
 })
 
-test_that("toxval_predict errors when group_var is only a group-level effect", {
-  # brms_model_6 is `y ~ log(x) + (1 | z)`; with group-level effects
-  # marginalised both levels of z would get the same curve
-  expect_error(
-    toxval_predict(
-      brms_model_6,
-      x_var = "x",
-      group_var = "z",
-      resolution = 6
-    ),
-    "Group-level effects are marginalised; `group_var` must be fitted as a population-level effect in `object` to give one curve per level."
+test_that("toxval_predict reads a spanning group-level effect", {
+  result <- toxval_predict(
+    brms_model_6,
+    x_var = "x",
+    group_var = "z",
+    resolution = 6
   )
+  expect_equal(as.character(result$keys$group), c("z=1", "z=2"))
+  expect_false(identical(result$curves[[1]], result$curves[[2]]))
 })
 
 test_that("toxval_predict gives one curve per response for a multivariate brmsfit", {
@@ -313,15 +312,257 @@ test_that("toxval_predict has no asymptote for a brmsfit unless one is named", {
   expect_null(result$asymptote)
 })
 
+test_that("a named brms asymptote uses the zero-inflated expected response", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  pred <- toxval_predict(
+    fit,
+    x_var = "x",
+    asymptote = c(decreasing = "bot"),
+    resolution = 50
+  )
+  bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+  zi <- unname(as.matrix(fit, variable = "zi")[, 1])
+  expect_equal(pred$asymptote[[1]]$decreasing, (1 - zi) * exp(bot))
+
+  numeric <- toxval_predict(
+    fit,
+    x_var = "x",
+    asymptote = c(decreasing = 0.2),
+    resolution = 50
+  )
+  expect_identical(
+    numeric$asymptote[[1]]$decreasing,
+    rep(0.2, brms::ndraws(fit))
+  )
+})
+
+test_that("a data-dependent zero-inflation parameter refuses a named limit", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  fit$formula$pforms$zi <- stats::as.formula("zi ~ x")
+
+  expect_error(
+    toxval_predict(
+      fit,
+      x_var = "x",
+      asymptote = c(decreasing = "bot"),
+      resolution = 50
+    ),
+    "`asymptote` must be numeric when the `zi` parameter"
+  )
+})
+
+test_that("named brms limits match the expected curve in both directions", {
+  for (name in c(
+    "brms_zip_zi_intercept",
+    "brms_zero_inflated_beta",
+    "brms_zero_one_inflated_beta",
+    "brms_zero_inflated_binomial",
+    "brms_hurdle_gamma"
+  )) {
+    fit <- get(name)
+    pred <- toxval_predict(
+      fit,
+      x_var = "x",
+      asymptote = c(decreasing = "bot", increasing = "top"),
+      resolution = 50
+    )
+    far_data <- data.frame(x = 1e4)
+    control_data <- data.frame(x = 0)
+    if (name == "brms_zero_inflated_binomial") {
+      far_data$trials <- 1L
+      control_data$trials <- 1L
+    }
+    far <- unname(brms::posterior_epred(
+      fit,
+      newdata = far_data,
+      re_formula = NA
+    )[, 1])
+    control <- unname(brms::posterior_epred(
+      fit,
+      newdata = control_data,
+      re_formula = NA
+    )[, 1])
+
+    expect_equal(
+      pred$asymptote[[1]]$decreasing,
+      far,
+      tolerance = 1e-12,
+      info = name
+    )
+    expect_equal(
+      pred$asymptote[[1]]$increasing,
+      control,
+      tolerance = 1e-12,
+      info = name
+    )
+  }
+})
+
+test_that("named brms limits refuse families without a mean-scale limit", {
+  fit <- brms_zip_zi_intercept
+  for (family in c(
+    "hurdle_poisson",
+    "hurdle_negbinomial",
+    "hurdle_lognormal",
+    "lognormal",
+    "shifted_lognormal",
+    "asym_laplace",
+    "gen_extreme_value",
+    "com_poisson",
+    "discrete_weibull",
+    "xbeta",
+    "wiener",
+    "mixture",
+    "zero_inflated_asym_laplace",
+    "unlisted_family"
+  )) {
+    altered <- fit
+    altered$family$family <- family
+    expect_error(
+      toxval_predict(
+        altered,
+        x_var = "x",
+        asymptote = c(decreasing = "bot"),
+        resolution = 50
+      ),
+      "Supply a numeric asymptote on the expected-response scale",
+      info = family
+    )
+  }
+  fit$family$family <- "lognormal"
+  expect_silent(toxval:::chk_brms_asymptote(
+    c(decreasing = 0.2),
+    fit,
+    list(names = NULL)
+  ))
+})
+
+test_that("response modifiers refuse a named brms limit", {
+  fit <- brms_zip_zi_intercept
+  for (lhs in list(
+    quote(y_count | rate(x)),
+    quote(y_count | trunc(lb = 0))
+  )) {
+    altered <- fit
+    altered$formula$formula[[2]] <- lhs
+    expect_error(
+      toxval:::chk_brms_asymptote(
+        c(decreasing = "bot"),
+        altered,
+        list(names = NULL)
+      ),
+      "Supply a numeric asymptote on the expected-response scale"
+    )
+  }
+  altered <- fit
+  altered$formula$ac <- quote(ar(p = 1))
+  expect_error(
+    toxval:::chk_brms_asymptote(
+      c(decreasing = "bot"),
+      altered,
+      list(names = NULL)
+    ),
+    "Supply a numeric asymptote on the expected-response scale"
+  )
+})
+
+test_that("data-dependent mixture parameters refuse a named brms limit", {
+  fit <- brms_zip_zi_intercept
+  for (rhs in list(quote(x), quote(1 + (1 | site)))) {
+    altered <- fit
+    altered$formula$pforms$zi[[3]] <- rhs
+    expect_error(
+      toxval:::chk_brms_asymptote(
+        c(decreasing = "bot"),
+        altered,
+        list(names = NULL)
+      ),
+      "`zi` parameter of `object` depends on data"
+    )
+  }
+})
+
 # toxval_predict.drc --------------------------------------------------------
 
 test_that("toxval_predict takes the asymptotes of a drc fit from its limits", {
   skip_if_not_installed("drc")
-  # nsec_drc_2 is LL.3, whose lower limit is fixed at 0
+  # nsec_drc_2 is LL.3, whose c limit is fixed at 0.
   result <- toxval_predict(nsec_drc_2, resolution = 5, n_boot = 10, seed = 42)
+  draws <- toxval:::boot_parms(
+    nsec_drc_2,
+    10,
+    42,
+    log_scale = toxval:::drc_log_parms(nsec_drc_2)
+  )
+  lower <- unname(apply(draws, 1, nsec_drc_2$fct$lowerAs))
+  upper <- unname(apply(draws, 1, nsec_drc_2$fct$upperAs))
 
-  expect_equal(result$asymptote[[1]]$decreasing, rep(0, 10))
-  expect_length(result$asymptote[[1]]$increasing, 10)
+  expect_true(any(lower > upper))
+  expect_equal(result$asymptote[[1]]$decreasing, pmin(lower, upper))
+  expect_equal(result$asymptote[[1]]$increasing, pmax(lower, upper))
+})
+
+test_that("drc Weibull limits use parameter positions with default and custom names", {
+  skip_if_not_installed("drc")
+  for (constructor in list(drc::W1.4, drc::W2.4)) {
+    for (parameter_names in list(
+      c("b", "c", "d", "e"),
+      c("slope", "floor", "ceiling", "midpoint")
+    )) {
+      fit <- drc::drm(
+        rootl ~ conc,
+        data = drc::ryegrass,
+        fct = constructor(names = parameter_names)
+      )
+      draws <- toxval:::boot_parms(
+        fit,
+        60,
+        27,
+        log_scale = toxval:::drc_log_parms(fit)
+      )
+      result <- toxval_predict(fit, n_boot = 60, seed = 27)
+
+      expect_equal(
+        result$asymptote[[1]]$decreasing,
+        pmin(draws[, 2], draws[, 3])
+      )
+      expect_equal(
+        result$asymptote[[1]]$increasing,
+        pmax(draws[, 2], draws[, 3])
+      )
+    }
+  }
+})
+
+test_that("drc W1.3 takes its fixed c limit", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::W1.3())
+  draws <- toxval:::boot_parms(
+    fit,
+    60,
+    27,
+    log_scale = toxval:::drc_log_parms(fit)
+  )
+  result <- toxval_predict(fit, n_boot = 60, seed = 27)
+
+  expect_identical(fit$fct$fixed[[2]], 0)
+  expect_equal(result$asymptote[[1]]$decreasing, pmin(0, draws[, 2]))
+  expect_equal(result$asymptote[[1]]$increasing, pmax(0, draws[, 2]))
+})
+
+test_that("drc Weibull relatives keep c and d in positions 2 and 3", {
+  skip_if_not_installed("drc")
+  for (fct in list(drc::EXD.3(), drc::AR.3(), drc::W2x.4())) {
+    free <- matrix(seq_len(fct$noParm * 3), nrow = 3)
+    free[1, 1:2] <- c(9, 2)
+    full <- matrix(rep(fct$fixed, each = 3), nrow = 3)
+    full[, is.na(fct$fixed)] <- free
+    result <- toxval:::drc_asymptote(fct, free)
+
+    expect_true(any(full[, 2] > full[, 3]))
+    expect_equal(result$decreasing, pmin(full[, 2], full[, 3]))
+    expect_equal(result$increasing, pmax(full[, 2], full[, 3]))
+  }
 })
 
 test_that("toxval_predict reads x_var from a drc fit when it is not supplied", {

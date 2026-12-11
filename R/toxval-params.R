@@ -4,23 +4,57 @@
 #' across the package via `@inheritParams toxval_params`. It is not
 #' intended to be called directly.
 #'
-#' @param object A model fitted with brms, drc or bayesnec, or a [toxval_pred]
-#'   object.
+#' @param object A model fitted with brms, drc, glm or bayesnec, or a
+#'   [toxval_pred] object.
 #' @param ... Additional arguments passed to [toxval_predict()], such as
-#'   `n_boot` and `seed` for a `drc` fit, or `asymptote` for a `brmsfit`.
+#'   `n_boot` and `seed` for a `drc` or `glm` fit, `asymptote` for a `brmsfit`,
+#'   `which` for a `bayesnechurdlefit`, or `dpar` for a two-part `bayesnecfit`.
 #' @param x_var A string naming the predictor variable in `object`, or `NULL`
 #'   where the class of `object` records which of its variables is the
 #'   predictor. Each method states whether it accepts `NULL`.
 #' @param group_var A string naming the grouping variable in `object`, or `NULL`
-#'   for a single curve.
+#'   for its default curve or mixture of observed levels.
+#' @param pool One of `"none"`, `"mixture"`, `"mean_estimate"` or
+#'   `"mean_curve"`. `"none"` is the default for population groups; an
+#'   observed level of a spanning group-level term defaults to `"mixture"`.
+#'   A population-level `group_var` first mixes the observed levels within
+#'   each population group, then applies the requested `pool` across groups.
+#'   A method other than `"none"` requires fitted groups or observed levels.
+#'   Supported grouped inputs are a `brmsfit`,
+#'   `drc`, `glm` or `bayesnec` fit, a list of `drc` fits, or a [toxval_pred].
+#'   Groups are weighted by their number of
+#'   fitted observations. A prediction object made by [toxval_predict()]
+#'   includes these counts; a custom `toxval_pred` needs named counts in
+#'   `meta$group_counts`. See [ecx()] and [nsec()] for the estimands.
 #' @param resolution A whole number giving the number of predictor values to
-#'   evaluate the curve at. Larger values estimate a metric more precisely.
+#'   evaluate the curve at. Larger values estimate a metric more precisely. For
+#'   a `bayesnec` fit with an inline transformation in `crf()`, these values are
+#'   evenly spaced on the fitted predictor scale and inverted to recorded
+#'   concentrations when both transformed endpoints are finite; otherwise
+#'   they are evenly spaced on the recorded scale.
 #' @param x_range A numeric vector of length 2 giving the range of predictor
 #'   values to evaluate over, or `NULL` to use the range in the model data. The
-#'   first value must equal the control concentration.
-#' @param x_control A number, the control concentration, at which the control
-#'   response is predicted and the grid starts, or `NULL` for the lowest
-#'   predictor value in the data. A value outside the range of the data warns.
+#'   first value must equal the control concentration. With `x_control = "own"`
+#'   and different controls across groups, it must equal the lowest group
+#'   control; each group still starts at its own control and uses the supplied
+#'   upper value.
+#' @param extrapolate `FALSE` (the default), a finite upper limit, or a finite
+#'   lower and upper pair on the recorded predictor scale. Nodes are appended
+#'   beyond the original grid at its spacing, with the limit as the last node.
+#'   The search starts at the control, so a lower limit below it has no effect.
+#'   A limit below the upper end is refused; one equal to it leaves the grid
+#'   unchanged. For an inline
+#'   transformed `bayesnec` predictor, nodes are appended on the fitted scale.
+#'   Supply this only with a fitted model; a [toxval_pred] already has a grid.
+#' @param x_control `"own"` (the default, also selected by `NULL`) starts each
+#'   curve at its own lowest observed concentration, or at the control
+#'   recorded when a `bayesnec` fit was made. `"shared"` starts every curve
+#'   at the lowest of those controls. A finite number sets one control
+#'   concentration for all curves. An observed level under `"own"` ends at
+#'   its own highest tested concentration; a population group retains the
+#'   fit's highest concentration. A shared or numeric control without an
+#'   observation in a group warns and names that group. A control outside
+#'   the data range also warns.
 #' @param draws A flag. If `TRUE`, a `draws` list column holds the
 #'   per-realisation values of each row.
 #' @param prob_vals A numeric vector of the central, lower and upper quantiles

@@ -8,6 +8,7 @@
 #' | `type` | decreasing | increasing |
 #' |---|---|---|
 #' | `absolute` | control to 0 | control to 1 for a proportion, otherwise control to twice the control |
+#' | `relative_deviation` | control to 0 | control to twice the control |
 #' | `relative` | control to the lower asymptote | control to the upper asymptote |
 #' | `range` | control to the minimum of the curve | control to the maximum of the curve |
 #' | `direct` | `reference`, a response value | as decreasing |
@@ -24,10 +25,12 @@
 #' @param pred A `toxval_pred`.
 #' @param proportion The effect as a proportion of the span, one or more
 #'   values. Not used under `direct`.
-#' @param type One of `"absolute"`, `"relative"`, `"range"` or `"direct"`.
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"`, `"range"` and `"direct"`.
+#'   `"direct"` must be supplied alone.
 #' @param reference The response value under `direct`, and `NULL` otherwise.
 #'
-#' @return A tibble with one row per curve, proportion and direction: the
+#' @return A tibble with one row per curve, type, proportion and direction: the
 #'   columns of `keys`, `direction`, `proportion` (`NA` under `direct`), `type`,
 #'   and the list columns `control`, `reference`, `asymptote` (`NA` unless
 #'   `type` is `relative`), `no_span` (`FALSE` unless `type` is `range`) and
@@ -41,8 +44,8 @@ compute_ecx <- function(
   reference = NULL
 ) {
   chk::chk_s3_class(pred, "toxval_pred")
-  chk_type(type)
-  if (type == "direct") {
+  chk_ecx_types(type)
+  if (identical(type, "direct")) {
     if (is.null(reference)) {
       chk::abort_chk("`reference` must be supplied when `type` is 'direct'.")
     }
@@ -55,48 +58,91 @@ compute_ecx <- function(
         "is computed from `proportion`."
       )
     }
-    chk_proportion(proportion, type)
+    if (length(type) == 1L) {
+      chk_proportion(proportion, type)
+    } else {
+      chk_proportion(proportion, "absolute")
+      for (one_type in type[type %in% c("range", "relative")]) {
+        if (any(proportion > 1)) {
+          chk::abort_chk(
+            "`proportion` must be less than or equal to 1 under `type = '",
+            one_type,
+            "'`, not ",
+            chk::cc(proportion[proportion > 1], conj = " or "),
+            "."
+          )
+        }
+      }
+    }
   }
-  chk_asymptote_supplied(pred, type)
+  for (one_type in type) {
+    chk_asymptote_supplied(pred, one_type)
+  }
 
   rows <- lapply(seq_along(pred$curves), function(i) {
     upper <- response_upper_bound(pred$meta, pred$keys, i)
-    asymptote <- curve_asymptote(pred, type, i)
-    if (type == "relative") {
-      warn_models_without_asymptote(asymptote, pred$meta$draw_model)
-    }
+    grid <- curve_grid(pred, i)
+    original_range <- curve_meta(pred$meta, i)$x_original_range
     # row names would carry through to every per-realisation vector
     curve <- unname(pred$curves[[i]])
-    control <- curve[, 1]
-    no_span <- if (type == "range") {
-      no_span_by_direction(curve, type, upper)
+    range_curve <- if (is.null(original_range)) {
+      curve
     } else {
-      list(
-        decreasing = rep(FALSE, nrow(curve)),
-        increasing = rep(FALSE, nrow(curve))
-      )
+      curve[, grid <= original_range[2], drop = FALSE]
     }
-    by_proportion <- lapply(proportion, function(p) {
-      references <- ecx_reference(curve, p, type, upper, reference, asymptote)
-      draws <- lapply(directions(), function(direction) {
-        crossings_by_row(curve, pred$x_vec, references[[direction]], direction)
-      })
-
-      dplyr::bind_cols(
-        keys_by_direction(pred$keys, i),
-        dplyr::tibble(
-          direction = directions(),
-          proportion = p,
-          type = type,
-          control = list(control, control),
-          reference = unname(references[directions()]),
-          asymptote = unname(asymptote[directions()]),
-          no_span = unname(no_span[directions()]),
-          draws = unname(draws)
+    control <- if (is.null(pred$control)) curve[, 1] else pred$control[[i]]
+    by_type <- lapply(type, function(one_type) {
+      asymptote <- curve_asymptote(pred, one_type, i)
+      if (one_type == "relative") {
+        warn_models_without_asymptote(
+          asymptote,
+          curve_draw_model(pred$meta, i)
         )
-      )
+      }
+      no_span <- if (one_type == "range") {
+        no_span_by_direction(range_curve, one_type, upper, control = control)
+      } else {
+        list(
+          decreasing = rep(FALSE, nrow(curve)),
+          increasing = rep(FALSE, nrow(curve))
+        )
+      }
+      by_proportion <- lapply(proportion, function(p) {
+        references <- ecx_reference(
+          if (one_type == "range") range_curve else curve,
+          p,
+          one_type,
+          upper,
+          reference,
+          asymptote,
+          control = control
+        )
+        draws <- lapply(directions(), function(direction) {
+          crossings_by_row(
+            curve,
+            grid,
+            references[[direction]],
+            direction
+          )
+        })
+
+        dplyr::bind_cols(
+          keys_by_direction(pred$keys, i),
+          dplyr::tibble(
+            direction = directions(),
+            proportion = p,
+            type = one_type,
+            control = list(control, control),
+            reference = unname(references[directions()]),
+            asymptote = unname(asymptote[directions()]),
+            no_span = unname(no_span[directions()]),
+            draws = unname(draws)
+          )
+        )
+      })
+      dplyr::bind_rows(by_proportion)
     })
-    dplyr::bind_rows(by_proportion)
+    dplyr::bind_rows(by_type)
   })
   dplyr::bind_rows(rows)
 }
@@ -117,7 +163,8 @@ compute_ecx <- function(
 #' @param pred A `toxval_pred`.
 #' @param sig_val The quantile of the control realisations that sets the
 #'   decreasing reference.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`, selecting the
+#' @param type One or more distinct values from `"absolute"`,
+#'   `"relative_deviation"`, `"relative"` and `"range"`, selecting the
 #'   `ecnsec` definition. `"direct"` is refused: its `ecnsec` would be the
 #'   reference itself, which the `reference` column already reports.
 #' @param anchor One of `"model"` or `"component"`, where the reference comes
@@ -127,7 +174,7 @@ compute_ecx <- function(
 #'   `meta$model_control`, or over its realisations in the average where that
 #'   is absent. Without `meta$draw_model` the two coincide.
 #'
-#' @return A tibble with one row per curve and direction: the columns of
+#' @return A tibble with one row per curve, type and direction: the columns of
 #'   `keys`, `direction`, `sig_val`, `type`, `anchor`, `reference` (a list
 #'   column of one value per realisation under `"component"` on a model
 #'   average), and the list columns `control`, `asymptote` (`NA` unless `type`
@@ -144,25 +191,24 @@ compute_nsec <- function(
 ) {
   chk::chk_s3_class(pred, "toxval_pred")
   chk_sig_val(sig_val)
-  chk_type(type)
+  chk_ecx_types(type, allow_direct = FALSE)
   chk_anchor(anchor)
-  if (type == "direct") {
-    chk::abort_chk(
-      "`type` must not be 'direct' for an NSEC; the response value at the ",
-      "NSEC is reported as `reference`."
-    )
+  for (one_type in type) {
+    chk_asymptote_supplied(pred, one_type)
   }
-  chk_asymptote_supplied(pred, type)
 
   rows <- lapply(seq_along(pred$curves), function(i) {
     upper <- response_upper_bound(pred$meta, pred$keys, i)
-    asymptote <- curve_asymptote(pred, type, i)
-    if (type == "relative") {
-      warn_models_without_asymptote(asymptote, pred$meta$draw_model)
-    }
+    grid <- curve_grid(pred, i)
+    original_range <- curve_meta(pred$meta, i)$x_original_range
     # row names would carry through to every per-realisation vector
     curve <- unname(pred$curves[[i]])
-    control <- curve[, 1]
+    range_curve <- if (is.null(original_range)) {
+      curve
+    } else {
+      curve[, grid <= original_range[2], drop = FALSE]
+    }
+    control <- if (is.null(pred$control)) curve[, 1] else pred$control[[i]]
     # a realisation with no finite control, such as a bootstrap draw outside
     # the parameter space, has no place in the reference; it is excluded in
     # the summary, as in `compute_ecx()`
@@ -177,14 +223,14 @@ compute_nsec <- function(
       reference_by_row <- component_reference(
         control,
         sig_val,
-        pred$meta$draw_model,
+        curve_draw_model(pred$meta, i),
         pred$meta$model_control[[i]]
       )
     }
     draws <- lapply(directions(), function(direction) {
       crossings_by_row(
         curve,
-        pred$x_vec,
+        grid,
         reference_by_row[[direction]],
         direction
       )
@@ -195,27 +241,44 @@ compute_nsec <- function(
     on_no_effect_side <- lapply(directions(), function(direction) {
       on_no_effect_side_by_row(curve, reference_by_row[[direction]], direction)
     })
-    ecnsec <- ecnsec_value(curve, reference_by_row, type, upper, asymptote)
     if (by_component) {
       reference <- reference_by_row
     }
 
-    dplyr::bind_cols(
-      keys_by_direction(pred$keys, i),
-      dplyr::tibble(
-        direction = directions(),
-        sig_val = sig_val,
-        type = type,
-        anchor = anchor,
-        reference = unname(reference[directions()]),
-        control = list(control, control),
-        asymptote = unname(asymptote[directions()]),
-        first_change_away = first_change_away,
-        on_no_effect_side = on_no_effect_side,
-        draws = unname(draws),
-        ecnsec = unname(ecnsec[directions()])
+    by_type <- lapply(type, function(one_type) {
+      asymptote <- curve_asymptote(pred, one_type, i)
+      if (one_type == "relative") {
+        warn_models_without_asymptote(
+          asymptote,
+          curve_draw_model(pred$meta, i)
+        )
+      }
+      ecnsec <- ecnsec_value(
+        if (one_type == "range") range_curve else curve,
+        reference_by_row,
+        one_type,
+        upper,
+        asymptote,
+        control = control
       )
-    )
+      dplyr::bind_cols(
+        keys_by_direction(pred$keys, i),
+        dplyr::tibble(
+          direction = directions(),
+          sig_val = sig_val,
+          type = one_type,
+          anchor = anchor,
+          reference = unname(reference[directions()]),
+          control = list(control, control),
+          asymptote = unname(asymptote[directions()]),
+          first_change_away = first_change_away,
+          on_no_effect_side = on_no_effect_side,
+          draws = unname(draws),
+          ecnsec = unname(ecnsec[directions()])
+        )
+      )
+    })
+    dplyr::bind_rows(by_type)
   })
   dplyr::bind_rows(rows)
 }
@@ -233,6 +296,12 @@ chk_asymptote_supplied <- function(pred, type) {
   no_asymptote <- is.null(pred$asymptote) ||
     all(is.na(unlist(pred$asymptote)))
   if (type == "relative" && no_asymptote) {
+    if (identical(pred$meta$source_class, "drc_set")) {
+      chk::abort_chk(
+        "`type = 'relative'` needs an asymptote from every fit in a `drc` ",
+        "set; at least one fit lacks `fct$lowerAs()` or `fct$upperAs()`."
+      )
+    }
     chk::abort_chk(
       "`type` must not be 'relative' when `object` supplies no asymptote; ",
       "supply `asymptote` where the `toxval_predict()` method takes it, or ",
@@ -242,11 +311,44 @@ chk_asymptote_supplied <- function(pred, type) {
   invisible(pred)
 }
 
+#' Select model origins for one prediction curve
+#' @param meta Prediction metadata.
+#' @param i Curve index.
+#' @return A model name per draw, or `NULL`.
+#' @noRd
+curve_draw_model <- function(meta, i) {
+  if (is.list(meta$draw_model)) meta$draw_model[[i]] else meta$draw_model
+}
+
+#' Identify fits whose relative warning follows a possible refusal
+#' @param object A fitted model or stored prediction.
+#' @return `TRUE` for a composed or two-part bayesnec response.
+#' @noRd
+defer_relative_warning <- function(object) {
+  if (inherits(object, "toxval_pred")) {
+    return(isTRUE(object$meta$relative_unavailable))
+  }
+  if (
+    inherits(
+      object,
+      c("bayesnecgroupfit", "bayesnecjointfit", "bayesnechurdlefit")
+    )
+  ) {
+    return(TRUE)
+  }
+  if (!inherits(object, "bayesnecfit")) {
+    return(FALSE)
+  }
+  family <- object$fit$family$family
+  length(family) == 1L && family %in% bnec_two_part_families()
+}
+
 #' Warn which models of a model average have no asymptote
 #'
 #' Their realisations have no span under `relative` and are excluded, so the
-#' other models are averaged. A direction in which no model has an asymptote is
-#' reported by the summary instead.
+#' other models are averaged. A direction in which no model has an asymptote
+#' has `excluded = 1` in the summary; whether it warns depends on the other
+#' direction.
 #'
 #' @param asymptote The asymptotes of the curve, from `curve_asymptote()`.
 #' @param draw_model The model of each realisation, or `NULL`.
@@ -441,8 +543,11 @@ response_upper_bound <- function(meta, keys, i) {
   }
   # `drc` fits a binomial response on the proportion scale, and names it by
   # `type` rather than by a `brms` family
-  if (identical(meta$source_class, "drc")) {
+  if (isTRUE(meta$source_class %in% c("drc", "drc_set"))) {
     return(if (family == "binomial") 1 else Inf)
+  }
+  if (identical(meta$source_class, "glm")) {
+    return(if (family %in% c("binomial", "quasibinomial")) 1 else Inf)
   }
   switch(
     family,
@@ -482,10 +587,12 @@ curve_family <- function(family, keys, i) {
 #' proportion, so it is returned as `NA`: under
 #' `absolute` that is a control at or below 0, or at or above 1 for a
 #' proportion; under `relative` a control at or beyond the asymptote; under
-#' `range` a curve with no extent in that direction.
+#' `relative_deviation` a control at or below 0; under `range` a curve with no
+#' extent in that direction.
 #'
 #' @param curve A matrix of realisations, one per row.
-#' @param type One of `"absolute"`, `"relative"` or `"range"`.
+#' @param type One of `"absolute"`, `"relative_deviation"`, `"relative"` or
+#'   `"range"`.
 #' @param upper The upper bound from `response_upper_bound()`.
 #' @param asymptote The output of `curve_asymptote()`, used under `relative`.
 #'
@@ -493,9 +600,14 @@ curve_family <- function(family, keys, i) {
 #'   value per realisation.
 #'
 #' @noRd
-reference_span <- function(curve, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
-  span <- span_extent(curve, type, upper, asymptote)
+reference_span <- function(
+  curve,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
+  span <- span_extent(curve, type, upper, asymptote, control)
   lapply(span, function(x) {
     x[no_span(x, control)] <- NA_real_
     x
@@ -514,15 +626,25 @@ reference_span <- function(curve, type, upper, asymptote = NULL) {
 #'   value per realisation.
 #'
 #' @noRd
-no_span_by_direction <- function(curve, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
-  span <- span_extent(curve, type, upper, asymptote)
+no_span_by_direction <- function(
+  curve,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
+  span <- span_extent(curve, type, upper, asymptote, control)
   lapply(span, no_span, control = control)
 }
 
 #' @noRd
-span_extent <- function(curve, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
+span_extent <- function(
+  curve,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
   increasing_absolute <- if (is.finite(upper)) {
     upper - control
   } else {
@@ -533,6 +655,10 @@ span_extent <- function(curve, type, upper, asymptote = NULL) {
     absolute = list(
       decreasing = control,
       increasing = increasing_absolute
+    ),
+    relative_deviation = list(
+      decreasing = control,
+      increasing = control
     ),
     relative = list(
       decreasing = control - asymptote$decreasing,
@@ -568,7 +694,8 @@ ecx_reference <- function(
   type,
   upper,
   reference = NULL,
-  asymptote = NULL
+  asymptote = NULL,
+  control = curve[, 1]
 ) {
   n <- nrow(curve)
   if (type == "direct") {
@@ -577,8 +704,7 @@ ecx_reference <- function(
       increasing = rep(reference, n)
     ))
   }
-  control <- curve[, 1]
-  span <- reference_span(curve, type, upper, asymptote)
+  span <- reference_span(curve, type, upper, asymptote, control)
   list(
     decreasing = control - span$decreasing * proportion,
     increasing = control + span$increasing * proportion
@@ -596,11 +722,36 @@ ecx_reference <- function(
 #' @inheritParams reference_span
 #'
 #' @noRd
-ecnsec_value <- function(curve, reference, type, upper, asymptote = NULL) {
-  control <- curve[, 1]
-  span <- reference_span(curve, type, upper, asymptote)
+ecnsec_value <- function(
+  curve,
+  reference,
+  type,
+  upper,
+  asymptote = NULL,
+  control = curve[, 1]
+) {
+  span <- reference_span(curve, type, upper, asymptote, control)
   list(
     decreasing = (control - reference[["decreasing"]]) / span$decreasing,
     increasing = (reference[["increasing"]] - control) / span$increasing
+  )
+}
+#' Refuse relative metrics for a combined two-part curve without an asymptote
+#' @param pred Prediction whose relative asymptote may be unavailable.
+#' @param type Requested metric types.
+#' @return `NULL` invisibly, or an error for an unavailable relative metric.
+#' @noRd
+check_relative_available <- function(pred, type) {
+  if (!isTRUE(pred$meta$relative_unavailable) || !"relative" %in% type) {
+    return(invisible(NULL))
+  }
+  chk::abort_chk(
+    "`type = \"relative\"` is unavailable for the selected hurdle curve; ",
+    if (identical(pred$meta$source_class, "bayesnecfit")) {
+      "select a component with `dpar = \"mu\"`, `\"hu\"` or `\"zi\"`, or "
+    } else {
+      ""
+    },
+    "use `type = \"absolute\"` or `type = \"range\"`."
   )
 }

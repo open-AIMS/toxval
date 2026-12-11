@@ -15,16 +15,29 @@
 new_toxval <- function(x, meta) {
   chk::chk_data(x)
   chk::chk_list(meta)
+  settings <- meta[settings_required()]
+  if (length(settings$resolution) > 1L) {
+    settings$curve_resolution <- settings$resolution
+    settings$resolution <- max(settings$resolution)
+  }
+  if (!is.null(meta$x_original_range)) {
+    settings$original_resolution <- max(meta$x_original_resolution)
+    settings$extrapolate <- if (is.list(meta$x_range)) {
+      max(vapply(meta$x_range, `[[`, numeric(1), 2L))
+    } else {
+      meta$x_range[2]
+    }
+  }
   x <- tibble::new_tibble(
     x,
-    settings = meta[settings_required()],
+    settings = settings,
     class = "toxval"
   )
   validate_toxval(x)
   x
 }
 
-#' Check that a toxval tibble satisfies its column contract
+#' Check the class, columns and settings of a toxval tibble
 #'
 #' @param x An object of class `toxval`.
 #'
@@ -59,7 +72,7 @@ core_columns <- function() {
 #'
 #' @noRd
 metric_vocabulary <- function() {
-  c("ecx", "nsec")
+  c("ecx", "nsec", "exceedance")
 }
 
 #' @noRd
@@ -78,6 +91,21 @@ chk_toxval_settings <- function(settings) {
   chk::chk_string(settings$source_class, x_name = "`settings$source_class`")
   chk::chk_whole_number(settings$resolution, x_name = "`settings$resolution`")
   chk::chk_gt(settings$resolution, 1, x_name = "`settings$resolution`")
+  if (!is.null(settings$original_resolution)) {
+    chk::chk_whole_number(
+      settings$original_resolution,
+      x_name = "`settings$original_resolution`"
+    )
+    chk::chk_gt(
+      settings$original_resolution,
+      1,
+      x_name = "`settings$original_resolution`"
+    )
+    chk::chk_number(settings$extrapolate, x_name = "`settings$extrapolate`")
+    if (!is.finite(settings$extrapolate)) {
+      chk::abort_chk("`settings$extrapolate` must be finite.")
+    }
+  }
   chk::chk_string(settings$realisation, x_name = "`settings$realisation`")
   chk::chk_subset(
     settings$realisation,
@@ -107,12 +135,20 @@ chk_toxval_settings <- function(settings) {
 #' @noRd
 tbl_sum.toxval <- function(x, ...) {
   settings <- attr(x, "settings")
+  displayed_resolution <- if (is.null(settings$original_resolution)) {
+    settings$resolution
+  } else {
+    settings$original_resolution
+  }
   c(
     NextMethod(),
     Model = settings$source_class,
     Settings = paste0(
       "resolution ",
-      settings$resolution,
+      displayed_resolution,
+      if (!is.null(settings$extrapolate)) {
+        paste0(" | extrapolate ", format(settings$extrapolate))
+      },
       " | ",
       format_realisations(settings$n_realisation, settings$realisation)
     )

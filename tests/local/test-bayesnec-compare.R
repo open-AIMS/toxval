@@ -1,5 +1,5 @@
-# Comparisons of toxval's estimates with bayesnec's own on bnec() fits
-# (BAYESNEC-claude.md §2.2 and task 5). Run by hand from the repository root:
+# Compare toxval's estimates with bayesnec's own on bnec() fits.
+# Run by hand from the repository root:
 #
 #   testthat::test_file(
 #     "tests/local/test-bayesnec-compare.R",
@@ -24,7 +24,7 @@ load_fixture <- function(name) {
 }
 
 # The decreasing absolute EC10 of every realisation from each package, whether
-# both found a crossing within the grid, and the grid step
+# both found a crossing within the grid, and an upper bound on one search step
 paired_ecx <- function(fit) {
   pred <- toxval_predict(fit, resolution = resolution)
   toxval_draws <- toxval:::compute_ecx(pred, proportion = 0.1)$draws[[1]]
@@ -40,21 +40,35 @@ paired_ecx <- function(fit) {
   if (!is.null(censored)) {
     crossed <- crossed & !censored$above & !censored$below
   }
+  axis <- attr(pred$x_vec, "fitted_axis")
+  step <- if (is.null(axis)) {
+    max(diff(pred$x_vec))
+  } else {
+    inverse <- axis$inverse
+    derivative <- if (is.function(inverse)) {
+      body <- stats::D(body(inverse), "x")
+      eval(call("function", as.pairlist(alist(x = )), body), baseenv())
+    } else {
+      function(x) diff(inverse$recorded) / diff(inverse$values)
+    }
+    max(diff(axis$values)) * max(abs(derivative(axis$values)))
+  }
   list(
     toxval = toxval_draws,
     bayesnec = as.numeric(bnec_draws),
     crossed = crossed,
-    step = diff(pred$x_vec)[1]
+    step = step
   )
 }
 
 # toxval interpolates the crossing exactly. bayesnec finds the root of the same
-# interpolant with modelbased's .uniroot.all(), whose tolerance is
-# .Machine$double.eps^0.2 in grid steps, so the two agree only to that.
+# interpolant with its own zero_crossings(), whose tolerance is
+# .Machine$double.eps^0.25 in fitted grid steps. Convert to the recorded scale
+# with the largest derivative of the inverse over that grid.
 expect_same_crossing <- function(toxval, bayesnec, step, info = NULL) {
   expect_lte(
     max(abs(toxval - bayesnec)),
-    .Machine$double.eps^0.2 * step,
+    .Machine$double.eps^0.25 * step,
     label = paste("largest difference", info)
   )
 }
@@ -79,16 +93,95 @@ test_that("the decreasing absolute ECx of each realisation equals bayesnec's", {
   }
 })
 
-test_that("a crf(log(x)) fit reports the exponential of bayesnec's ECx", {
-  # bayesnec reports the same crossing in units of log(x)
-  paired <- paired_ecx(load_fixture("bayesnec_logx"))
+test_that("a crf(log(x)) fit reports ECx on the recorded scale", {
+  fit <- load_fixture("bayesnec_logx")
+  paired <- paired_ecx(fit)
 
   expect_gt(sum(paired$crossed), 0)
   expect_same_crossing(
     paired$toxval[paired$crossed],
-    exp(paired$bayesnec[paired$crossed]),
+    paired$bayesnec[paired$crossed],
     paired$step
   )
+
+  fitted_scale <- suppressWarnings(suppressMessages(bayesnec::ecx(
+    fit,
+    ecx_val = 10,
+    resolution = resolution,
+    posterior = TRUE,
+    x_scale = "fitted"
+  )))
+  expect_equal(
+    exp(as.numeric(fitted_scale)[paired$crossed]),
+    paired$bayesnec[paired$crossed],
+    tolerance = 1e-12
+  )
+
+  toxval_nsec <- nsec(fit, resolution = resolution, draws = TRUE)$draws[[
+    1
+  ]]$value.draw
+  bnec_nsec <- as.numeric(bayesnec::nsec(
+    fit,
+    resolution = resolution,
+    posterior = TRUE
+  ))
+  fitted_nsec <- as.numeric(bayesnec::nsec(
+    fit,
+    resolution = resolution,
+    posterior = TRUE,
+    x_scale = "fitted"
+  ))
+  expect_same_crossing(toxval_nsec, bnec_nsec, paired$step)
+  expect_equal(exp(fitted_nsec), bnec_nsec, tolerance = 1e-12)
+})
+
+test_that("an xform on a crf(log(x)) fit acts on the recorded scale in both", {
+  fit <- load_fixture("bayesnec_logx")
+  paired <- paired_ecx(fit)
+  to_ug <- function(x) 1000 * x
+
+  toxval_ecx <- ecx(
+    fit,
+    proportion = 0.1,
+    resolution = resolution,
+    xform = to_ug,
+    draws = TRUE
+  )
+  toxval_draws <- toxval_ecx$draws[[
+    which(toxval_ecx$direction == "decreasing")
+  ]]$value.draw
+  # bayesnec warns that xform acts on the recorded concentration
+  bnec_draws <- as.numeric(suppressWarnings(suppressMessages(bayesnec::ecx(
+    fit,
+    ecx_val = 10,
+    resolution = resolution,
+    posterior = TRUE,
+    xform = to_ug
+  ))))
+  expect_same_crossing(
+    toxval_draws[paired$crossed],
+    bnec_draws[paired$crossed],
+    1000 * paired$step
+  )
+  expect_equal(
+    bnec_draws[paired$crossed],
+    to_ug(paired$bayesnec[paired$crossed]),
+    tolerance = 1e-12
+  )
+
+  toxval_nsec <- nsec(
+    fit,
+    resolution = resolution,
+    xform = to_ug,
+    draws = TRUE
+  )$draws[[1]]$value.draw
+  bnec_nsec <- as.numeric(suppressWarnings(bayesnec::nsec(
+    fit,
+    resolution = resolution,
+    posterior = TRUE,
+    xform = to_ug
+  )))
+  expect_same_crossing(toxval_nsec, bnec_nsec, 1000 * paired$step)
 })
 
 test_that("the component NSEC on manec_example equals bayesnec's", {
@@ -117,7 +210,7 @@ test_that("the component NSEC on manec_example equals bayesnec's", {
   expect_same_crossing(
     toxval_draws[crossed],
     bnec_draws[crossed],
-    diff(pred$x_vec)[1]
+    max(diff(pred$x_vec))
   )
 
   expect_same_crossing(
@@ -127,30 +220,31 @@ test_that("the component NSEC on manec_example equals bayesnec's", {
       sig_val = 0.01,
       resolution = resolution
     )))),
-    diff(pred$x_vec)[1]
+    max(diff(pred$x_vec))
   )
 })
 
-# Whether the crf() term of a bnec() formula names its predictor untransformed,
-# as in crf(x, ...) but not crf(log(x), ...)
-crf_untransformed <- function(formula) {
-  find <- function(e) {
-    if (!is.call(e)) {
-      return(NULL)
-    }
-    if (identical(e[[1]], as.name("crf"))) {
-      return(is.name(e[[2]]))
-    }
-    for (arg in as.list(e)[-1]) {
-      found <- find(arg)
-      if (!is.null(found)) {
-        return(found)
-      }
-    }
-    NULL
-  }
-  isTRUE(find(formula[[3]]))
-}
+test_that("a fit-time control gives bayesnec's EC10 and NSEC draws", {
+  fit <- load_fixture("bayesnec_ecx4param")
+  fit$call_args$x_control <- 0.001
+
+  paired <- suppressWarnings(paired_ecx(fit))
+  expect_true(all(paired$crossed))
+  expect_same_crossing(paired$toxval, paired$bayesnec, paired$step)
+
+  toxval_nsec <- suppressWarnings(nsec(
+    fit,
+    resolution = resolution,
+    draws = TRUE
+  ))
+  decreasing <- toxval_nsec[toxval_nsec$direction == "decreasing", ]
+  bnec_nsec <- suppressWarnings(suppressMessages(bayesnec::nsec(
+    fit,
+    resolution = resolution,
+    posterior = TRUE
+  )))
+  expect_identical(decreasing$draws[[1]]$value.draw, as.numeric(bnec_nsec))
+})
 
 test_that("the robustness fits give bayesnec's ECx in each realisation", {
   fit_dir <- Sys.getenv(
@@ -164,16 +258,6 @@ test_that("the robustness fits give bayesnec's ECx in each realisation", {
   for (path in paths) {
     fit <- readRDS(path)
     if (!inherits(fit, c("bayesnecfit", "bayesmanecfit"))) {
-      next
-    }
-    formula <- if (inherits(fit, "bayesmanecfit")) {
-      fit$mod_fits[[1]]$bayesnecformula
-    } else {
-      fit$bayesnecformula
-    }
-    # bayesnec reports a transformed predictor on the transformed scale, which
-    # the crf(log(x)) test above compares
-    if (!crf_untransformed(formula)) {
       next
     }
     paired <- tryCatch(paired_ecx(fit), error = function(e) e)

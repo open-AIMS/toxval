@@ -21,13 +21,228 @@ test_that("toxval_predict on a bayesnecfit gives the curves bayesnec predicts", 
   for (nm in names(fits)) {
     fit <- fits[[nm]]
     pred <- toxval_predict(fit, resolution = 50)
-    # bayesnec's own posterior_epred() method, over bayesnec's own grid
+    # bayesnec's own posterior_epred() method, over the same grid
+    newdata <- bayesnec::bnec_newdata(fit, resolution = 50)
+    newdata[[pred$meta$x_var]] <- as.numeric(pred$x_vec)
     expected <- brms::posterior_epred(
       fit,
-      newdata = bayesnec::bnec_newdata(fit, resolution = 50)
+      newdata = newdata
     )
     expect_identical(unname(pred$curves[[1]]), unname(expected), info = nm)
   }
+})
+
+test_that("an inline log predictor has an even fitted grid with exact recorded ends", {
+  fit <- bayesnec_logx
+  pred <- toxval_predict(fit, resolution = 50)
+  ends <- range(fit$fit$data$x)
+
+  expect_length(pred$x_vec, 50)
+  expect_identical(unname(pred$x_vec[c(1, 50)]), unname(ends))
+  expect_identical(pred$meta$x_control, ends[1])
+  expect_identical(pred$meta$x_axis, "fitted")
+  expect_equal(
+    diff(log(pred$x_vec)),
+    rep(diff(log(ends)) / 49, 49),
+    tolerance = 1e-12
+  )
+
+  controlled <- suppressWarnings(toxval_predict(
+    fit,
+    resolution = 50,
+    x_control = 0.01
+  ))
+  expect_identical(unname(controlled$x_vec[1]), 0.01)
+  expect_equal(
+    diff(log(controlled$x_vec)),
+    rep(diff(log(c(0.01, ends[2]))) / 49, 49),
+    tolerance = 1e-12
+  )
+})
+
+test_that("inline predictions do not retain their fitted objects", {
+  fit <- bayesnec_logx
+  pred <- toxval_predict(fit, resolution = 50)
+  expect_identical(pred, toxval_predict(fit, resolution = 50))
+  expect_identical(
+    environment(attr(pred$x_vec, "fitted_axis")$inverse),
+    baseenv()
+  )
+
+  padded <- fit
+  padded$padding <- raw(5e6)
+  padded_pred <- toxval_predict(padded, resolution = 50)
+  expect_identical(
+    length(serialize(pred, NULL)),
+    length(serialize(padded_pred, NULL))
+  )
+})
+
+test_that("named crf arguments and bare predictors keep the correct grid", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(model = "ecx4param", x = log(x)))
+  pred <- toxval_predict(fit, resolution = 50)
+  expect_identical(pred$meta$x_axis, "fitted")
+  expect_equal(
+    diff(log(as.numeric(pred$x_vec))),
+    rep(diff(log(range(fit$fit$data$x))) / 49, 49)
+  )
+
+  bare <- fit
+  bare$bayesnecformula[[3]] <- quote(crf(x, model = "ecx4param"))
+  bare_ecx <- ecx(bare, resolution = 50, draws = TRUE)$draws[[1]]$value.draw
+  bare_nsec <- nsec(bare, resolution = 50, draws = TRUE)$draws[[1]]$value.draw
+
+  for (term in list(
+    quote(crf(I(x), model = "ecx4param")),
+    quote(crf((x), model = "ecx4param"))
+  )) {
+    fit$bayesnecformula[[3]] <- term
+    pred <- toxval_predict(fit, resolution = 50)
+    expect_identical(pred$meta$x_axis, "recorded")
+    expect_null(attr(pred$x_vec, "fitted_axis"))
+    expect_identical(
+      pred$x_vec,
+      seq(min(fit$fit$data$x), max(fit$fit$data$x), length.out = 50)
+    )
+    expect_identical(
+      ecx(fit, resolution = 50, draws = TRUE)$draws[[1]]$value.draw,
+      bare_ecx
+    )
+    expect_identical(
+      nsec(fit, resolution = 50, draws = TRUE)$draws[[1]]$value.draw,
+      bare_nsec
+    )
+  }
+  # bayesnec refuses these at fitting, but reads their formula operators as x.
+  for (term in list(
+    quote(crf(+x, model = "ecx4param")),
+    quote(crf(x - 1, model = "ecx4param")),
+    quote(crf(x^2, model = "ecx4param")),
+    quote(crf(-x, model = "ecx4param"))
+  )) {
+    fit$bayesnecformula[[3]] <- term
+    expect_null(toxval:::bnec_inline_call(fit))
+  }
+})
+
+test_that("an inline shifted log predictor inverts the fitted grid", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(log(x + 0.1), model = "ecx4param"))
+  pred <- toxval_predict(fit, resolution = 50)
+
+  expect_identical(unname(pred$x_vec[c(1, 50)]), range(fit$fit$data$x))
+  expect_equal(
+    diff(log(pred$x_vec + 0.1)),
+    rep(diff(range(log(fit$fit$data$x + 0.1))) / 49, 49),
+    tolerance = 1e-12
+  )
+})
+
+test_that("an unrecognised monotone inline predictor uses numeric inversion", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(I(log(x)^3), model = "ecx4param"))
+  pred <- toxval_predict(fit, resolution = 30)
+  axis <- attr(pred$x_vec, "fitted_axis")
+
+  expect_identical(unname(pred$x_vec[c(1, 30)]), range(fit$fit$data$x))
+  expect_equal(log(as.numeric(pred$x_vec))^3, axis$values, tolerance = 1e-6)
+  expect_type(axis$inverse, "list")
+  expect_identical(pred, toxval_predict(fit, resolution = 30))
+
+  fit$bayesnecformula[[3]] <- quote(crf(sin(x), model = "ecx4param"))
+  expect_error(
+    toxval_predict(fit, resolution = 30),
+    "inline predictor transformation has no monotone inverse"
+  )
+  expect_error(
+    toxval_predict(fit, resolution = 2),
+    "inline predictor transformation has no monotone inverse"
+  )
+})
+
+test_that("numeric inversion remains accurate on a small recorded range", {
+  fit <- bayesnec_logx
+  fit$bayesnecformula[[3]] <- quote(crf(log(x, base = 10), model = "ecx4param"))
+  recorded <- seq(1e-9, 1e-6, length.out = 50)
+  grid <- toxval:::bnec_fitted_grid(fit, recorded, "x")
+  expected <- 10^seq(-9, -6, length.out = 50)
+  expect_equal(grid$recorded, expected, tolerance = 1e-6)
+  expect_lt(max(abs(grid$recorded / expected - 1)), 1e-6)
+
+  x_vec <- grid$recorded
+  attr(x_vec, "fitted_axis") <- grid$axis
+  crossing <- toxval:::find_crossings(
+    c(1, 0, rep(0, 48)),
+    x_vec,
+    0.5
+  )$decreasing
+  exact <- 10^mean(seq(-9, -6, length.out = 50)[1:2])
+  expect_lt(abs(crossing / exact - 1), 1e-6)
+})
+
+test_that("a non-finite fitted endpoint keeps the recorded grid", {
+  recorded <- seq(0, 3, length.out = 30)
+  expect_null(toxval:::bnec_fitted_grid(bayesnec_logx, recorded, "x"))
+})
+
+test_that("the supported inline inverse forms return recorded concentrations", {
+  x <- 1.4
+  expressions <- list(
+    quote(log(x)),
+    quote(log10(x)),
+    quote(log2(x)),
+    quote(log1p(x)),
+    quote(sqrt(x)),
+    quote(exp(x)),
+    quote(log(x + 0.1)),
+    quote(log(0.1 + x)),
+    quote(log(x - 0.1)),
+    quote(I(log(x + 0.1)))
+  )
+  for (expr in expressions) {
+    inverse <- toxval:::bnec_closed_inverse(expr)
+    expect_true(is.function(inverse))
+    expect_equal(
+      as.numeric(inverse(as.numeric(eval(expr)))),
+      x,
+      tolerance = 1e-12
+    )
+  }
+})
+
+test_that("an untransformed bayesnec fit keeps the recorded grid", {
+  fit <- bayesnec_ecx4param
+  pred <- toxval_predict(fit, resolution = 200)
+
+  expect_identical(pred$meta$x_axis, "recorded")
+  expect_null(attr(pred$x_vec, "fitted_axis"))
+  expect_identical(
+    pred$x_vec,
+    seq(min(fit$fit$data$x), max(fit$fit$data$x), length.out = 200)
+  )
+})
+
+test_that("inline log EC10 and NSEC draws agree with bayesnec", {
+  fit <- bayesnec_logx
+  fitted_step <- diff(log(range(fit$fit$data$x))) / 199
+  tolerance <- .Machine$double.eps^0.25 * fitted_step * max(fit$fit$data$x)
+  toxval_ecx <- ecx(fit, resolution = 200, draws = TRUE)$draws[[1]]$value.draw
+  toxval_nsec <- nsec(fit, resolution = 200, draws = TRUE)$draws[[1]]$value.draw
+  bnec_ecx <- as.numeric(bayesnec::ecx(
+    fit,
+    ecx_val = 10,
+    resolution = 200,
+    posterior = TRUE
+  ))
+  bnec_nsec <- as.numeric(bayesnec::nsec(
+    fit,
+    resolution = 200,
+    posterior = TRUE
+  ))
+
+  expect_lte(max(abs(toxval_ecx - bnec_ecx)), tolerance)
+  expect_lte(max(abs(toxval_nsec - bnec_nsec)), tolerance)
 })
 
 test_that("toxval_predict on a bayesnecfit takes x_vec from bayesnec's grid", {
@@ -36,6 +251,186 @@ test_that("toxval_predict on a bayesnecfit takes x_vec from bayesnec's grid", {
 
   expect_identical(pred$x_vec, grid$x)
   expect_equal(range(pred$x_vec), range(bnec_model_1$fit$data$x))
+})
+
+test_that("a bayesnecfit uses its recorded control for the grid and endpoints", {
+  fit <- bayesnec_ecx4param
+  fit$x_control <- 0.001
+  fit$call_args$x_control <- 0.2
+
+  expect_warning(
+    pred <- toxval_predict(fit, resolution = 50),
+    "lies outside the range of the data"
+  )
+  expect_identical(pred$x_vec[1], 0.001)
+  expect_identical(pred$meta$x_control, 0.001)
+  expect_identical(
+    pred$x_vec,
+    bayesnec::bnec_newdata(fit, resolution = 50)$x
+  )
+  for (f in list(ecx, nsec)) {
+    inherited <- suppressWarnings(f(fit, resolution = 50, draws = TRUE))
+    explicit <- suppressWarnings(f(
+      fit,
+      resolution = 50,
+      draws = TRUE,
+      x_control = 0.001
+    ))
+    expect_identical(inherited, explicit)
+  }
+})
+
+test_that("an explicit control overrides a bayesnecfit record", {
+  fit <- bayesnec_ecx4param
+  fit$x_control <- 0.001
+  pred <- toxval_predict(fit, resolution = 50, x_control = 0.05)
+
+  expect_identical(pred$x_vec[1], 0.05)
+  expect_identical(pred$meta$x_control, 0.05)
+  for (f in list(ecx, nsec)) {
+    overridden <- suppressWarnings(f(fit, resolution = 50, x_control = 0.05))
+    unrecorded <- fit
+    unrecorded$x_control <- NULL
+    expected <- suppressWarnings(f(
+      unrecorded,
+      resolution = 50,
+      x_control = 0.05
+    ))
+    expect_identical(overridden, expected)
+  }
+})
+
+test_that("a bayesnecfit without a control record uses the observed minimum", {
+  fit <- bayesnec_ecx4param
+  fit$x_control <- NULL
+  fit$call_args$x_control <- NULL
+  pred <- toxval_predict(fit, resolution = 50)
+
+  expect_identical(pred$x_vec[1], min(fit$fit$data$x))
+  expect_identical(pred$meta$x_control, min(fit$fit$data$x))
+})
+
+test_that("a bayesnecfit reads a control from call_args when x_control is absent", {
+  fit <- bayesnec_ecx4param
+  fit$call_args$x_control <- 0.05
+
+  expect_identical(toxval_predict(fit, resolution = 50)$meta$x_control, 0.05)
+  expect_identical(bayesnec::bnec_newdata(fit, resolution = 50)$x[1], 0.05)
+})
+
+test_that("a bayesmanecfit reads the first equation's control", {
+  fit <- bayesnec_manec_example
+  fit$x_control <- 0.2
+  for (m in names(fit$mod_fits)) {
+    fit$mod_fits[[m]]$call_args$x_control <- 0.001
+  }
+
+  expect_warning(
+    pred <- toxval_predict(fit, resolution = 50),
+    "lies outside the range of the data"
+  )
+  expect_identical(pred$x_vec[1], 0.001)
+  expect_identical(pred$meta$x_control, 0.001)
+  expect_identical(bayesnec::bnec_newdata(fit, resolution = 50)$x[1], 0.001)
+  override <- toxval_predict(fit, resolution = 50, x_control = 0.05)
+  expect_identical(override$meta$x_control, 0.05)
+  for (f in list(ecx, nsec)) {
+    inherited <- suppressWarnings(f(fit, resolution = 50))
+    explicit <- suppressWarnings(f(fit, resolution = 50, x_control = 0.001))
+    expect_identical(inherited, explicit)
+  }
+})
+
+test_that("a bayesmanecfit refuses differing recorded controls", {
+  fit <- bayesnec_manec_example
+  fit$mod_fits[[1]]$call_args$x_control <- 0.001
+  fit$mod_fits[[2]]$call_args$x_control <- 0.02
+
+  expect_identical(toxval:::bnec_recorded_x_control(fit), 0.001)
+  expect_identical(bayesnec::bnec_newdata(fit, resolution = 50)$x[1], 0.001)
+  expect_error(
+    toxval_predict(fit, resolution = 50),
+    "nec4param = 0.001, ecx4param = 0.02; supply an explicit `x_control` to use one control for the set",
+    fixed = TRUE
+  )
+  expect_identical(
+    toxval_predict(fit, resolution = 50, x_control = 0.05)$meta$x_control,
+    0.05
+  )
+
+  fit$mod_fits[[2]]$call_args$x_control <- NULL
+  expect_error(
+    toxval_predict(fit, resolution = 50),
+    "nec4param = 0.001, ecx4param = none",
+    fixed = TRUE
+  )
+})
+
+test_that("a crf(log(x)) fit reads a record on the original predictor scale", {
+  fit <- bayesnec_logx
+  fit$call_args$x_control <- 0.01
+
+  expect_warning(
+    pred <- toxval_predict(fit, resolution = 50),
+    "lies outside the range of the data"
+  )
+  expect_identical(pred$x_vec[1], 0.01)
+  expect_identical(pred$meta$x_control, 0.01)
+  expect_identical(bayesnec::bnec_newdata(fit, resolution = 50)$x[1], 0.01)
+  expect_identical(
+    suppressWarnings(ecx(fit, resolution = 50)),
+    suppressWarnings(ecx(fit, resolution = 50, x_control = 0.01))
+  )
+  expect_identical(
+    suppressWarnings(nsec(fit, resolution = 50)),
+    suppressWarnings(nsec(fit, resolution = 50, x_control = 0.01))
+  )
+})
+
+test_that("a nonfinite control read from a fit record names the override", {
+  fit <- bayesnec_logx
+  fit$call_args$x_control <- -1
+
+  for (f in list(toxval_predict, ecx, nsec)) {
+    expect_error(
+      suppressWarnings(f(fit, resolution = 50)),
+      "control -1 read from the fit's record gives no finite prediction; supply an explicit `x_control` to override it",
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("a malformed control record names the record", {
+  for (value in list(NA_real_, "bad")) {
+    fit <- bayesnec_ecx4param
+    fit$call_args$x_control <- value
+    expect_error(
+      toxval_predict(fit, resolution = 50),
+      "The `x_control` recorded in the fit must be one finite number; supply an explicit `x_control` to override it",
+      fixed = TRUE
+    )
+  }
+})
+
+test_that("an x_range mismatch identifies a recorded control", {
+  fit <- bayesnec_ecx4param
+  fit$call_args$x_control <- 0.001
+  low <- min(fit$fit$data$x)
+
+  expect_error(
+    toxval_predict(fit, resolution = 50, x_range = c(low, 2)),
+    "`x_range` must start at the control concentration, 0.001, read from the fit's record",
+    fixed = TRUE
+  )
+  expect_identical(
+    toxval_predict(
+      fit,
+      resolution = 50,
+      x_range = c(low, 2),
+      x_control = low
+    )$meta$x_control,
+    low
+  )
 })
 
 test_that("toxval_predict on a bayesnecfit ends the grid at a supplied x_range", {
@@ -93,7 +488,7 @@ test_that("ecx() passes x_control to a bayesnecfit", {
   expect_true(all(c(result$conf.low, result$conf.high) >= 0.6))
 })
 
-test_that("toxval_predict on a bayesnecfit records the meta contract", {
+test_that("toxval_predict on a bayesnecfit records the required meta fields", {
   pred <- toxval_predict(bayesnec_nec4param, resolution = 50)
   meta <- pred$meta
 
@@ -145,10 +540,10 @@ test_that("toxval_predict on a bayesnecfit errors on a different x_var", {
   )
 })
 
-test_that("toxval_predict on a bayesnecfit errors when group_var is supplied", {
+test_that("toxval_predict on a bayesnecfit rejects an absent group_var", {
   expect_error(
     toxval_predict(bnec_model_1, group_var = "g"),
-    "`group_var` must be NULL for a 'bayesnecfit', which has one curve",
+    "`group_var` must name a column of the data in `object`",
     fixed = TRUE
   )
 })
@@ -166,25 +561,19 @@ test_that("toxval_predict refuses one level of a joint refit", {
   )
 })
 
-test_that("toxval_predict refuses a bayesnecfit with a two-part family", {
-  for (family in c(
-    "hurdle_gamma",
-    "hurdle_poisson",
-    "hurdle_negbinomial",
-    "zero_inflated_beta"
-  )) {
-    fit <- bnec_model_1
-    fit$fit$family$family <- family
-    expect_error(
-      toxval_predict(fit),
-      paste0(
-        "`object` must not be fitted with the family '",
-        family,
-        "', which models the zeros in a separate part"
-      ),
-      fixed = TRUE
-    )
-  }
+test_that("toxval_predict reads the expected response of a joint two-part fit", {
+  pred <- toxval_predict(bayesnec_joint_hurdle_gamma, resolution = 30)
+  newdata <- bayesnec::bnec_newdata(
+    bayesnec_joint_hurdle_gamma,
+    resolution = 30,
+    x_range = range(pred$x_vec)
+  )
+  expected <- brms::posterior_epred(
+    bayesnec_joint_hurdle_gamma,
+    newdata = newdata
+  )
+  expect_equal(pred$curves[[1]], expected, tolerance = 1e-12)
+  expect_true(isTRUE(pred$meta$relative_unavailable))
 })
 
 test_that("toxval_predict refuses the count part of a bnec_hurdle() fit", {
@@ -199,20 +588,9 @@ test_that("toxval_predict refuses the count part of a bnec_hurdle() fit", {
   )
 })
 
-test_that("toxval_predict refuses the bayesnec classes without a method", {
-  for (cls in c("bayesnecgroupfit", "bayesnechurdlefit", "bayesnecjointfit")) {
-    fit <- structure(list(), class = c(cls, "bnecfit"))
-    expect_error(
-      toxval_predict(fit),
-      paste0(
-        "`object` must be a 'bayesnecfit' or 'bayesmanecfit' to be predicted ",
-        "by `toxval_predict()`, not a '",
-        cls,
-        "'."
-      ),
-      fixed = TRUE
-    )
-  }
+test_that("toxval_predict refuses a bayesnec subclass without a method", {
+  fit <- structure(list(), class = c("bayesnecfuturefit", "bnecfit"))
+  expect_error(toxval_predict(fit), "bayesnecfuturefit", fixed = TRUE)
 })
 
 test_that("toxval_predict on a bayesnecfit errors when bayesnec is not installed", {
@@ -458,10 +836,10 @@ test_that("toxval_predict refuses a bayesmanecfit with a two-part family", {
   )
 })
 
-test_that("toxval_predict on a bayesmanecfit errors when group_var is supplied", {
+test_that("toxval_predict on a bayesmanecfit rejects an absent group_var", {
   expect_error(
     toxval_predict(bayesnec_manec_example, group_var = "g"),
-    "`group_var` must be NULL for a 'bayesmanecfit', which has one curve",
+    "`group_var` must name a column of the data in `object`",
     fixed = TRUE
   )
 })
@@ -592,11 +970,227 @@ test_that("a bayesnecfit without bot on an unbounded family has no asymptote", {
   )
 })
 
-test_that("a bayesnecfit on a link other than identity has no asymptote", {
-  fit <- bayesnec_nec4param$fit
-  fit$family$link <- "log"
+test_that("a logit link puts the bayesnec asymptote on the response scale", {
+  with_bot <- bayesnec_logit_ecx4param
+  without_bot <- bayesnec_logit_ecxlin
+  bot <- unname(as.matrix(with_bot$fit, variable = "b_bot_Intercept")[, 1])
+  n <- brms::ndraws(without_bot$fit)
 
-  expect_true(all(is.na(unlist(toxval:::bnec_asymptote(fit)))))
+  expect_identical(
+    toxval_predict(with_bot, resolution = 50)$asymptote[[1]]$decreasing,
+    stats::plogis(bot)
+  )
+  no_linkinv <- with_bot$fit
+  no_linkinv$family$linkinv <- NULL
+  expect_equal(
+    toxval:::bnec_asymptote(no_linkinv)$decreasing,
+    stats::plogis(bot),
+    tolerance = 1e-15
+  )
+  pred <- toxval_predict(without_bot, resolution = 50)
+  expect_identical(pred$asymptote[[1]]$decreasing, rep(0, n))
+  expect_identical(pred$asymptote[[1]]$increasing, rep(1, n))
+})
+
+test_that("relative ECx on a logit link agrees with bayesnec per draw", {
+  for (name in c("bayesnec_logit_ecx4param", "bayesnec_logit_ecxlin")) {
+    fit <- get(name)
+    resolution <- 200
+    pred <- toxval_predict(fit, resolution = resolution)
+    toxval_draws <- suppressWarnings(ecx(
+      fit,
+      type = "relative",
+      proportion = 0.1,
+      resolution = resolution,
+      draws = TRUE
+    ))
+    toxval_draws <- toxval_draws$draws[[1]]$value.draw
+    bayesnec_draws <- as.numeric(suppressWarnings(suppressMessages(
+      bayesnec::ecx(
+        fit,
+        type = "relative",
+        ecx_val = 10,
+        resolution = resolution,
+        posterior = TRUE
+      )
+    )))
+    expect_identical(is.na(toxval_draws), is.na(bayesnec_draws), info = name)
+    crossed <- is.finite(toxval_draws) & is.finite(bayesnec_draws)
+    expect_true(any(crossed), info = name)
+    tolerance <- .Machine$double.eps^0.25 * max(diff(pred$x_vec))
+    difference <- max(abs(toxval_draws[crossed] - bayesnec_draws[crossed]))
+    expect_true(difference <= tolerance, info = name)
+  }
+})
+
+test_that("an ogl population intercept changes the asymptote with the curve", {
+  for (link in c("logit", "identity")) {
+    fit <- get(paste0("bayesnec_ogl_", link))
+    pred <- toxval_predict(fit, resolution = 200)
+    bot <- unname(as.matrix(fit$fit, variable = "b_bot_Intercept")[, 1])
+    offset <- unname(as.matrix(fit$fit, variable = "b_ogl_Intercept")[, 1])
+    expected <- if (link == "logit") {
+      stats::plogis(bot + offset)
+    } else {
+      bot * exp(offset) / (1 - bot + bot * exp(offset))
+    }
+    expect_equal(
+      toxval:::bnec_asymptote(fit$fit)$decreasing,
+      expected,
+      info = link
+    )
+
+    spec <- toxval:::observed_level_spec(fit$fit, fit$fit$data, "x")
+    for (i in seq_len(nrow(spec$combinations))) {
+      far_data <- toxval:::bnec_grid(fit, 1e4)
+      far_data$g <- spec$combinations$g[i]
+      curve_limit <- unname(brms::posterior_epred(
+        fit$fit,
+        newdata = far_data,
+        re_formula = spec$re_formula
+      )[, 1])
+      expect_equal(
+        pred$asymptote[[i]]$decreasing,
+        curve_limit,
+        tolerance = 1e-12,
+        info = paste(link, i)
+      )
+    }
+    actual <- suppressWarnings(ecx(
+      fit,
+      type = "relative",
+      resolution = 200,
+      draws = TRUE,
+      pool = "none"
+    ))
+    from_prediction <- suppressWarnings(ecx(
+      pred,
+      type = "relative",
+      draws = TRUE,
+      pool = "none"
+    ))
+    expect_equal(actual$draws, from_prediction$draws, info = link)
+  }
+})
+
+test_that("an unrecognised ogl formula supplies no relative asymptote", {
+  fit <- bayesnec_ogl_logit
+  altered <- fit$fit
+  altered$formula$formula[[3]] <- quote(top + ogl)
+  asymptote <- toxval:::bnec_asymptote(altered)
+  expect_true(all(is.na(unlist(asymptote))))
+
+  pred <- toxval_predict(fit, resolution = 50)
+  pred$asymptote <- rep(list(asymptote), length(pred$asymptote))
+  expect_error(
+    suppressWarnings(ecx(pred, type = "relative")),
+    "must not be 'relative' when `object` supplies no asymptote"
+  )
+})
+
+test_that("the multiplicative ogl form changes a bot asymptote", {
+  altered <- bayesnec_ogl_identity$fit
+  altered$formula$formula[[3]] <- quote(bnecmu * exp(ogl))
+  bot <- unname(as.matrix(altered, variable = "b_bot_Intercept")[, 1])
+  offset <- unname(as.matrix(altered, variable = "b_ogl_Intercept")[, 1])
+  expect_equal(
+    toxval:::bnec_asymptote(altered)$decreasing,
+    bot * exp(offset)
+  )
+})
+
+test_that("zero-inflated count asymptotes equal their expected-curve limits", {
+  for (family in c("zero_inflated_poisson", "zero_inflated_negbinomial")) {
+    fit <- get(paste("bayesnec", family, "ecx4param", sep = "_"))
+    pred <- toxval_predict(fit, resolution = 200)
+    bot <- unname(as.matrix(fit$fit, variable = "b_bot_Intercept")[, 1])
+    zi <- unname(as.matrix(fit$fit, variable = "zi")[, 1])
+    limit <- (1 - zi) * exp(bot)
+    far_data <- toxval:::bnec_grid(fit, 1e4)
+    far <- unname(brms::posterior_epred(
+      fit$fit,
+      newdata = far_data,
+      re_formula = NA
+    )[, 1])
+
+    expect_equal(pred$asymptote[[1]]$decreasing, limit, info = family)
+    expect_equal(
+      pred$asymptote[[1]]$decreasing,
+      far,
+      tolerance = 1e-12,
+      info = family
+    )
+    expect_true(all(is.na(pred$asymptote[[1]]$increasing)), info = family)
+  }
+})
+
+test_that("zero-inflated count limits use the fitted mean link", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param$fit
+  bot <- unname(as.matrix(fit, variable = "b_bot_Intercept")[, 1])
+  zi <- unname(as.matrix(fit, variable = "zi")[, 1])
+
+  for (link in c("identity", "logit")) {
+    altered <- fit
+    altered$family$link <- link
+    altered$family$linkinv <- stats::make.link(link)$linkinv
+    expect_equal(
+      toxval:::bnec_asymptote(altered)$decreasing,
+      (1 - zi) * altered$family$linkinv(bot),
+      info = link
+    )
+  }
+})
+
+test_that("a zero-inflated count equation without bot has a zero limit", {
+  fit <- bayesnec_zero_inflated_poisson_ecxlin
+  pred <- toxval_predict(fit, resolution = 200)
+  far_data <- toxval:::bnec_grid(fit, 1e4)
+  far <- unname(brms::posterior_epred(
+    fit$fit,
+    newdata = far_data,
+    re_formula = NA
+  )[, 1])
+
+  expect_identical(
+    pred$asymptote[[1]]$decreasing,
+    rep(0, brms::ndraws(fit$fit))
+  )
+  expect_equal(pred$asymptote[[1]]$decreasing, far, tolerance = 1e-12)
+})
+
+test_that("relative EC10 uses the zero-inflated expected-curve limit per draw", {
+  fit <- bayesnec_zero_inflated_poisson_ecx4param
+  pred <- toxval_predict(fit, resolution = 200)
+  curve <- pred$curves[[1]]
+  x <- pred$x_vec
+  limit <- pred$asymptote[[1]]$decreasing
+  target <- curve[, 1] - 0.1 * (curve[, 1] - limit)
+  hand <- vapply(
+    seq_len(nrow(curve)),
+    function(i) {
+      j <- which(
+        curve[i, -ncol(curve)] >= target[i] &
+          curve[i, -1] < target[i]
+      )[1]
+      if (is.na(j)) {
+        return(NA_real_)
+      }
+      x[j] +
+        (target[i] - curve[i, j]) *
+          (x[j + 1] - x[j]) /
+          (curve[i, j + 1] - curve[i, j])
+    },
+    numeric(1)
+  )
+  current <- suppressWarnings(ecx(
+    fit,
+    type = "relative",
+    proportion = 0.1,
+    resolution = 200,
+    draws = TRUE
+  ))$draws[[1]]$value.draw
+
+  expect_equal(current, hand, tolerance = 1e-12)
 })
 
 test_that("toxval_predict on a bayesmanecfit takes each realisation's asymptote from its model", {

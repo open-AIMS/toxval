@@ -17,7 +17,6 @@ toxval_commit <- tryCatch(
   error = function(e) "not recorded",
   warning = function(w) "not recorded"
 )
-# formatting for inline numbers, so that every value in the prose is computed
 fmt <- function(x, digits = 2) formatC(x, digits = digits, format = "f", big.mark = ",")
 pct <- function(x, digits = 0) paste0(formatC(100 * x, digits = digits, format = "f"), "%")
 ```
@@ -29,9 +28,10 @@ library(ggplot2)
 
 The `drc` package fits concentration-response curves with `drm()`, and
 estimates effect concentrations from a fitted curve with `ED()`. toxval's
-`ecx()` and `nsec()` also accept a `drm()` fit, so a fitted curve can be
-summarised with either package. Here we fit two datasets shipped with `drc` and
-compare the estimates from each package: `ryegrass`, a continuous response
+`ecx()` and `nsec()` also accept a `drm()` fit, and `group_contrast()` compares
+an estimate between the curves of a grouped fit. Here we fit two datasets
+shipped with `drc` and compare the estimates from each package: `ryegrass`, a
+continuous response
 described by one curve, and `daphnids`, a binomial response described by one
 curve for each of two exposure times. The definitions used by toxval are given
 in the articles on the [ECx](https://open-aims.github.io/toxval/articles/ecx-definition.html)
@@ -127,14 +127,14 @@ p_ryegrass <- ggplot(bands, aes(conc)) +
   geom_line(aes(y = toxval_upper, colour = "toxval"), linetype = 2) +
   geom_line(aes(y = Prediction)) +
   geom_point(aes(y = rootl), data = ryegrass) +
-  scale_x_continuous(
-    transform = scales::pseudo_log_trans(sigma = 0.1),
+  scale_x_continuous(transform = scales::pseudo_log_trans(sigma = 0.1),
     breaks = c(0, 0.3, 1, 3, 10, 30),
-    labels = c("0", "0.3", "1", "3", "10", "30")
-  ) +
-  scale_fill_manual(values = c(drc = "grey50")) +
+    labels = c("0", "0.3", "1", "3", "10", "30")) +
+  # Without an order, ggplot2 can swap the two legends from one render to the next.
+  scale_fill_manual(values = c(drc = "grey50"), guide = guide_legend(order = 1)) +
   scale_colour_manual(values = c(toxval = "#0072B2")) +
-  labs(x = "Ferulic acid (mM)", y = "Root length (cm)", fill = "95% band", colour = NULL) +
+  labs(x = "Ferulic acid (mM)", y = "Root length (cm)",
+       fill = "95% band", colour = NULL) +
   theme_bw()
 p_ryegrass
 ```
@@ -166,66 +166,54 @@ ed <- drc::ED(fit, c(10, 50), interval = "delta")
 ```
 
 ```{r}
-#| label: ecx-relative
-#| warning: false
-ecx_rel <- ecx(fit, proportion = c(0.1, 0.5), type = "relative", seed = 42)
-ecx_rel
+#| label: ecx-ryegrass
+ecx_ryegrass <- ecx(
+  fit,
+  proportion = c(0.1, 0.5),
+  type = c("relative", "absolute"),
+  seed = 42
+)
+ecx_ryegrass
 ```
 
-```{r}
-#| label: ecx-absolute
-ecx_abs <- ecx(fit, proportion = c(0.1, 0.5), seed = 42)
-ecx_abs
-```
+The first call to `ecx()` or `nsec()` with `type = "relative"` in an R
+session warns that its meaning changed in toxval 2.0.0.
 
-`ecx()` returns a row for each direction of change. Because this curve only
-declines, the increasing rows are `NA`. The `reference` column gives the
-response at which each ECx is read, and the `control` column the response it is
-measured from.
+For both definitions, the same realisations were evaluated in one `ecx()`
+call. The resulting rows are ordered as supplied: `relative`, then `absolute`.
+Each proportion has a row for each direction of change; the increasing estimates
+here are `NA`. The `reference` column gives the response at which each ECx is
+read, and the `control` column the response it is measured from.
 
 ```{r}
 #| label: ec-ryegrass
-from_ecx <- function(res, method) {
-  dec <- res[res$direction == "decreasing", ]
-  data.frame(
-    method,
-    effect = paste0("EC", 100 * dec$proportion),
-    estimate = dec$estimate,
-    lower = dec$conf.low,
-    upper = dec$conf.high
-  )
-}
-ec_ryegrass <- rbind(
-  data.frame(
-    method = "ED()",
-    effect = c("EC10", "EC50"),
-    estimate = ed[, "Estimate"],
-    lower = ed[, "Lower"],
-    upper = ed[, "Upper"],
-    row.names = NULL
-  ),
-  from_ecx(ecx_rel, "ecx(), relative"),
-  from_ecx(ecx_abs, "ecx(), absolute")
+ecx_dec <- ecx_ryegrass |> dplyr::filter(direction == "decreasing")
+ec_ryegrass <- dplyr::bind_rows(
+  tibble::as_tibble(ed) |>
+    dplyr::transmute(method = "ED()", effect = c("EC10", "EC50"), estimate = Estimate,
+                      lower = Lower, upper = Upper),
+  ecx_dec |>
+    dplyr::transmute(method = paste0("ecx(), ", type),
+                      effect = paste0("EC", 100 * proportion),
+                      estimate, lower = conf.low, upper = conf.high)
 )
-ec_ryegrass
+as.data.frame(ec_ryegrass)
 ```
 
 ```{r}
 #| label: ec-ryegrass-values
 #| include: false
-ec <- function(tab, method, effect) tab[tab$method == method & tab$effect == effect, ]
-ed10 <- ec(ec_ryegrass, "ED()", "EC10")
-ed50 <- ec(ec_ryegrass, "ED()", "EC50")
-rel10 <- ec(ec_ryegrass, "ecx(), relative", "EC10")
-rel50 <- ec(ec_ryegrass, "ecx(), relative", "EC50")
-abs10 <- ec(ec_ryegrass, "ecx(), absolute", "EC10")
-abs50 <- ec(ec_ryegrass, "ecx(), absolute", "EC50")
-ref_rel <- ecx_rel$reference[ecx_rel$direction == "decreasing"][1]
-ref_abs <- ecx_abs$reference[ecx_abs$direction == "decreasing"][1]
+ed10 <- dplyr::filter(ec_ryegrass, method == "ED()", effect == "EC10")
+ed50 <- dplyr::filter(ec_ryegrass, method == "ED()", effect == "EC50")
+rel10 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC10")
+rel50 <- dplyr::filter(ec_ryegrass, method == "ecx(), relative", effect == "EC50")
+abs10 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC10")
+abs50 <- dplyr::filter(ec_ryegrass, method == "ecx(), absolute", effect == "EC50")
+ref_rel <- dplyr::filter(ecx_dec, type == "relative", proportion == 0.1)$reference
+ref_abs <- dplyr::filter(ecx_dec, type == "absolute", proportion == 0.1)$reference
 rel_gap <- max(abs(c(rel10$estimate / ed10$estimate, rel50$estimate / ed50$estimate) - 1))
 stopifnot(
-  all(is.na(ecx_rel$estimate[ecx_rel$direction == "increasing"])),
-  all(is.na(ecx_abs$estimate[ecx_abs$direction == "increasing"])),
+  all(is.na(dplyr::filter(ecx_ryegrass, direction == "increasing")$estimate)),
   ref_abs < ref_rel,
   abs10$estimate > rel10$estimate,
   abs50$estimate > rel50$estimate,
@@ -262,9 +250,8 @@ both estimates.
 #| label: interval-values
 #| include: false
 t_mult <- qt(0.975, df.residual(fit))
-side <- function(row) c(below = row$estimate - row$lower, above = row$upper - row$estimate)
-ed10_side <- side(ed10)
-rel10_side <- side(rel10)
+ed10_side <- c(below = ed10$estimate - ed10$lower, above = ed10$upper - ed10$estimate)
+rel10_side <- c(below = rel10$estimate - rel10$lower, above = rel10$upper - rel10$estimate)
 stopifnot(
   abs(ed10_side[["below"]] / ed[1, "Std. Error"] - t_mult) < 1e-6,
   abs(ed10_side[["below"]] - ed10_side[["above"]]) < 1e-8,
@@ -310,7 +297,7 @@ realisation crosses that reference, and summarises these concentrations as for
 #| label: nsec-ryegrass
 ns <- nsec(fit, seed = 42)
 ns
-ns_dec <- ns[ns$direction == "decreasing", ]
+ns_dec <- ns |> dplyr::filter(direction == "decreasing")
 ```
 
 ```{r}
@@ -328,35 +315,40 @@ stopifnot(
 #| fig-cap: "@fig-bands-ryegrass with the decreasing NSEC from `nsec()` (vermillion line) and its 95% interval (vermillion shading), and the reference response used by `nsec()` (dotted line)."
 #| fig-height: 4
 p_ryegrass +
-  annotate(
-    "rect",
-    xmin = ns_dec$conf.low, xmax = ns_dec$conf.high, ymin = -Inf, ymax = Inf,
-    fill = "#D55E00", alpha = 0.2
-  ) +
-  geom_vline(xintercept = ns_dec$estimate, colour = "#D55E00") +
-  geom_hline(yintercept = ns_dec$reference, linetype = 3)
+  annotate("rect", xmin = ns_dec$conf.low, xmax = ns_dec$conf.high,
+           ymin = -Inf, ymax = Inf, fill = "#D55E00", alpha = 0.15) +
+  geom_vline(xintercept = ns_dec$estimate, colour = "#D55E00", linewidth = 0.7) +
+  geom_hline(yintercept = ns_dec$reference, linetype = "dotted")
 ```
 
 The NSEC is `r fmt(ns_dec$estimate)` mM (`r fmt(ns_dec$conf.low)` to
 `r fmt(ns_dec$conf.high)`), the concentration at which the curve falls below the
 reference of `r fmt(ns_dec$reference)` cm (@fig-nsec-ryegrass). This is below
 the EC10 of `r fmt(rel10$estimate)` mM, and the `ecnsec` column gives the effect
-at the NSEC as a proportion of the control, here `r pct(ns_dec$ecnsec, 1)`.
+at the NSEC as a proportion of the control, here `r pct(ns_dec$ecnsec, digits = 1)`.
 
 `drc` also provides equations with a threshold (e.g. `NEC.3()`), in which the
 response is constant up to a no-effect concentration (NEC) that is estimated as
-the parameter `e`. `nsec()` does not accept fits of these equations.
+the parameter `e`. `nsec()` accepts these fits and estimates the NSEC from the
+bootstrap realisations of the fitted curve. Each realisation is constant at its
+control up to its own `e`, so its crossing of the reference is at `e` or above
+it, within one grid step. About `sig_val` of the realisations have a control
+already below the reference; these are placed at the control concentration, as
+their curves have no later decreasing crossing. Their effect at the control is
+zero.
 
 ## A grouped fit
 
 `daphnids` contains the number of immobile daphnids out of 20 at
 `r length(unique(drc::daphnids$dose))` concentrations of a toxic substance, from
 `r min(drc::daphnids$dose)` to `r fmt(max(drc::daphnids$dose), 0)`, counted
-after 24 h and again (in the same animals) after 48 h. Because the response is a
-count out of a known total, we fitted the two-parameter log-logistic equation
-`LL.2()` with `type = "binomial"` and the total as weights, with one curve per
-exposure time (`curveid = time`). `LL.2()` fixes the lower limit at 0 and the
-upper limit at 1, so the fitted response is the proportion immobile.
+after 24 h and again (in the same animals) after 48 h. The data include no
+control group without the substance. Because the response is a count out of a
+known total, we fitted the two-parameter log-logistic equation `LL.2()` with
+`type = "binomial"` and the total as weights, with one curve per exposure time
+(`curveid = time`). `LL.2()` fixes the lower limit at 0 and the upper limit at
+1, so the fitted response is the proportion immobile, and the fitted proportion
+immobile without the substance is 0.
 
 ```{r}
 #| label: fit-daphnids
@@ -372,114 +364,120 @@ fit_daph <- drc::drm(
 ed_daph <- drc::ED(fit_daph, c(10, 50), interval = "delta")
 ```
 
+```{r}
+#| label: ecx-daphnids-control
+#| include: false
+ecx_daph_low <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", seed = 42)
+inc_low <- ecx_daph_low |> dplyr::filter(direction == "increasing")
+control_low <- tapply(inc_low$control, as.character(inc_low$group), unique)
+```
+
 In `ecx()`, the column passed to `drm()` as `curveid` is given in `group_var`,
 and the result has one set of rows per curve, identified by the `group` column.
+By default, `ecx()` measures the effect from the control, the predicted response
+at the lowest concentration in the data. For `daphnids` that concentration
+(`r min(daphnids$dose)`) is a treatment, at which the fitted proportion immobile
+is `r fmt(control_low[["24h"]], 4)` at 24 h and `r fmt(control_low[["48h"]], 4)`
+at 48 h. Because these data have no control group and `LL.2()` fixes the
+response without the substance at 0, we set `x_control = 0`. The effect is then
+measured from 0, as in `ED()`, which takes an increasing effect as a proportion
+of the difference between the lower and upper limits, here 0 and 1.
 
 ```{r}
 #| label: ecx-daphnids
-ecx_daph <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", seed = 42)
-ecx_daph
-```
-
-```{r}
-#| label: ecx-daphnids-relative
-#| include: false
-ecx_daph_rel <- suppressWarnings(
-  ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", type = "relative", seed = 42)
-)
-stopifnot(
-  identical(ecx_daph_rel$estimate, ecx_daph$estimate),
-  identical(ecx_daph_rel$conf.low, ecx_daph$conf.low),
-  identical(ecx_daph_rel$conf.high, ecx_daph$conf.high),
-  all(ecx_daph_rel$asymptote[ecx_daph_rel$direction == "increasing"] == 1)
-)
-```
-
-Because the proportion immobile rises with concentration, the estimates are in
-the increasing rows. `ED()` takes the increasing effect as a proportion of the
-difference between `c` and `d`, which `LL.2()` fixes at 0 and 1. Unlike the
-`ryegrass` fit, this fit does not need `type = "relative"` for `ecx()` and
-`ED()` to agree. For `ryegrass` the packages differed in the value the response
-falls towards (0 for the default `ecx()` and `c` for `ED()`), and
-`type = "relative"` replaced 0 by `c`. Here, for a response on the proportion
-scale, the default `type = "absolute"` already takes the value the response
-rises towards as 1, which is also the upper limit `d` of `LL.2()`, so
-`type = "relative"` returns identical estimates and intervals. The packages
-differ instead in the value the response rises from. `ecx()` starts from the
-control, the predicted proportion immobile at the lowest tested concentration
-(`r min(daphnids$dose)`), which is `r fmt(ecx_daph$control[2], 4)` at 24 h and
-`r fmt(ecx_daph$control[6], 4)` at 48 h, whereas `ED()` starts from `c` = 0.
-The `type` argument does not change the control, but `x_control` does:
-supplying `x_control = 0` predicts the control at a concentration of 0, where
-`LL.2()` equals 0, and the definitions then coincide.
-
-```{r}
-#| label: ecx-daphnids-zero
-ecx_daph0 <- ecx(
+ecx_daph <- ecx(
   fit_daph,
   proportion = c(0.1, 0.5),
   group_var = "time",
   x_control = 0,
   seed = 42
 )
+ecx_daph
 ```
 
-The call gives two warnings. The first is that 0 is outside the tested
-concentrations, so the control is a prediction beyond the data. The second is
-that the decreasing rows have no reference, because a proportion cannot fall
-below a control of 0.
+```{r}
+#| label: ecx-daphnids-checks
+#| include: false
+ecx_daph_rel <- ecx(
+  fit_daph,
+  proportion = c(0.1, 0.5),
+  group_var = "time",
+  x_control = 0,
+  type = "relative",
+  seed = 42
+)
+inc0 <- ecx_daph |> dplyr::filter(direction == "increasing")
+ec10_24 <- c(
+  zero = inc0$estimate[inc0$group == "24h" & inc0$proportion == 0.1],
+  low = inc_low$estimate[inc_low$group == "24h" & inc_low$proportion == 0.1]
+)
+stopifnot(
+  identical(ecx_daph_rel$estimate, ecx_daph$estimate),
+  identical(ecx_daph_rel$conf.low, ecx_daph$conf.low),
+  identical(ecx_daph_rel$conf.high, ecx_daph$conf.high),
+  all(ecx_daph_rel$asymptote[ecx_daph_rel$direction == "increasing"] == 1),
+  identical(sort(names(control_low)), c("24h", "48h")),
+  all(control_low > 0),
+  all(inc0$control == 0),
+  all(is.na(ecx_daph$estimate[ecx_daph$direction == "decreasing"])),
+  all(ecx_daph$excluded[ecx_daph$direction == "decreasing"] == 1),
+  ec10_24[["low"]] > ec10_24[["zero"]]
+)
+```
+
+The call warns that 0 is outside the tested concentrations, so the control is a
+prediction beyond the data. Because the proportion immobile rises with
+concentration, the estimates are in the increasing rows. The decreasing rows
+have no reference, because a proportion cannot fall below a control of 0, and
+their `excluded` share is 1. For a response on the proportion scale, the default
+`type = "absolute"` measures the rise towards 1, which is also the upper limit
+of `LL.2()`. Unlike for `ryegrass`, `type = "relative"` therefore returns
+identical estimates and intervals. Measured from the lowest tested concentration
+instead, as by default, the 24 h EC10 would be `r fmt(ec10_24[["low"]], 0)`
+rather than `r fmt(ec10_24[["zero"]], 0)`, because the proportion immobile at
+that concentration raises the response at which the EC10 is read.
+
+We did not estimate the NSEC for these data. `nsec()` compares the curve with
+the uncertainty in the control response, and without control animals that
+uncertainty is not estimated: under `LL.2()` the response at a concentration of
+0 is exactly 0 in every realisation. The `ryegrass` data, which include
+`r n_control` controls, show the NSEC of a `drm()` fit.
 
 ```{r}
 #| label: ec-daphnids
-from_ecx_group <- function(res, method) {
-  inc <- res[res$direction == "increasing", ]
-  data.frame(
-    time = inc$group,
-    method,
-    effect = paste0("EC", 100 * inc$proportion),
-    estimate = inc$estimate,
-    lower = inc$conf.low,
-    upper = inc$conf.high
-  )
-}
-ec_daph <- rbind(
-  data.frame(
-    time = sub("e:(.*):.*", "\\1", rownames(ed_daph)),
-    method = "ED()",
-    effect = paste0("EC", sub(".*:", "", rownames(ed_daph))),
-    estimate = ed_daph[, "Estimate"],
-    lower = ed_daph[, "Lower"],
-    upper = ed_daph[, "Upper"],
-    row.names = NULL
-  ),
-  from_ecx_group(ecx_daph, "ecx()"),
-  from_ecx_group(ecx_daph0, "ecx(), x_control = 0")
-)
-ec_daph <- ec_daph[order(ec_daph$time, ec_daph$effect), ]
-ec_daph
+inc_daph <- ecx_daph |> dplyr::filter(direction == "increasing")
+ec_daph <- dplyr::bind_rows(
+  tibble::as_tibble(ed_daph, rownames = "row") |>
+    dplyr::transmute(
+      time = sub("e:(.*):.*", "\\1", row), method = "ED()",
+      effect = paste0("EC", sub(".*:", "", row)),
+      estimate = Estimate, lower = Lower, upper = Upper
+    ),
+  inc_daph |>
+    dplyr::transmute(time = as.character(group), method = "ecx()",
+                      effect = paste0("EC", 100 * proportion),
+                      estimate, lower = conf.low, upper = conf.high)
+) |>
+  dplyr::arrange(time, effect)
+as.data.frame(ec_daph)
 ```
 
 ```{r}
 #| label: ec-daphnids-values
 #| include: false
-gap <- function(method, effect) {
-  ed_rows <- ec_daph[ec_daph$method == "ED()" & ec_daph$effect == effect, ]
-  tx_rows <- ec_daph[ec_daph$method == method & ec_daph$effect == effect, ]
-  stopifnot(identical(as.character(ed_rows$time), as.character(tx_rows$time)))
-  max(abs(tx_rows$estimate / ed_rows$estimate - 1))
-}
-gap0 <- c(EC10 = gap("ecx(), x_control = 0", "EC10"), EC50 = gap("ecx(), x_control = 0", "EC50"))
-gap_default <- c(EC10 = gap("ecx()", "EC10"), EC50 = gap("ecx()", "EC50"))
-row_of <- function(time, method, effect) {
-  ec_daph[ec_daph$time == time & ec_daph$method == method & ec_daph$effect == effect, ]
-}
-ed50_24 <- row_of("24h", "ED()", "EC50")
-tx50_24 <- row_of("24h", "ecx(), x_control = 0", "EC50")
+ed_rows <- ec_daph |> dplyr::filter(method == "ED()")
+tx_rows <- ec_daph |> dplyr::filter(method == "ecx()")
 stopifnot(
-  identical(as.character(ecx_daph$group[c(2, 6)]), c("24h", "48h")),
-  all(is.na(ecx_daph$estimate[ecx_daph$direction == "decreasing"])),
-  gap0[["EC50"]] < 0.01,
-  gap0[["EC10"]] < gap_default[["EC10"]],
+  identical(as.character(ed_rows$time), as.character(tx_rows$time)),
+  identical(ed_rows$effect, tx_rows$effect)
+)
+gap_ed <- tapply(abs(tx_rows$estimate / ed_rows$estimate - 1), ed_rows$effect, max)
+ed50_24 <- dplyr::filter(ec_daph, time == "24h", method == "ED()", effect == "EC50")
+tx50_24 <- dplyr::filter(ec_daph, time == "24h", method == "ecx()", effect == "EC50")
+stopifnot(
+  nrow(ec_daph) == 8,
+  gap_ed[["EC50"]] < 0.01,
+  gap_ed[["EC10"]] < 0.05,
   tx50_24$upper > ed50_24$upper,
   tx50_24$upper - tx50_24$estimate > tx50_24$estimate - tx50_24$lower,
   abs((ed50_24$upper - ed50_24$estimate) - (ed50_24$estimate - ed50_24$lower)) < 1e-6
@@ -506,15 +504,14 @@ bands_daph <- do.call(rbind, lapply(seq_along(pred_daph$curves), function(i) {
 ```{r}
 #| label: bands-daphnids-values
 #| include: false
-at_low <- bands_daph[bands_daph$dose == min(daphnids$dose), ]
-upper_at_low <- setNames(
-  lapply(split(at_low, at_low$time), function(r) c(drc = r$Upper, toxval = r$toxval_upper)),
-  sort(unique(at_low$time))
-)
+at_low <- bands_daph |> dplyr::filter(dose == min(daphnids$dose))
+upper_at_low <- at_low |>
+  dplyr::select(time, drc = Upper, toxval = toxval_upper) |>
+  tidyr::pivot_wider(names_from = time, values_from = c(drc, toxval))
 stopifnot(
   nrow(at_low) == 2,
-  upper_at_low[["24h"]][["toxval"]] > upper_at_low[["24h"]][["drc"]],
-  upper_at_low[["48h"]][["toxval"]] > upper_at_low[["48h"]][["drc"]]
+  upper_at_low$toxval_24h > upper_at_low$drc_24h,
+  upper_at_low$toxval_48h > upper_at_low$drc_48h
 )
 ```
 
@@ -528,26 +525,29 @@ ggplot(bands_daph, aes(dose)) +
   geom_line(aes(y = toxval_upper, colour = "toxval"), linetype = 2) +
   geom_line(aes(y = Prediction)) +
   geom_point(aes(y = no / total), data = daphnids) +
-  facet_wrap(~time) +
-  scale_x_log10(breaks = c(100, 300, 1000, 3000), labels = scales::label_comma()) +
-  scale_fill_manual(values = c(drc = "grey50")) +
+  facet_wrap(~ time) +
+  scale_x_log10(breaks = c(100, 300, 1000, 3000),
+                labels = scales::label_comma()) +
+  # Without an order, ggplot2 can swap the two legends from one render to the next.
+  scale_fill_manual(values = c(drc = "grey50"), guide = guide_legend(order = 1)) +
   scale_colour_manual(values = c(toxval = "#0072B2")) +
-  labs(x = "Concentration", y = "Proportion immobile", fill = "95% band", colour = NULL) +
+  labs(x = "Concentration", y = "Proportion immobile",
+       fill = "95% band", colour = NULL) +
   theme_bw()
 ```
 
 The `drc` and toxval bands are close in the steep part of each curve
 (@fig-bands-daphnids). However, at the lowest concentration the upper limit of
-the toxval band is higher, at `r fmt(upper_at_low[["24h"]][["toxval"]], 3)`
-compared with `r fmt(upper_at_low[["24h"]][["drc"]], 3)` at 24 h. This appears
+the toxval band is higher, at `r fmt(upper_at_low$toxval_24h, 3)`
+compared with `r fmt(upper_at_low$drc_24h, 3)` at 24 h. This appears
 to be because the delta-method band is symmetric about the curve, whereas the
 realisations are bounded below by 0 and skewed upwards where the fitted
 proportion is near 0.
 
 ```{r}
 #| label: fig-ec-daphnids
-#| fig-cap: "The EC10 and EC50 of the `LL.2()` fits to `daphnids` at 24 h (top) and 48 h (bottom), from `ED()` and from `ecx()` with the control at the lowest tested concentration and at 0. Points: the estimates. Lines: the 95% intervals, from the delta method for `ED()` and from the 2.5 and 97.5 percentiles of 1000 realisations for `ecx()`."
-#| fig-height: 4.2
+#| fig-cap: "The EC10 and EC50 of the `LL.2()` fits to `daphnids` at 24 h (top) and 48 h (bottom), from `ED()` and from `ecx()` with the control at 0. Points: the estimates. Lines: the 95% intervals, from the delta method for `ED()` and from the 2.5 and 97.5 percentiles of 1000 realisations for `ecx()`."
+#| fig-height: 3.4
 ggplot(ec_daph, aes(estimate, method)) +
   geom_pointrange(aes(xmin = lower, xmax = upper)) +
   facet_wrap(~ time + effect, scales = "free_x", ncol = 2, labeller = label_wrap_gen(multi_line = FALSE)) +
@@ -556,19 +556,78 @@ ggplot(ec_daph, aes(estimate, method)) +
   theme_bw()
 ```
 
-With the control at 0, the `ecx()` EC50s are within
-`r pct(gap0[["EC50"]], 1)` of the `ED()` values and the EC10s within
-`r pct(gap0[["EC10"]], 1)` (@fig-ec-daphnids). The remaining difference is
-likely to come from the point estimate, which for `ecx()` is the median of the
-realisations. With the control at the lowest tested concentration, the EC10s
-differ from `ED()` by up to `r pct(gap_default[["EC10"]], 1)`, because the small
-proportion immobile at that concentration raises the response at which the EC10
-is read. The intervals differ in shape as for `ryegrass`. For example, the 24 h
-EC50 interval from `ecx()` with the control at 0 runs from
+The `ecx()` EC50s are within `r pct(gap_ed[["EC50"]], digits = 1)` of the `ED()` values
+and the EC10s within `r pct(gap_ed[["EC10"]], digits = 1)` (@fig-ec-daphnids). The
+remaining difference is likely to come from the point estimate, which for
+`ecx()` is the median of the realisations. The intervals differ in shape as for
+`ryegrass`. For example, the 24 h EC50 interval from `ecx()` runs from
 `r fmt(tx50_24$lower, 0)` to `r fmt(tx50_24$upper, 0)`, and extends further
 above the estimate than below it, whereas the delta-method interval from `ED()`
 runs from `r fmt(ed50_24$lower, 0)` to `r fmt(ed50_24$upper, 0)` and is
 symmetric.
+
+### The EC50 contrast between exposure times
+
+`group_contrast()` divides the 24 h EC50 by the 48 h EC50, and subtracts one
+from the other, within each bootstrap realisation. Both curves of a realisation
+are predicted from one bootstrap parameter vector, so the two EC50s of a
+realisation form a pair. We used the settings of the EC50s in
+@fig-ec-daphnids and compared the ratio with that from `drc::EDcomp()`, whose
+interval is from the delta method.
+
+```{r}
+#| label: contrast-daphnids
+#| warning: false
+contrast_daph <- group_contrast(
+  fit_daph, c("24h", "48h"),
+  group_var = "time", proportion = 0.5, x_control = 0, seed = 42
+)
+contrast_daph
+edcomp_daph <- drc::EDcomp(fit_daph, c(50, 50), interval = "delta")
+```
+
+```{r}
+#| label: contrast-daphnids-values
+#| include: false
+ratio_daph <- dplyr::filter(contrast_daph, direction == "increasing", contrast == "ratio")
+diff_daph <- dplyr::filter(contrast_daph, direction == "increasing", contrast == "difference")
+ratio_draws <- ratio_daph$draws[[1]]$value.draw
+delta <- edcomp_daph[1, c("Estimate", "Lower", "Upper")]
+stopifnot(
+  nrow(ratio_daph) == 1,
+  identical(ratio_daph$group_numerator, "24h"),
+  identical(ratio_daph$group_denominator, "48h"),
+  all(contrast_daph$excluded[contrast_daph$direction == "decreasing"] == 1),
+  ratio_daph$conf.low > 1,
+  diff_daph$conf.low > 0,
+  abs(ratio_daph$estimate / delta[["Estimate"]] - 1) < 0.05,
+  ratio_daph$conf.high - ratio_daph$estimate > ratio_daph$estimate - ratio_daph$conf.low,
+  abs((delta[["Upper"]] - delta[["Estimate"]]) - (delta[["Estimate"]] - delta[["Lower"]])) < 1e-6,
+  ratio_daph$censored == mean(is.infinite(ratio_draws)),
+  all(ratio_draws[is.infinite(ratio_draws)] > 0),
+  ratio_daph$censored > 0,
+  ratio_daph$censored < (1 - 0.975),
+  is.finite(ratio_daph$conf.high)
+)
+```
+
+The decreasing rows are empty, as for the EC50s. The 24 h EC50 was
+`r fmt(ratio_daph$estimate)` times the 48 h EC50 (95% interval
+`r fmt(ratio_daph$conf.low)` to `r fmt(ratio_daph$conf.high)`), and
+`r fmt(diff_daph$estimate, 0)` higher (`r fmt(diff_daph$conf.low, 0)` to
+`r fmt(diff_daph$conf.high, 0)`). Neither interval includes the value for equal
+EC50s (1 for the ratio and 0 for the difference), so the EC50 was lower after
+48 h of exposure than after 24 h.
+`EDcomp()` estimated a ratio of `r fmt(delta[["Estimate"]])` (95% interval
+`r fmt(delta[["Lower"]])` to `r fmt(delta[["Upper"]])`). As for the 24 h EC50,
+the interval from the realisations extends further above the estimate than
+below it, whereas the delta-method interval is symmetric. In
+`r sum(is.infinite(ratio_draws))` of the `r length(ratio_draws)` realisations,
+the 24 h EC50 lay above the highest tested concentration, the end of the
+evaluated range, so the ratio is censored (the `censored` column). A censored
+ratio ranks above every finite ratio. With `r pct(ratio_daph$censored, digits = 1)` of
+the ratios censored, the upper limit of the interval is still a finite
+ratio.
 
 ## Provenance
 

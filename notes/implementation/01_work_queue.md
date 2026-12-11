@@ -1,5 +1,8 @@
 # Work queue — toxval
 
+Status, 2026-11-27: this queue was written before the refactor and is kept as a
+record. The open issues are now worked in the order set by `03_backlog_run.md`.
+
 Read `00_protocol.md` first, then `02_decisions.md`.
 
 > **These are *toxval* tiers.** `bayesnec` has its own
@@ -10,7 +13,7 @@ Read `00_protocol.md` first, then `02_decisions.md`.
 > issue is closed.
 
 > **Sequencing against the refactor — read before starting Tier 1.**
-> `REFACTOR-human.md` (PR #42, revised in PR #44) rebuilds the estimator spine,
+> [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md) (PR #42, revised in PR #44) rebuilds the estimator spine,
 > and its phase 1 captures the current estimates as golden values. Tier 1 was
 > planned independently, against the current architecture, and the two collide:
 > run Tier 1 first and the golden values move; run the refactor first and Tier 1
@@ -20,7 +23,7 @@ Read `00_protocol.md` first, then `02_decisions.md`.
 > |---|---|
 > | #33, #31, #32 | **safe either way** — mechanical, no behaviour change |
 > | #37 | safe, but flagged below as behaviour-changing; do it *before* the net is locked |
-> | #5, #7, #15, #6/#24, #11, #13/#10, #34, #29 | **fold into the refactor.** All behavioural, and #34, #13/#10 and the `xform` defect are already listed in `REFACTOR-claude.md` §3.7 |
+> | #5, #7, #15, #6/#24, #11, #13/#10, #34, #29 | **fold into the refactor.** All behavioural, and #34, #13/#10 and the `xform` defect are already listed in [REFACTOR-claude.md §3.7](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) |
 >
 > Nothing here is wrong; it just cannot all run before the refactor without
 > wasted work.
@@ -42,7 +45,7 @@ Amended 2026-10-29 (T35, #68). The `toxval` side of the untangle is done:
 phase 3 deleted the `bnecfit` and `predict` methods and `newdata_eval()`, and
 removed `bayesnec` from `Imports`. The `bayesnec` side below is replaced: the
 `toxval_predict()` methods for `bayesnec` fits are in `toxval`, and `bayesnec`
-does not import `toxval` (`BAYESNEC-human.md`). Phase 7 adds `bayesnec` to
+does not import `toxval` ([BAYESNEC-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/BAYESNEC-human.md)). Phase 7 adds `bayesnec` to
 `Suggests`, so the constraint on `DESCRIPTION` below
 no longer applies. The rest of this entry is the record of the plan as first
 written.
@@ -81,10 +84,10 @@ made anywhere else either pre-empts that sequence or is undone by it.
   CRAN; `toxval` is not. A CRAN package's `Imports` must resolve from CRAN, and
   `Remotes:` is ignored by CRAN — so the `Remotes:` interim works for GitHub
   installs only. CRAN readiness is a prerequisite, not a follow-up.
-- **The "plain-input API" is `toxval_pred`** (`REFACTOR-claude.md` §3.3/§3.4).
+- **The "plain-input API" is `toxval_pred`** ([REFACTOR-claude.md §3.3/§3.4](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)).
   Build it once, there.
 
-`PHASE1_DEPENDENCY_UNTANGLE.md` carries the detail; `REFACTOR-claude.md` §4 is
+[PHASE1_DEPENDENCY_UNTANGLE.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/PHASE1_DEPENDENCY_UNTANGLE.md) carries the detail; [REFACTOR-claude.md §4](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md) is
 the authoritative phase order.
 
 ---
@@ -233,13 +236,13 @@ Not autonomous. Each is a legitimate issue whose *answer* is undetermined.
 
 | | the undetermined part |
 |---|---|
-| ~~#19~~ | ambiguity in what "effect" means across models and implementations. **Decided 2026-09-04**: the reference is per realisation and `type` is a four-value vocabulary (`absolute`, `relative`, `range`, `direct`). See `02_decisions.md` T9 and `REFACTOR-claude.md` §3.10. The `nsec` half is exposed as `anchor` (§3.8), whose default was ratified as `"model"` on 2026-09-05 (T12). |
-| ~~#1, #8~~ | `hormesis_def = "max"` errors, and where it does not error the output is wrong. **Absorbed by #20**, decided 2026-09-04: `direction` is a property of the result and `hormesis_def` is removed. Close both when #20 is implemented. `REFACTOR-claude.md` §3.6. |
-| #12, #14 | `type = "direct"` returns something unexpected; output shape differs across methods. Governed by `REFACTOR-claude.md` §3.10 and §3.1; follows #19 and #4. |
+| ~~#19~~ | ambiguity in what "effect" means across models and implementations. **Decided 2026-09-04**: the reference is per realisation and `type` is a four-value vocabulary (`absolute`, `relative`, `range`, `direct`). See `02_decisions.md` T9 and [REFACTOR-claude.md §3.10](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md). The `nsec` half is exposed as `anchor` ([REFACTOR-claude.md §3.8](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md)), whose default was ratified as `"model"` on 2026-09-05 (T12). |
+| ~~#1, #8~~ | `hormesis_def = "max"` errors, and where it does not error the output is wrong. **Absorbed by #20**, decided 2026-09-04: `direction` is a property of the result and `hormesis_def` is removed. Close both when #20 is implemented. [REFACTOR-claude.md §3.6](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md). |
+| #12, #14 | `type = "direct"` returns something unexpected; output shape differs across methods. Governed by [REFACTOR-claude.md §3.10 and §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md); follows #19 and #4. |
 | #3 | `ecx_val` as a proportion rather than a percentage — **breaking**, and needs a deprecation decision. |
-| ~~#4~~ | ~~always return a tibble~~ — **decided 2026-08-19**: yes, a `toxval` tibble subclass. `REFACTOR-claude.md` §3.1. #14 follows from it. |
+| ~~#4~~ | ~~always return a tibble~~ — **decided 2026-08-19**: yes, a `toxval` tibble subclass. [REFACTOR-claude.md §3.1](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md). #14 follows from it. |
 | #9 | multiple `ecx_val` values, to match revised `bayesnec` methods. Shape follows #4. |
-| ~~#20~~ | increasing versus decreasing responses. **Decided 2026-09-04**: `direction` is a column of the result, each direction has its own reference, and a direction with no crossing returns `NA`. See `02_decisions.md` T10 and `REFACTOR-claude.md` §3.6. |
+| ~~#20~~ | increasing versus decreasing responses. **Decided 2026-09-04**: `direction` is a column of the result, each direction has its own reference, and a direction with no crossing returns `NA`. See `02_decisions.md` T10 and [REFACTOR-claude.md §3.6](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md). |
 | #17, #18, #25 | NOEC, model-averaged N(S)EC, N(S)EC. New estimators, each needing a definition agreed before code. |
 | #21 | `glm` and other model classes. Naturally follows Tier 0, since that is what makes the estimator class-agnostic. |
 | #22 | whether `toxval` should include model-fitting wrappers at all. A scope question for the author. |

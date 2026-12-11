@@ -95,6 +95,95 @@ test_that("compute_ecx treats a binomial brmsfit as a proportion", {
   expect_equal(result$reference[[1]], c(0.18, 0.18))
 })
 
+test_that("relative deviation uses the control span in both directions", {
+  x_vec <- 0:10
+  y <- 0.2 + 0.05 * x_vec
+  pred <- compute_pred(list(rbind(y, y)), x_vec, family = "beta_binomial")
+
+  result <- toxval:::compute_ecx(
+    pred,
+    proportion = 0.1,
+    type = "relative_deviation"
+  )
+
+  expect_equal(result$reference[[1]], c(0.18, 0.18))
+  expect_equal(result$reference[[2]], c(0.22, 0.22))
+  expect_equal(result$draws[[2]], c(0.4, 0.4))
+})
+
+test_that("relative deviation agrees with absolute for an unbounded family", {
+  x_vec <- 0:10
+  pred <- compute_pred(list(rbind(20 + x_vec, 10 + x_vec)), x_vec)
+
+  absolute <- toxval:::compute_ecx(pred, type = "absolute")
+  relative_deviation <- toxval:::compute_ecx(
+    pred,
+    type = "relative_deviation"
+  )
+
+  expect_identical(relative_deviation$reference, absolute$reference)
+  expect_identical(relative_deviation$draws, absolute$draws)
+})
+
+test_that("relative deviation excludes a non-positive control in both directions", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(rbind(-0.1 + 0.05 * x_vec, 0 + 0.05 * x_vec, 0.2 + 0.05 * x_vec)),
+    x_vec,
+    family = "beta"
+  )
+
+  result <- toxval:::compute_ecx(
+    pred,
+    proportion = 0.1,
+    type = "relative_deviation"
+  )
+
+  expect_equal(result$reference[[1]], c(NA, NA, 0.18))
+  expect_equal(result$reference[[2]], c(NA, NA, 0.22))
+})
+
+test_that("relative deviation can have an increasing reference above one", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(rbind(0.9 + 0.01 * x_vec, 0.9 + 0.01 * x_vec)),
+    x_vec,
+    family = "beta"
+  )
+
+  result <- toxval:::compute_ecx(
+    pred,
+    proportion = 0.5,
+    type = "relative_deviation"
+  )
+
+  expect_equal(result$reference[[2]], c(1.35, 1.35))
+  expect_identical(result$draws[[2]], c(NA_real_, NA_real_))
+
+  summary <- suppressWarnings(ecx(
+    pred,
+    proportion = 0.5,
+    type = "relative_deviation"
+  ))
+  expect_equal(summary$censored[2], 1)
+  expect_equal(summary$excluded[2], 0)
+})
+
+test_that("relative deviation accepts a proportion above one", {
+  x_vec <- 0:10
+  y <- 0.2 + 0.05 * x_vec
+  pred <- compute_pred(list(rbind(y, y)), x_vec, family = "beta")
+
+  result <- toxval:::compute_ecx(
+    pred,
+    proportion = 1.5,
+    type = "relative_deviation"
+  )
+
+  expect_equal(result$reference[[2]], c(0.5, 0.5))
+  expect_equal(result$draws[[2]], c(6, 6))
+})
+
 test_that("compute_ecx takes the upper bound from the family of each response", {
   x_vec <- 0:10
   y <- 0.2 + 0.05 * x_vec
@@ -260,15 +349,9 @@ test_that("a span of zero up to rounding error is excluded", {
   output <- suppressWarnings(nsec(pred, type = "relative"))
   expect_identical(output$ecnsec[[2]], NA_real_)
 
-  warnings <- character()
-  withCallingHandlers(
-    ecx(pred, type = "relative"),
-    warning = function(w) {
-      warnings <<- c(warnings, conditionMessage(w))
-      invokeRestart("muffleWarning")
-    }
-  )
-  expect_match(warnings, "increasing: 100.0% excluded", all = FALSE)
+  expect_no_warning(ec <- ecx(pred, type = "relative"))
+  expect_equal(ec$excluded, c(0, 1))
+  expect_true(is.finite(ec$estimate[1]))
 })
 
 # compute_nsec -----------------------------------------------------------------
@@ -481,6 +564,31 @@ test_that("compute_nsec computes the absolute ecnsec against 1 when increasing f
     c(0.16667, 0.0625, -0.07143),
     tolerance = 0.001
   )
+})
+
+test_that("relative deviation ecnsec is the inverse of its ECx reference", {
+  x_vec <- 0:10
+  pred <- compute_pred(
+    list(rbind(0.1 + 0.05 * x_vec, 0.2 + 0.05 * x_vec, 0.3 + 0.05 * x_vec)),
+    x_vec,
+    family = "beta"
+  )
+
+  nsec_rows <- toxval:::compute_nsec(
+    pred,
+    sig_val = 0.25,
+    type = "relative_deviation"
+  )
+  expect_equal(nsec_rows$ecnsec[[2]], c(1.5, 0.25, -1 / 6))
+  expect_equal(nsec_rows$ecnsec[[1]], c(-0.5, 0.25, 0.5))
+
+  references <- toxval:::ecx_reference(
+    pred$curves[[1]],
+    nsec_rows$ecnsec[[2]][2],
+    "relative_deviation",
+    upper = 1
+  )
+  expect_equal(references$increasing[2], nsec_rows$reference[2])
 })
 
 test_that("compute_nsec computes the absolute ecnsec against the control when increasing for an unbounded response", {

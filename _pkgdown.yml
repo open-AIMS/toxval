@@ -5,6 +5,27 @@ template:
 development:
   mode: auto
 
+reference:
+- title: Estimates
+  contents:
+  - ecx
+  - nsec
+  - nsec_multi
+- title: Comparing estimates
+  contents:
+  - group_contrast
+  - exceedance
+- title: Predictions and plots
+  contents:
+  - toxval_predict
+  - new_toxval_pred
+  - plot.toxval_pred
+  - toxval_params
+- title: Data and package
+  contents:
+  - oa_seep_cover
+  - toxval-package
+
 articles:
 - title: Definitions
   navbar: Definitions
@@ -18,3 +39,4 @@ articles:
   - articles/case-brms
   - articles/case-brms-multivariate
   - articles/case-drc
+  - articles/case-glm

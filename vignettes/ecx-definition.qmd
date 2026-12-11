@@ -23,8 +23,7 @@ has_drc <- requireNamespace("drc", quietly = TRUE)
 ```{r}
 #| label: helpers
 #| echo: false
-# numbers quoted in the prose are formatted here, to `digits` significant
-# figures with trailing zeros kept, so that 3.90 is not printed as 3.9
+# Keep trailing zeros in quoted significant figures.
 fmt <- function(x, digits = 3) {
   vapply(x, function(v) {
     v <- signif(v, digits)
@@ -35,22 +34,21 @@ fmt <- function(x, digits = 3) {
     formatC(round(v, d), format = "f", digits = d)
   }, character(1))
 }
-# a value from a `drc` chunk; `x` is not evaluated when `drc` is absent, and a
-# count is printed as it is
+# Do not evaluate fitted-model values when drc is absent; print counts as integers.
 fmt_drc <- function(x, digits = 3) {
   if (!has_drc) {
     return("(not computed: drc is not installed)")
   }
   if (is.integer(x)) as.character(x) else fmt(x, digits)
 }
-# `ecx()` interpolates linearly between adjacent grid values, so a crossing of
-# a monotone segment lies within one grid step of the exact value
+# `ecx()` interpolates between adjacent grid nodes, so each constructed
+# crossing lies within one grid step of its exact value.
 within_step <- function(estimate, exact, x_vec) {
   all(abs(estimate - exact) < diff(x_vec[1:2]))
 }
-# orange, blue, bluish green and vermillion; the Okabe-Ito yellow is too
-# pale against a white background for a dashed line
-cols <- unname(grDevices::palette.colors(9, "Okabe-Ito")[c(2, 6, 4, 7)])
+# orange, blue, bluish green, vermillion and sky blue; the Okabe-Ito yellow
+# is too pale against a white background for a dashed line
+cols <- unname(grDevices::palette.colors(9, "Okabe-Ito")[c(2, 6, 4, 7, 3)])
 ```
 
 ## Background
@@ -78,8 +76,10 @@ $$
 
 Under the default, `type = "absolute"`, both spans of a response that is not a
 proportion are the control, so the EC10 references are 0.9 and 1.1 times the
-control. Under `type = "direct"` there is no proportion and no span, and the
-response supplied as `reference` is used as the reference in both directions.
+control. Under `type = "relative_deviation"`, the control is the span in both
+directions for every family, so it agrees with `absolute` for a response that
+is not a proportion. Under `type = "direct"` there is no proportion or span,
+and the response supplied as `reference` is used in both directions.
 The spans of the other types are tabulated under
 [ECx definitions](#ecx-definitions). The decreasing ECx of a
 realisation is then the first concentration at which its curve passes downward
@@ -137,7 +137,7 @@ hand_pred <- function(curve, params, x_vec, family = "gaussian",
 ## ECx definitions
 
 The argument `type` sets what the effect in an ECx is a proportion of, and
-therefore the response at which the ECx is read. Its four values can give
+therefore the response at which the ECx is read. Its five values can give
 different ECx values from one curve, which we illustrate with one
 realisation of the exponential decay $y = 20 + 80\,e^{-x/2}$, evaluated over
 $0 \le x \le 6$. Its control is 100, and its lower asymptote (the limit of the
@@ -158,6 +158,7 @@ pred_exp <- hand_pred(
 
 by_type <- list(
   absolute = ecx(pred_exp, proportion = 0.5, type = "absolute"),
+  relative_deviation = ecx(pred_exp, proportion = 0.5, type = "relative_deviation"),
   relative = ecx(pred_exp, proportion = 0.5, type = "relative"),
   range = ecx(pred_exp, proportion = 0.5, type = "range"),
   direct = ecx(pred_exp, type = "direct", reference = 40)
@@ -174,25 +175,27 @@ as.data.frame(ec50_exp)
 exp_min <- 20 + 80 * exp(-3)
 exp_exact <- c(
   absolute = 2 * log(80 / 30),
+  relative_deviation = 2 * log(80 / 30),
   relative = 2 * log(2),
   range = 2 * log(80 / (100 - (100 - exp_min) / 2 - 20)),
   direct = 2 * log(4)
 )
-exp_reference <- c(50, 60, 100 - (100 - exp_min) / 2, 40)
+exp_reference <- c(50, 50, 60, 100 - (100 - exp_min) / 2, 40)
 # the decreasing span recovered from the output, NA under `direct`
 exp_span <- (ec50_exp$control - ec50_exp$reference) / ec50_exp$proportion
 stopifnot(
   identical(ec50_exp$type, names(exp_exact)),
   # the increasing row is NA under every type that has a span
-  all(vapply(by_type[c("absolute", "relative", "range")], function(r) is.na(r$estimate[2]), TRUE)),
+  all(vapply(by_type[c("absolute", "relative_deviation", "relative", "range")],
+             function(r) is.na(r$estimate[2]), TRUE)),
   within_step(ec50_exp$estimate, exp_exact, x_exp),
   isTRUE(all.equal(ec50_exp$reference, exp_reference)),
-  isTRUE(all.equal(exp_span[1:3], c(100, 80, 100 - exp_min))),
-  is.na(exp_span[4]),
+  isTRUE(all.equal(exp_span[1:4], c(100, 100, 80, 100 - exp_min))),
+  is.na(exp_span[5]),
   # the orders stated in the prose: the shortest span gives the highest
   # reference, and the highest reference is crossed first
-  identical(order(exp_span[1:3]), order(-ec50_exp$reference[1:3])),
-  identical(order(ec50_exp$estimate), c(3L, 2L, 1L, 4L))
+  identical(order(exp_span[c(1, 3, 4)]), order(-ec50_exp$reference[c(1, 3, 4)])),
+  identical(order(ec50_exp$estimate), c(4L, 3L, 1L, 2L, 5L))
 )
 ```
 
@@ -202,57 +205,17 @@ exact crossing:
 | `type` | span $S$ | reference | exact EC50 | `ecx()` |
 |---|---|---|---|---|
 | `absolute` | control to 0, 100 | 50 | $2\ln(8/3)$ = `r fmt(exp_exact[1], 4)` | `r fmt(ec50_exp$estimate[1], 4)` |
-| `relative` | control to the asymptote, 80 | 60 | $2\ln 2$ = `r fmt(exp_exact[2], 4)` | `r fmt(ec50_exp$estimate[2], 4)` |
-| `range` | control to the minimum, `r fmt(100 - exp_min, 4)` | `r fmt(exp_reference[3], 4)` | `r fmt(exp_exact[3], 4)` | `r fmt(ec50_exp$estimate[3], 4)` |
-| `direct` | none | 40, supplied | $2\ln 4$ = `r fmt(exp_exact[4], 4)` | `r fmt(ec50_exp$estimate[4], 4)` |
+| `relative_deviation` | control to 0, 100 | 50 | $2\ln(8/3)$ = `r fmt(exp_exact[2], 4)` | `r fmt(ec50_exp$estimate[2], 4)` |
+| `relative` | control to the asymptote, 80 | 60 | $2\ln 2$ = `r fmt(exp_exact[3], 4)` | `r fmt(ec50_exp$estimate[3], 4)` |
+| `range` | control to the minimum, `r fmt(100 - exp_min, 4)` | `r fmt(exp_reference[4], 4)` | `r fmt(exp_exact[4], 4)` | `r fmt(ec50_exp$estimate[4], 4)` |
+| `direct` | none | 40, supplied | $2\ln 4$ = `r fmt(exp_exact[5], 4)` | `r fmt(ec50_exp$estimate[5], 4)` |
 
 ```{r}
 #| label: fig-types
 #| echo: false
-#| fig-cap: "The curve $y = 20 + 80e^{-x/2}$ under each `type`: its control (grey dotted line), the decreasing span (double-headed arrow) to the level it is measured to (grey dotted line), the EC50 reference (dashed line) and the crossing `ecx()` returns (point, and tick on the concentration axis). `direct` has no span, and its reference is the supplied response."
+#| fig-cap: "The curve $y = 20 + 80e^{-x/2}$ under each `type`: its control (grey dotted line), the decreasing span (double-headed arrow) to the level it is measured to (grey dotted line), the EC50 reference (dashed line) and the crossing `ecx()` returns (point, and tick on the concentration axis). `absolute` and `relative_deviation` give the same reference for this decreasing response. `direct` has no span, and its reference is the supplied response."
 #| fig-width: 6.5
-#| fig-height: 5.6
-# One panel of a span figure. The arrow is drawn left of the first grid value,
-# where it cannot cross the curve. The control is labelled at the right end of
-# its line and the far level at whichever end leaves it clear of the curve,
-# each on the side the curve does not occupy (`*_adj`). The label of the crossing goes beside the point, or,
-# where the span is too short to leave room there, in the lower right corner.
-span_panel <- function(x, y, control, far, reference, estimate, col, main,
-                       labels, control_adj, far_adj, point_adj, ylim,
-                       point_corner = FALSE) {
-  width <- diff(range(x))
-  x_arrow <- min(x) - 0.08 * width
-  plot(x, y, type = "l", lwd = 2, xlim = c(min(x) - 0.17 * width, max(x)),
-       ylim = ylim, xaxt = "n", xlab = "Concentration", ylab = "Response",
-       main = main, cex.main = 0.95, font.main = 1, cex.axis = 0.8)
-  axis(1, at = pretty(x), cex.axis = 0.8)
-  abline(h = control, lty = 3, col = "grey40")
-  text(max(x), control, labels$control, adj = control_adj, cex = 0.7)
-  if (is.na(far)) {
-    text(x_arrow, (control + reference) / 2, "no span", adj = c(0, 0.5),
-         cex = 0.7)
-  } else {
-    abline(h = far, lty = 3, col = "grey40")
-    # a right-justified label goes at the right end of the line
-    far_x <- if (far_adj[1] >= 1) max(x) else x_arrow
-    text(far_x, far, labels$far, adj = far_adj, cex = 0.7)
-    arrows(x_arrow, control, x_arrow, far, code = 3, length = 0.05,
-           angle = 25, col = col, lwd = 1.5)
-    text(x_arrow - 0.05 * width, (control + far) / 2, labels$span, srt = 90,
-         cex = 0.7, col = col)
-  }
-  segments(x_arrow, reference, estimate, reference, lty = 2, col = col,
-           lwd = 1.5)
-  segments(estimate, reference, estimate, par("usr")[3], lty = 2, col = col)
-  axis(1, at = estimate, labels = FALSE, col.ticks = col, lwd.ticks = 2,
-       tcl = -0.6)
-  points(estimate, reference, pch = 19, col = col)
-  if (point_corner) {
-    text(max(x), par("usr")[3], labels$point, adj = c(1, -0.3), cex = 0.7)
-  } else {
-    text(estimate, reference, labels$point, adj = point_adj, cex = 0.7)
-  }
-}
+#| fig-height: 7.5
 # a value as it is printed in a figure label: four significant figures,
 # without the trailing zeros `fmt()` keeps for the prose
 num <- function(v) format(signif(v, 4))
@@ -262,41 +225,64 @@ exp_control <- exp_curve[1]
 exp_far <- exp_control - exp_span
 far_labels <- c(
   "0",
-  paste("asymptote", num(exp_far[2])),
-  paste("grid minimum", num(exp_far[3])),
+  "0",
+  paste("asymptote", num(exp_far[3])),
+  paste("grid minimum", num(exp_far[4])),
   ""
 )
-op <- par(mfrow = c(2, 2), mar = c(4, 4, 1.5, 0.5), mgp = c(2.2, 0.7, 0))
+width <- diff(range(x_exp))
+# Draw the span arrow left of the first grid value, where it cannot cross the
+# curve.
+x_arrow <- min(x_exp) - 0.08 * width
+op <- par(mfrow = c(3, 2), mar = c(4, 4, 1.5, 0.5), mgp = c(2.2, 0.7, 0))
 for (i in seq_len(nrow(ec50_exp))) {
-  span_panel(
-    x_exp, exp_curve, exp_control, exp_far[i], ec50_exp$reference[i],
-    ec50_exp$estimate[i], cols[i], ec50_exp$type[i],
-    labels = list(
-      control = paste("control", num(exp_control)),
-      far = far_labels[i],
-      span = if (is.na(exp_span[i])) "" else paste("S =", num(exp_span[i])),
-      point = paste0(
-        "reference ", num(ec50_exp$reference[i]),
-        if (ec50_exp$type[i] == "direct") "\n(supplied)" else "",
-        "\nEC50 ", fmt(ec50_exp$estimate[i], 3)
-      )
-    ),
-    control_adj = c(1, -0.5), far_adj = c(-0.1, -0.5),
-    point_adj = c(-0.08, -0.25), ylim = c(0, 112)
-  )
+  ref <- ec50_exp$reference[i]
+  est <- ec50_exp$estimate[i]
+  plot(x_exp, exp_curve, type = "l", lwd = 2,
+       xlim = c(min(x_exp) - 0.17 * width, max(x_exp)), ylim = c(0, 112),
+       xaxt = "n", xlab = "Concentration", ylab = "Response",
+       main = gsub("_", " ", ec50_exp$type[i]), cex.main = 0.85,
+       font.main = 1, cex.axis = 0.8)
+  axis(1, at = pretty(x_exp), cex.axis = 0.8)
+  abline(h = exp_control, lty = 3, col = "grey40")
+  text(max(x_exp), exp_control, paste("control", num(exp_control)),
+       adj = c(1, -0.5), cex = 0.7)
+  if (is.na(exp_far[i])) {
+    text(x_arrow, (exp_control + ref) / 2, "no span", adj = c(0, 0.5),
+         cex = 0.7)
+  } else {
+    abline(h = exp_far[i], lty = 3, col = "grey40")
+    text(x_arrow, exp_far[i], far_labels[i], adj = c(-0.1, -0.5), cex = 0.7)
+    arrows(x_arrow, exp_control, x_arrow, exp_far[i], code = 3, length = 0.05,
+           angle = 25, col = cols[i], lwd = 1.5)
+    text(x_arrow - 0.05 * width, (exp_control + exp_far[i]) / 2,
+         paste("S =", num(exp_span[i])), srt = 90, cex = 0.7, col = cols[i])
+  }
+  segments(x_arrow, ref, est, ref, lty = 2, col = cols[i], lwd = 1.5)
+  segments(est, ref, est, par("usr")[3], lty = 2, col = cols[i])
+  axis(1, at = est, labels = FALSE, col.ticks = cols[i], lwd.ticks = 2,
+       tcl = -0.6)
+  points(est, ref, pch = 19, col = cols[i])
+  text(est, ref, paste0(
+    "reference ", num(ref),
+    if (ec50_exp$type[i] == "direct") "\n(supplied)" else "",
+    "\nEC50 ", fmt(est, 3)
+  ), adj = c(-0.08, -0.25), cex = 0.7)
 }
 par(op)
 ```
 
 In each panel of @fig-types the arrow runs from the control of
 `r fmt(exp_control, 3)` down to the level that `type` measures to (0 under
-`absolute`, the asymptote of `r fmt(exp_far[2], 2)` under `relative`, and the
-grid minimum of `r fmt(exp_far[3], 4)` under `range`). Because the EC50
-reference is halfway along the arrow, the shortest span (under `range`) gives
-the highest reference, which is crossed first, at
-`r fmt(ec50_exp$estimate[3])`. `direct` has no span, and its supplied reference
-of `r fmt(ec50_exp$reference[4], 2)` is lower than the other three, so it is
-crossed last, at `r fmt(ec50_exp$estimate[4])`. Each value returned by `ecx()`
+`absolute` and `relative_deviation`, the asymptote of
+`r fmt(exp_far[3], 2)` under `relative`, and the grid minimum of
+`r fmt(exp_far[4], 4)` under `range`). Because the EC50 reference is halfway
+along the arrow, the shortest span (under `range`) gives the highest reference,
+which is crossed first, at `r fmt(ec50_exp$estimate[4])`. `absolute` and
+`relative_deviation` give the same EC50 because both use the control as the
+decreasing span. `direct` has no span, and its supplied reference of
+`r fmt(ec50_exp$reference[5], 2)` is lower than the other four, so it is
+crossed last, at `r fmt(ec50_exp$estimate[5])`. Each value returned by `ecx()`
 in the table agrees with the exact crossing to within one grid step of
 `r fmt(diff(x_exp[1:2]), 1)`.
 
@@ -309,6 +295,10 @@ in the table agrees with the exact crossing to within one grid step of
   falls below 0, and the equation in paragraph 50 of that guideline places no
   upper limit on the inhibition. The increasing form is described under
   [An increasing response](#an-increasing-response).
+- `relative_deviation` uses the control as the span in both directions for
+  every family. It agrees with `absolute` for this decreasing response; the
+  increasing form differs for a response on the proportion scale, as shown
+  under [An increasing response](#an-increasing-response).
 - `relative` measures from the control to the asymptote of the fitted equation
   (the lower asymptote for a decrease and the upper asymptote for an increase),
   so the effect is a proportion of the maximum achievable effect. The asymptote
@@ -329,16 +319,16 @@ in the table agrees with the exact crossing to within one grid step of
 The names `absolute` and `relative` follow Daniels et al. (2026), for whom an
 absolute ECx is a change relative to the control and a relative ECx is a
 change relative to the maximum achievable effect. Before toxval 2.0.0,
-`relative` measured to the extent of the curve, which is now `range`, so a call
-that supplies `type = "relative"` warns about its definition, whatever the
-data.
+`relative` measured to the extent of the curve, which is now `range`. The first
+call to `ecx()` or `nsec()` with `type = "relative"` in an R session warns about
+this change.
 
 ### The `proportion` and `reference` arguments
 
 Two arguments give the size of the effect: `proportion` under `absolute`,
-`relative` and `range`, and `reference` under `direct`. `proportion` accepts
-several values, each giving its own rows, and the `proportion` column of the
-result gives the value for each row. Under `type = "direct"` the value is a
+`relative_deviation`, `relative` and `range`, and `reference` under `direct`.
+`proportion` accepts several values, each giving its own rows, and the
+`proportion` column of the result gives the value for each row. Under `type = "direct"` the value is a
 response, not a proportion, so it is supplied as `reference` (also the name of
 the column that gives it). `reference` is required under `direct` and refused
 under the other types, whereas `proportion` is refused under `direct`, where the
@@ -360,8 +350,8 @@ starting point.
 
 `proportion` above 1 is refused under `relative` and `range`, since the
 reference would then be beyond the asymptote or the extent of the curve, but it
-is accepted under `absolute`. For example, the line $y = 100 - 15x$ over
-$0 \le x \le 10$ falls to −50, and its EC120 is the crossing of
+is accepted under `absolute` and `relative_deviation`. For example, the line
+$y = 100 - 15x$ over $0 \le x \le 10$ falls to −50, and its EC120 is the crossing of
 $100 - 1.2 \times 100 = -20$, at $x = 8$.
 
 ```{r}
@@ -431,38 +421,44 @@ proportion is recognised from the `brms` families `bernoulli`, `beta`,
 `zero_inflated_beta`, `zero_one_inflated_beta`, `binomial`, `beta_binomial`
 and `zero_inflated_binomial`, and from a `drc` fit whose `type` is
 `"binomial"`. A binomial family is included because `toxval_predict()`
-predicts it at one trial, on the proportion scale. To compare relative
-deviation with extra risk, we built the line $y = 0.2 + 0.08x$ twice over the
-grid above, once as a `beta` response and once as a `gaussian` one.
+predicts it at one trial, on the proportion scale. Under
+`type = "relative_deviation"`, the control is the increasing span for any
+response. This suits a binomial or beta-binomial fit whose trials are a
+normalising total rather than a ceiling on the response. To compare it with
+extra risk, we built the line $y = 0.2 + 0.08x$ once as a `beta` response and
+read both types from that prediction.
 
 ```{r}
 #| label: proportion-scale
-line_params <- data.frame(control = 0.2, slope = 0.08)
-pred_beta <- hand_pred(rise, line_params, x_inc, family = "beta")
-pred_unbounded <- hand_pred(rise, line_params, x_inc, family = "gaussian")
-extra_risk <- ecx(pred_beta, proportion = 0.1)
-relative_deviation <- ecx(pred_unbounded, proportion = 0.1)
-extra_risk[c("direction", "estimate", "control", "reference")]
-relative_deviation[c("direction", "estimate", "control", "reference")]
+pred_beta <- hand_pred(
+  rise, data.frame(control = 0.2, slope = 0.08), x_inc, family = "beta"
+)
+ec_beta <- ecx(
+  pred_beta, proportion = 0.1,
+  type = c("absolute", "relative_deviation")
+)
+ec_beta[c("direction", "type", "estimate", "control", "reference")]
 ```
 
 ```{r}
 #| label: proportion-scale-check
 #| echo: false
-share_of_possible <- 100 * (0.22 - 0.2) / (1 - 0.2)
-ratio_ec10 <- relative_deviation$estimate[2] / extra_risk$estimate[2]
-stopifnot(
-  isTRUE(all.equal(extra_risk$reference[2], 0.2 + 0.1 * 0.8)),
-  within_step(extra_risk$estimate[2], 1, x_inc),
-  isTRUE(all.equal(relative_deviation$reference[2], 0.2 * 1.1)),
-  within_step(relative_deviation$estimate[2], 0.25, x_inc)
+extra_risk <- dplyr::filter(ec_beta, type == "absolute", direction == "increasing")
+relative_deviation <- dplyr::filter(
+  ec_beta, type == "relative_deviation", direction == "increasing"
 )
-# the increasing span recovered from the output of each call
+stopifnot(
+  isTRUE(all.equal(extra_risk$reference, 0.2 + 0.1 * 0.8)),
+  within_step(extra_risk$estimate, 1, x_inc),
+  isTRUE(all.equal(relative_deviation$reference, 0.2 * 1.1)),
+  within_step(relative_deviation$estimate, 0.25, x_inc)
+)
+# the increasing span recovered from the rows of the same call
 inc_span <- c(
-  gaussian = (relative_deviation$reference[2] - relative_deviation$control[2]) /
-    relative_deviation$proportion[2],
-  beta = (extra_risk$reference[2] - extra_risk$control[2]) /
-    extra_risk$proportion[2]
+  relative_deviation = (relative_deviation$reference - relative_deviation$control) /
+    relative_deviation$proportion,
+  absolute = (extra_risk$reference - extra_risk$control) /
+    extra_risk$proportion
 )
 stopifnot(isTRUE(all.equal(unname(inc_span), c(0.2, 0.8))))
 ```
@@ -470,48 +466,64 @@ stopifnot(isTRUE(all.equal(unname(inc_span), c(0.2, 0.8))))
 ```{r}
 #| label: fig-increasing
 #| echo: false
-#| fig-cap: "The line $y = 0.2 + 0.08x$ as a response that is not a proportion (left) and as a proportion (right): its control (grey dotted line), the increasing span (double-headed arrow) to the level it is measured to (grey dotted line), the EC10 reference (dashed line) and the crossing `ecx()` returns (point, and tick on the concentration axis)."
+#| fig-cap: "The line $y = 0.2 + 0.08x$ as a `beta` response under `relative_deviation` (left) and `absolute` extra risk (right): its control (grey dotted line), the increasing span (double-headed arrow) to the level it is measured to (grey dotted line), the EC10 reference (dashed line) and the crossing `ecx()` returns (point, and tick on the concentration axis)."
 #| fig-width: 6.5
 #| fig-height: 3.6
-inc_rows <- list(gaussian = relative_deviation[2, ], beta = extra_risk[2, ])
-inc_titles <- c(gaussian = "gaussian: relative deviation",
-                beta = "beta: extra risk")
-inc_far_labels <- c(gaussian = "2 × control", beta = "upper bound")
+inc_rows <- list(relative_deviation = relative_deviation, absolute = extra_risk)
+inc_titles <- c(relative_deviation = "relative deviation", absolute = "extra risk")
+inc_far_labels <- c(relative_deviation = "2 × control", absolute = "upper bound")
+inc_curve <- pred_beta$curves[[1]][1, ]
+width <- diff(range(x_inc))
+x_arrow <- min(x_inc) - 0.08 * width
 op <- par(mfrow = c(1, 2), mar = c(4, 4, 1.5, 0.5), mgp = c(2.2, 0.7, 0))
 for (i in seq_along(inc_rows)) {
   row <- inc_rows[[i]]
-  span_panel(
-    x_inc, pred_beta$curves[[1]][1, ], row$control, row$control + inc_span[i],
-    row$reference, row$estimate, cols[i], inc_titles[i],
-    labels = list(
-      control = paste("control", num(row$control)),
-      far = paste(inc_far_labels[i], num(row$control + inc_span[i])),
-      span = paste("S =", num(inc_span[i])),
-      point = paste0("reference ", num(row$reference), "\nEC10 ",
-                     fmt(row$estimate, 3))
-    ),
-    # the curve crosses 0.4 near the arrow, so that label goes at the right
-    # end, below its line, where the curve is above it
-    control_adj = c(1, 1.5),
-    far_adj = if (i == 1) c(1, 1.5) else c(-0.1, -0.5),
-    point_adj = NULL, ylim = c(-0.1, 1.1), point_corner = TRUE
-  )
+  far <- row$control + inc_span[i]
+  plot(x_inc, inc_curve, type = "l", lwd = 2,
+       xlim = c(min(x_inc) - 0.17 * width, max(x_inc)), ylim = c(-0.1, 1.1),
+       xaxt = "n", xlab = "Concentration", ylab = "Response",
+       main = inc_titles[i], cex.main = 0.95, font.main = 1, cex.axis = 0.8)
+  axis(1, at = pretty(x_inc), cex.axis = 0.8)
+  abline(h = row$control, lty = 3, col = "grey40")
+  text(max(x_inc), row$control, paste("control", num(row$control)),
+       adj = c(1, 1.5), cex = 0.7)
+  abline(h = far, lty = 3, col = "grey40")
+  # In the relative-deviation panel the curve crosses the 0.4 level near
+  # the arrow, so label that level at the right end, below its line.
+  text(if (i == 1) max(x_inc) else x_arrow, far,
+       paste(inc_far_labels[i], num(far)),
+       adj = if (i == 1) c(1, 1.5) else c(-0.1, -0.5), cex = 0.7)
+  arrows(x_arrow, row$control, x_arrow, far, code = 3, length = 0.05,
+         angle = 25, col = cols[i], lwd = 1.5)
+  text(x_arrow - 0.05 * width, (row$control + far) / 2,
+       paste("S =", num(inc_span[i])), srt = 90, cex = 0.7, col = cols[i])
+  segments(x_arrow, row$reference, row$estimate, row$reference, lty = 2,
+           col = cols[i], lwd = 1.5)
+  segments(row$estimate, row$reference, row$estimate, par("usr")[3], lty = 2,
+           col = cols[i])
+  axis(1, at = row$estimate, labels = FALSE, col.ticks = cols[i],
+       lwd.ticks = 2, tcl = -0.6)
+  points(row$estimate, row$reference, pch = 19, col = cols[i])
+  text(max(x_inc), par("usr")[3], paste0(
+    "reference ", num(row$reference), "\nEC10 ", fmt(row$estimate, 3)
+  ), adj = c(1, -0.3), cex = 0.7)
 }
 par(op)
 ```
 
-The increasing span of the `gaussian` response runs from the control of 0.2 to
-twice the control (a span of `r fmt(inc_span[["gaussian"]], 2)`), whereas that
-of the `beta` response runs from the control to 1 (a span of
-`r fmt(inc_span[["beta"]], 2)`; @fig-increasing). As a proportion, the EC10
-reference is $0.2 + 0.1 \times 0.8$ = `r fmt(extra_risk$reference[2])`, crossed
-at `r fmt(extra_risk$estimate[2])`. As an unbounded response it is
-$0.2 \times 1.1$ = `r fmt(relative_deviation$reference[2])`, crossed at
-`r fmt(relative_deviation$estimate[2])`. Applied to this proportion, relative
-deviation sets the reference above the control by 10 per cent of the control,
-which is `r fmt(share_of_possible, 2)` per cent of the increase still possible
-(from 0.2 to 1), so its EC10 is `r fmt(ratio_ec10, 2)` times the extra-risk
-EC10.
+Under `relative_deviation`, the increasing span runs from the control of 0.2
+to twice the control (a span of `r fmt(inc_span[["relative_deviation"]], 2)`),
+whereas under `absolute` it runs from the control to 1 (a span of
+`r fmt(inc_span[["absolute"]], 2)`; @fig-increasing). Under extra risk, the EC10
+reference is $0.2 + 0.1 \times 0.8$ = `r fmt(extra_risk$reference)`, crossed at
+`r fmt(extra_risk$estimate)`. Under relative deviation it is
+$0.2 \times 1.1$ = `r fmt(relative_deviation$reference)`, crossed at
+`r fmt(relative_deviation$estimate)`. Relative deviation sets the reference
+above the control by 10 per cent of the control, which is
+`r fmt(100 * (0.22 - 0.2) / (1 - 0.2), 2)` per cent of the increase still
+possible (from 0.2 to 1), so its EC10 is
+`r fmt(relative_deviation$estimate / extra_risk$estimate, 2)` times the
+extra-risk EC10.
 
 ## A hormetic response
 
@@ -590,8 +602,8 @@ control and has no upper asymptote, so its increasing span is undefined under
 
 ```{r}
 #| label: no-ecx
-by_type$relative[c("direction", "estimate", "control", "reference")]
-by_type$range[c("direction", "estimate", "control", "reference")]
+by_type$relative[c("direction", "estimate", "control", "reference", "censored", "excluded")]
+by_type$range[c("direction", "estimate", "control", "reference", "censored", "excluded")]
 ```
 
 ```{r}
@@ -608,8 +620,8 @@ stopifnot(
 ```
 
 Under `relative` the realisation has no reference and is excluded, so the
-increasing row has no `control` or `reference`, and the call warns that all
-realisations were excluded from that row. Under `range`, however, a zero span
+increasing row has no `control` or `reference` and has `excluded = 1`. The
+other direction has an estimate, so this exclusion does not warn. Under `range`, however, a zero span
 means that the curve never departs from its control in that direction, so the
 realisation is censored instead, and the row keeps its `control`. In either
 case no realisation has an increasing ECx, so that row is returned with `NA`
@@ -625,7 +637,8 @@ crossings. A quantile that falls among such realisations is reported as the
 highest concentration, and the call warns. Under `direct`, a realisation with no
 crossing whose control is already past the reference is placed at the control
 concentration rather than above the highest. Excluded and censored
-realisations, and the warning that gives their proportion, are described in
+realisations, and the `censored` and `excluded` columns that give their shares,
+are described in
 `vignette("nsec-definition", package = "toxval")`.
 
 ## Uncertainty in the control
@@ -758,32 +771,48 @@ ecx(pred_no_asymptote, proportion = 0.5, type = "relative")
 ```
 
 How `toxval_predict()` fills the slot depends on the package used to fit the
-model.
+model. For a `brms` fit, toxval's curve is the expected response returned by
+`brms::posterior_epred()`: `mu` is the underlying mean parameter and `zi` is
+the probability of an additional structural zero.
 
 - For a `drc` fit, `toxval_predict()` takes the lower and upper limits of the
   fitted function from `fct$lowerAs()` and `fct$upperAs()` at each bootstrap
   replicate, including a limit that the equation fixes (e.g. the lower limit of
   0 in `LL.3()`).
-- For a `brmsfit`, the parameter of a non-linear formula that is an asymptote
-  cannot be read from the fit, so it is named with the `asymptote` argument of
+- For a `brmsfit`, toxval cannot identify which parameter of a non-linear
+  formula defines the asymptote, so it is named with the `asymptote` argument of
   `toxval_predict()`, which `ecx()` passes on. A parameter named in this way
   (e.g. `asymptote = c(decreasing = "bot")`) is taken for each draw on the link
-  scale and transformed to the response scale, whereas a number is taken as a
-  response value.
+  scale and transformed to the response scale. For zero-inflated Poisson,
+  negative binomial, beta, binomial and beta-binomial fits, a constant `zi`
+  makes each limit `(1 - zi)` times the limit of `mu`. For a zero-one-inflated
+  beta fit, the limit is `zoi * coi + (1 - zoi) * mu`, where `zoi` is the
+  probability of a zero or a one and `coi` the probability that such a value
+  is a one; for a `hurdle_gamma` fit, it is `(1 - hu) * mu`, where `hu` is the
+  probability of a zero. A named asymptote is refused for other families and
+  when an auxiliary parameter depends on data, because its limit is not
+  established by the named parameter. A number is taken as a limit on the
+  expected-response scale.
 - For a hand-built `toxval_pred`, the asymptote is supplied to
   `new_toxval_pred()`, as above.
 - For a fit from `bayesnec::bnec()`, `toxval_predict()` takes the lower
-  asymptote from the `bot` parameter of the equation (or 0, for an equation
-  without `bot` whose family is bounded below), and the upper asymptote as 1
-  for a proportion. Both are taken only under an identity link, and a fit with
-  any other link has no asymptote in either direction. A direction without an
-  asymptote (e.g. the increasing direction of a gaussian fit) has no span, so
-  its realisations are excluded and its estimate is `NA`.
+  asymptote from the `bot` parameter of the equation, transformed from the
+  link scale to the response scale (or 0, for an equation without `bot` whose
+  family is bounded below), and the upper asymptote as 1 for a proportion.
+  Where the formula includes an `ogl()` term, the lower asymptote includes its
+  population intercept, as the predicted curve does. For zero-inflated Poisson
+  and negative binomial fits, the lower asymptote is also multiplied by
+  `1 - zi` for each draw, matching the limit of the expected-response curve.
+  A direction without an asymptote (e.g. the increasing direction of a
+  gaussian fit) has no span, so its realisations are excluded and its estimate
+  is `NA`.
 
 Where the realisations come from several equations, as in a model average,
 each realisation is measured to the asymptote of its own equation. For a
 `bayesmanecfit`, the realisations of an equation without an asymptote are
-excluded with a warning, and the remaining equations are averaged. Because the
+excluded, and the remaining equations are averaged. One warning can name the
+equation without an asymptote; a second gives the number of affected result
+rows and names the `excluded` column. Because the
 proportion corresponds to a different response in each equation, a
 model-averaged `relative` ECx does not correspond to a single response level.
 
@@ -916,8 +945,8 @@ limit. The span from the control to that limit is therefore zero up to rounding
 error in each replicate (zero or negative in
 `r fmt_drc(n_boot - n_rounding)` of the `r fmt_drc(n_boot)`, and positive but
 below $10^{-12}$ in the other `r fmt_drc(n_rounding)`). Each of these spans
-counts as zero, so all replicates are excluded, and the call warns that they
-were.
+counts as zero, so all replicates are excluded (`excluded = 1`). The
+decreasing direction has an estimate, so the exclusion does not warn.
 
 ```{r}
 #| label: fig-ryegrass-ll4
@@ -934,32 +963,26 @@ rye_tested <- sort(unique(rye_data$conc))
 x_zero <- 0.4
 rye_x <- ifelse(rye_data$conc == 0, x_zero, rye_data$conc)
 x_log <- exp(seq(log(0.6), log(30), length.out = 300))
-rye_axis <- function() {
-  axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
-}
 ec50_col <- c(relative = "#56B4E9", absolute = "#009E73")
 # the EC50s all lie between 2.6 and 3.6, too close on the full axis to tell
 # apart, so they are drawn on an enlarged linear range
 zoom <- c(2.5, 3.8)
 x_zoom <- seq(zoom[1], zoom[2], length.out = 200)
-zoom_panel <- function(main) {
-  plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
-       ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
-       las = 1, bty = "l")
-  lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
-  mtext(main, side = 3, line = 0.3, cex = 0.8)
-}
 op <- par(no.readonly = TRUE)
 layout(matrix(c(1, 1, 2, 3), 2, byrow = TRUE), heights = c(1, 1.15))
 par(mar = c(4, 4, 1, 1))
 plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
      xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-rye_axis()
+axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
 rect(zoom[1], par("usr")[3], zoom[2], par("usr")[4], col = "#0000001A",
      border = NA)
 lines(x_log, predict(fit_ll4, newdata = data.frame(conc = x_log)), lwd = 2)
 par(mar = c(7.5, 4, 2, 1))
-zoom_panel("At the parameter estimates")
+plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
+     ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
+     las = 1, bty = "l")
+lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
+mtext("At the parameter estimates", side = 3, line = 0.3, cex = 0.8)
 abline(h = c(hand_relative$reference[1], hand_absolute$reference[1]),
        col = ec50_col, lty = 3)
 abline(v = c(hand_relative$estimate[1], hand_absolute$estimate[1]),
@@ -971,7 +994,11 @@ legend("top", inset = c(0, 1.32), xpd = NA, bty = "n", cex = 0.8, ncol = 2,
                   "reference"),
        col = c(ec50_col, "grey20", "grey20"), lty = c(1, 1, 2, 3),
        lwd = c(3, 3, 1, 1))
-zoom_panel("Bootstrap, 95% interval")
+plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
+     ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
+     las = 1, bty = "l")
+lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
+mtext("Bootstrap, 95% interval", side = 3, line = 0.3, cex = 0.8)
 abline(v = c(boot_relative$estimate[1], boot_absolute$estimate[1]),
        col = ec50_col, lwd = 2)
 abline(v = c(boot_relative$conf.low[1], boot_relative$conf.high[1]),
@@ -1036,7 +1063,7 @@ Both EC50 values are `r fmt_drc(ll3_absolute$estimate[1])`, and the
 op <- par(mar = c(4, 4, 1, 1))
 plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
      xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-rye_axis()
+axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
 rect(ll3_relative$conf.low[1], par("usr")[3], ll3_relative$conf.high[1],
      par("usr")[4], col = adjustcolor(ec50_col[["relative"]], 0.25),
      border = NA)

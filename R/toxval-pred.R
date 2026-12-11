@@ -2,7 +2,7 @@
 #'
 #' A `toxval_pred` holds realisations of one or more fitted curves (posterior
 #' draws for a Bayesian fit, parametric bootstrap replicates for a frequentist
-#' one) evaluated over a common predictor grid. It is returned by
+#' one) evaluated over a predictor grid for each curve. It is returned by
 #' [toxval_predict()] and can be passed to [ecx()] and [nsec()] in place of
 #' the fitted model.
 #'
@@ -31,31 +31,36 @@
 #' Realisation *i* is the same posterior draw or bootstrap replicate in every
 #' slot: row *i* of every matrix in `curves`, and element *i* of every element
 #' of `threshold`, `control` and `asymptote`. `new_toxval_pred()` checks that
-#' the dimensions agree with `meta$n_realisation` and `length(x_vec)`, but
-#' cannot check that the realisations themselves are aligned.
+#' the dimensions agree with `meta$n_realisation` and the corresponding grid,
+#' but cannot check that the realisations themselves are aligned.
 #'
 #' @section Metadata:
 #' `meta` must contain the following elements. Additional elements are
-#' permitted and ignored.
+#' permitted; the optional fields below have defined uses.
 #'
 #' \describe{
 #'   \item{`source_class`}{String, the class of the fitted object the
-#'     realisations came from.}
+#'     realisations came from, or `"drc_set"` for a list of `drc` fits.}
 #'   \item{`x_var`}{String, the name of the predictor variable.}
 #'   \item{`group_var`}{String naming the grouping variable. Required when
 #'     `keys` has a `group` column, and `NULL` otherwise.}
 #'   \item{`multi_var`}{Character vector of the response names of a
 #'     multivariate fit, including every level of `keys$response`. Required
 #'     when `keys` has a `response` column, and `NULL` otherwise.}
-#'   \item{`resolution`}{Whole number, the number of values in `x_vec`.}
-#'   \item{`x_range`}{Numeric of length 2, the range of `x_vec`.}
-#'   \item{`x_control`}{Number, the control concentration, at which the
-#'     control response is predicted: the lowest predictor value in the data,
-#'     unless the caller names another. It must be the first value of `x_vec`.}
+#'   \item{`resolution`}{Whole number, the number of values in `x_vec`, or
+#'     one whole number per curve for a list of grids.}
+#'   \item{`x_range`}{Numeric of length 2, the range of `x_vec`, or one
+#'     such range per curve.}
+#'   \item{`x_axis`}{`"fitted"` when an inline-transformed `bayesnec` grid
+#'     carries a `fitted_axis` attribute; `"recorded"` otherwise. Optional
+#'     for objects made before this field was introduced.}
+#'   \item{`x_control`}{The control concentration, or one number per curve.
+#'     Each number must equal the first value of its curve's grid.}
 #'   \item{`family`}{String naming the response distribution, such as the
-#'     `brms` family or the `type` of a `drc` fit, or `NULL`. A multivariate
-#'     fit whose responses differ in family gives a character vector named by
-#'     response. A binomial family is taken to be on the proportion scale.}
+#'     `brms` or `glm` family or the `type` of a `drc` fit, or `NULL`. A
+#'     multivariate fit whose responses differ in family gives a character
+#'     vector named by response. Binomial and quasibinomial families are on
+#'     the proportion scale.}
 #'   \item{`realisation`}{Either `"draws"` or `"bootstrap"`.}
 #'   \item{`n_realisation`}{Whole number, the number of realisations.}
 #'   \item{`seed`}{Whole number, the seed used to generate bootstrap
@@ -67,18 +72,57 @@
 #' A model average records them.
 #'
 #' \describe{
+#'   \item{`x_original_range`}{The unextended range of the grid when
+#'     `extrapolate` appended nodes. `type = "range"` takes its response span
+#'     over this range.}
+#'   \item{`x_original_resolution`}{The number of nodes in the unextended
+#'     grid. Present with `x_original_range` for a numeric `extrapolate` that
+#'     widens the range.}
 #'   \item{`model_weights`}{Named numeric, the weight of each model in a model
 #'     average, each between 0 and 1 and summing to 1. A model whose weight
 #'     gives it no realisation is still listed.}
 #'   \item{`draw_model`}{Character, one value per realisation, naming the model
-#'     the realisation came from. Each value is a name in `model_weights` when
-#'     that is present.}
+#'     the realisation came from. A grouped fit with separate model sets may
+#'     give one such vector per curve. Each value is a name in `model_weights`
+#'     when that is present.}
 #'   \item{`model_control`}{An unnamed list, one element per row of `keys`, of
 #'     named lists of numeric vectors. Each vector holds the control response
 #'     of one model in every draw of its own fit, including draws left out of
 #'     the average, so its length can differ from `n_realisation`. It requires
-#'     `draw_model`, and every model named there has a vector. Under
+#'     `draw_model` for that curve, and every model named there has a vector. Under
 #'     `anchor = "component"`, [nsec()] takes each model's reference from it.}
+#'   \item{`group_counts`}{Optional named non-negative whole-number observation counts for
+#'     grouped predictions passed directly to [ecx()] or [nsec()] with
+#'     `pool` other than `"none"`. Names match the levels of `keys$group`.}
+#'   \item{`observed_levels`}{Logical flag marking curves of observed levels
+#'     of a spanning group-level term. These levels default to mixture pooling.}
+#'   \item{`population_group`}{Character vector naming the population group
+#'     of each observed-level curve, in `keys` order. A population group is
+#'     first mixed over its own observed levels.}
+#'   \item{`observed_owner`}{For a model set, the one-based observed-level
+#'     index selected at each averaged draw. This preserves each equation's
+#'     level assignment when its draws are selected for model averaging.}
+#'   \item{`population_owner`}{Named list with one integer vector per
+#'     population group. Each vector selects that group's observed level at
+#'     each aligned draw. Shared level keys are paired across groups.}
+#'   \item{`draw_lengths`}{For a separately fitted bayesnec group, the full
+#'     posterior length of each fitted level, in level order. Each is at least
+#'     `n_realisation`.}
+#'   \item{`mixture_seed`}{Whole-number seed used to assign and sample draws
+#'     when separately fitted levels have different posterior lengths.}
+#'   \item{`full_parts`}{Compact metadata and posterior rows beyond
+#'     `n_realisation` for each separately fitted level. The grouped curves
+#'     already hold the aligned rows. Estimators reconstruct the full level
+#'     posteriors before pooling.}
+#'   \item{`component`}{A hurdle component selected by `which`, or a
+#'     distributional block selected by `dpar`.}
+#'   \item{`relative_unavailable`}{Logical flag for a combined hurdle curve
+#'     without a finite fitted asymptote.}
+#'   \item{`mean_curve_lower`}{Logical flag that a pooled mean curve begins
+#'     above a member's control. At that common start, a response already
+#'     beyond its reference is lower-censored rather than upper-censored.}
+#'   \item{`mean_curve_lower_groups`}{Names of the members whose control sets
+#'     that pooled curve's lower bound.}
 #' }
 #'
 #' @aliases toxval_pred
@@ -88,15 +132,21 @@
 #'   of `x_vec`.
 #' @param keys A data frame identifying the curves, one row per element of
 #'   `curves`. See Identifying curves.
-#' @param x_vec A numeric vector of at least two finite, strictly increasing
-#'   predictor values.
+#' @param x_vec A numeric vector, or an unnamed list with one vector per row
+#'   of `keys`. Each grid has at least two finite, strictly increasing
+#'   predictor values. For an inline-transformed `bayesnec` predictor, its
+#'   `fitted_axis` attribute is a list of increasing fitted-scale coordinates
+#'   (`values`) and an `inverse` mapping them to recorded concentration. The
+#'   inverse is a function for a closed form or a numeric lookup table for
+#'   another monotone transformation. Crossings are interpolated on that axis.
 #' @param meta A named list of metadata. See Metadata.
 #' @param threshold An unnamed list of numeric vectors of per-realisation
 #'   values of a threshold parameter such as an NEC, one element per row of
 #'   `keys`, or `NULL` where the model has none.
-#' @param control An unnamed list of numeric vectors of per-realisation control
-#'   responses from a separate control-only fit, one element per row of
-#'   `keys`, or `NULL`.
+#' @param control An unnamed list of numeric vectors, one per row of `keys`,
+#'   giving the control response for each realisation. When supplied, [ecx()]
+#'   and [nsec()] use it in place of the first column of `curves`. Each vector
+#'   must have `meta$n_realisation` values. Use `NULL` to read the first column.
 #' @param asymptote An unnamed list, one element per row of `keys`, of lists
 #'   of two numeric vectors of per-realisation asymptotes named `decreasing`
 #'   (the lower asymptote) and `increasing` (the upper one), or `NULL` where
@@ -152,7 +202,7 @@ new_toxval_pred <- function(
   x
 }
 
-#' Check that a toxval_pred satisfies its slot contract
+#' Check that a toxval_pred is well formed
 #'
 #' Called by `new_toxval_pred()`.
 #'
@@ -166,8 +216,53 @@ validate_toxval_pred <- function(x) {
 
   chk_meta(x$meta)
   chk_keys(x$keys, x$meta)
-  chk_x_vec(x$x_vec)
-  chk_settings(x$x_vec, x$meta)
+  if (!is.null(x$meta$group_counts)) {
+    chk_group_counts(x$meta$group_counts, x$keys)
+  }
+  chk_observed_meta(x$meta, x$keys)
+  chk_bnec_group_meta(x$meta, x$keys)
+  grids <- if (is.list(x$x_vec)) x$x_vec else rep(list(x$x_vec), nrow(x$keys))
+  if (length(grids) != nrow(x$keys)) {
+    chk::abort_chk("`x_vec` must give one grid per row of `keys`.")
+  }
+  if (!is.list(x$x_vec)) {
+    for (field in c("x_control", "resolution", "x_original_resolution")) {
+      if (!is.null(x$meta[[field]]) && length(x$meta[[field]]) != 1L) {
+        chk::abort_chk(
+          "`meta$",
+          field,
+          "` must give one value for a single grid."
+        )
+      }
+    }
+    for (field in c("x_range", "x_original_range")) {
+      if (!is.null(x$meta[[field]]) && is.list(x$meta[[field]])) {
+        chk::abort_chk(
+          "`meta$",
+          field,
+          "` must be one range for a single grid."
+        )
+      }
+    }
+  }
+  if (is.list(x$x_vec)) {
+    for (field in c("x_control", "resolution", "x_range")) {
+      if (length(x$meta[[field]]) != length(grids)) {
+        chk::abort_chk("`meta$", field, "` must give one value per curve.")
+      }
+    }
+    for (field in c("x_original_range", "x_original_resolution")) {
+      if (
+        !is.null(x$meta[[field]]) && length(x$meta[[field]]) != length(grids)
+      ) {
+        chk::abort_chk("`meta$", field, "` must give one value per curve.")
+      }
+    }
+  }
+  for (i in seq_along(grids)) {
+    chk_x_vec(grids[[i]])
+    chk_settings(grids[[i]], curve_meta(x$meta, i))
+  }
   chk_curves(x$curves, x$keys, x$x_vec, x$meta)
   if (!is.null(x$threshold)) {
     chk_aligned_list(x$threshold, "threshold", x$keys, x$meta)
@@ -183,6 +278,177 @@ validate_toxval_pred <- function(x) {
   }
 
   invisible(x)
+}
+
+#' Check metadata used by grouped bayesnec estimators
+#' @param meta Prediction metadata.
+#' @param keys Prediction curve keys.
+#' @return `meta`, invisibly, if its optional fields agree.
+#' @noRd
+chk_bnec_group_meta <- function(meta, keys) {
+  if (!is.null(meta$draw_lengths)) {
+    value <- meta$draw_lengths
+    groups <- if (is.null(meta$population_group)) {
+      nrow(keys)
+    } else {
+      length(unique(meta$population_group))
+    }
+    if (
+      !is.numeric(value) ||
+        length(value) != groups ||
+        anyNA(value) ||
+        any(value != as.integer(value)) ||
+        any(value < meta$n_realisation)
+    ) {
+      chk::abort_chk(
+        "`meta$draw_lengths` must give one full posterior length per fitted level."
+      )
+    }
+  }
+  if (!is.null(meta$mixture_seed)) {
+    chk::chk_whole_number(meta$mixture_seed, x_name = "`meta$mixture_seed`")
+  }
+  if (!is.null(meta$full_parts)) {
+    if (
+      is.null(meta$draw_lengths) ||
+        !is.list(meta$full_parts) ||
+        length(meta$full_parts) != length(meta$draw_lengths)
+    ) {
+      chk::abort_chk(
+        "`meta$full_parts` must give one compact part per full posterior length."
+      )
+    }
+    for (i in seq_along(meta$full_parts)) {
+      part <- meta$full_parts[[i]]
+      if (
+        !is.list(part) ||
+          !is.numeric(part$indices) ||
+          !is.list(part$curves) ||
+          length(part$curves) != length(part$indices) ||
+          any(
+            vapply(part$curves, nrow, integer(1)) !=
+              meta$draw_lengths[i] - meta$n_realisation
+          )
+      ) {
+        chk::abort_chk(
+          "`meta$full_parts` must store only the unaligned posterior rows."
+        )
+      }
+    }
+  }
+  if (!is.null(meta$component)) {
+    chk::chk_string(meta$component, x_name = "`meta$component`")
+    chk::chk_subset(
+      meta$component,
+      c("combined", "growth", "survival", "mu", "hu", "zi"),
+      x_name = "`meta$component`"
+    )
+  }
+  for (field in c("relative_unavailable", "mean_curve_lower")) {
+    if (!is.null(meta[[field]])) {
+      chk::chk_flag(meta[[field]], x_name = paste0("`meta$", field, "`"))
+    }
+  }
+  if (!is.null(meta$mean_curve_lower_groups)) {
+    value <- meta$mean_curve_lower_groups
+    if (
+      !is.character(value) ||
+        anyNA(value) ||
+        any(!nzchar(value)) ||
+        anyDuplicated(value)
+    ) {
+      chk::abort_chk(
+        "`meta$mean_curve_lower_groups` must name distinct fitted levels."
+      )
+    }
+  }
+  invisible(meta)
+}
+
+#' Check optional observed-level metadata against the prediction keys
+#' @param meta Prediction metadata.
+#' @param keys The curve keys.
+#' @return `meta`, invisibly, if its observed-level fields align.
+#' @noRd
+chk_observed_meta <- function(meta, keys) {
+  if (!is.null(meta$observed_levels)) {
+    chk::chk_flag(meta$observed_levels, x_name = "`meta$observed_levels`")
+  }
+  if (!is.null(meta$population_group)) {
+    if (
+      !is.character(meta$population_group) ||
+        length(meta$population_group) != nrow(keys) ||
+        anyNA(meta$population_group) ||
+        any(!nzchar(meta$population_group))
+    ) {
+      chk::abort_chk(
+        "`meta$population_group` must name one population group per curve."
+      )
+    }
+  }
+  if (!is.null(meta$observed_owner)) {
+    owner <- meta$observed_owner
+    if (
+      !is.numeric(owner) ||
+        length(owner) != meta$n_realisation ||
+        anyNA(owner) ||
+        any(owner != as.integer(owner)) ||
+        any(owner < 1L | owner > nrow(keys))
+    ) {
+      chk::abort_chk(
+        "`meta$observed_owner` must index an observed level at each draw."
+      )
+    }
+  }
+  if (!is.null(meta$population_owner)) {
+    groups <- unique(meta$population_group)
+    owners <- meta$population_owner
+    if (
+      is.null(groups) || !is.list(owners) || !identical(names(owners), groups)
+    ) {
+      chk::abort_chk(
+        "`meta$population_owner` must have one element per population group."
+      )
+    }
+    for (group in groups) {
+      owner <- owners[[group]]
+      n_level <- sum(meta$population_group == group)
+      if (
+        !is.numeric(owner) ||
+          length(owner) != meta$n_realisation ||
+          anyNA(owner) ||
+          any(owner != as.integer(owner)) ||
+          any(owner < 1L | owner > n_level)
+      ) {
+        chk::abort_chk(
+          "`meta$population_owner` must index each group's levels at every draw."
+        )
+      }
+    }
+  }
+  invisible(meta)
+}
+
+#' The grid and metadata for one prediction curve
+#' @noRd
+curve_grid <- function(pred, i) {
+  if (is.list(pred$x_vec)) pred$x_vec[[i]] else pred$x_vec
+}
+
+#' Read the per-curve entries of prediction metadata
+#' @param meta Prediction metadata.
+#' @param i Curve index.
+#' @return A metadata list with scalar grid settings for curve `i`.
+#' @noRd
+curve_meta <- function(meta, i) {
+  out <- meta
+  for (field in c("x_control", "resolution", "x_original_resolution")) {
+    if (length(meta[[field]]) > 1L) out[[field]] <- meta[[field]][i]
+  }
+  for (field in c("x_range", "x_original_range")) {
+    if (is.list(meta[[field]])) out[[field]] <- meta[[field]][[i]]
+  }
+  out
 }
 
 #' @noRd
@@ -220,17 +486,78 @@ chk_meta <- function(meta) {
     chk::chk_unique(meta$multi_var, x_name = "`meta$multi_var`")
   }
 
-  chk::chk_whole_number(meta$resolution, x_name = "`meta$resolution`")
-  chk::chk_gt(meta$resolution, 1, x_name = "`meta$resolution`")
+  if (
+    !is.numeric(meta$resolution) ||
+      anyNA(meta$resolution) ||
+      any(meta$resolution <= 1) ||
+      any(meta$resolution != as.integer(meta$resolution))
+  ) {
+    chk::abort_chk("`meta$resolution` must contain whole numbers above 1.")
+  }
 
-  chk::chk_numeric(meta$x_range, x_name = "`meta$x_range`")
-  chk::chk_length(meta$x_range, 2L, x_name = "`meta$x_range`")
-  chk::chk_not_any_na(meta$x_range, x_name = "`meta$x_range`")
-  chk::chk_sorted(meta$x_range, x_name = "`meta$x_range`")
+  ranges <- if (is.list(meta$x_range)) meta$x_range else list(meta$x_range)
+  for (range in ranges) {
+    chk::chk_numeric(range, x_name = "`meta$x_range`")
+    chk::chk_length(range, 2L, x_name = "`meta$x_range`")
+    chk::chk_not_any_na(range, x_name = "`meta$x_range`")
+    chk::chk_sorted(range, x_name = "`meta$x_range`")
+  }
+  if (!is.null(meta$x_original_range)) {
+    originals <- if (is.list(meta$x_original_range)) {
+      meta$x_original_range
+    } else {
+      list(meta$x_original_range)
+    }
+    for (range in originals) {
+      if (
+        !is.numeric(range) ||
+          length(range) != 2L ||
+          any(!is.finite(range)) ||
+          range[1] >= range[2]
+      ) {
+        chk::abort_chk(
+          "`meta$x_original_range` must contain finite increasing ranges."
+        )
+      }
+    }
+    if (
+      !is.numeric(meta$x_original_resolution) ||
+        anyNA(meta$x_original_resolution) ||
+        any(meta$x_original_resolution <= 1) ||
+        any(
+          meta$x_original_resolution != as.integer(meta$x_original_resolution)
+        )
+    ) {
+      chk::abort_chk(
+        "`meta$x_original_resolution` must contain numbers above 1."
+      )
+    }
+  } else if (!is.null(meta$x_original_resolution)) {
+    chk::abort_chk(
+      "`meta$x_original_resolution` requires `meta$x_original_range`."
+    )
+  }
 
-  chk::chk_number(meta$x_control, x_name = "`meta$x_control`")
-  if (!is.finite(meta$x_control)) {
-    chk::abort_chk("`meta$x_control` must be finite.")
+  if (!is.null(meta$x_axis)) {
+    chk::chk_string(meta$x_axis, x_name = "`meta$x_axis`")
+    chk::chk_subset(
+      meta$x_axis,
+      c("recorded", "fitted"),
+      x_name = "`meta$x_axis`"
+    )
+  }
+  if (
+    !is.numeric(meta$x_control) ||
+      !length(meta$x_control) ||
+      any(!is.finite(meta$x_control))
+  ) {
+    chk::abort_chk(
+      if (length(meta$x_control) == 1L) {
+        "`meta$x_control` must be finite."
+      } else {
+        "`meta$x_control` must contain finite numbers."
+      }
+    )
   }
 
   if (!is.null(meta$family)) {
@@ -265,6 +592,34 @@ chk_meta <- function(meta) {
   invisible(meta)
 }
 
+#' Check observation counts against the grouped prediction keys
+#' @param counts Named counts of fitted observations.
+#' @param keys The prediction keys.
+#' @return `counts`, invisibly if valid.
+#' @noRd
+chk_group_counts <- function(counts, keys) {
+  if (!"group" %in% names(keys)) {
+    chk::abort_chk("`meta$group_counts` requires grouped `keys`.")
+  }
+  chk::chk_numeric(counts, x_name = "`meta$group_counts`")
+  chk::chk_not_any_na(counts, x_name = "`meta$group_counts`")
+  chk::chk_named(counts, x_name = "`meta$group_counts`")
+  chk::chk_unique(names(counts), x_name = "names of `meta$group_counts`")
+  groups <- unique(as.character(keys$group))
+  if (
+    length(counts) != length(groups) ||
+      !setequal(names(counts), groups) ||
+      any(!is.finite(counts)) ||
+      any(counts < 0) ||
+      any(counts != floor(counts))
+  ) {
+    chk::abort_chk(
+      "`meta$group_counts` must give one non-negative whole-number count for each group in `keys`."
+    )
+  }
+  invisible(counts)
+}
+
 #' @noRd
 chk_model_weights <- function(model_weights) {
   x_name <- "`meta$model_weights`"
@@ -290,6 +645,15 @@ chk_model_weights <- function(model_weights) {
 
 #' @noRd
 chk_draw_model <- function(draw_model, meta) {
+  if (is.list(draw_model)) {
+    if (length(draw_model) != length(meta$x_control)) {
+      chk::abort_chk("`meta$draw_model` must give one vector per curve.")
+    }
+    for (value in draw_model) {
+      chk_draw_model(value, meta)
+    }
+    return(invisible(draw_model))
+  }
   x_name <- "`meta$draw_model`"
   chk::chk_character(draw_model, x_name = x_name)
   chk::chk_not_any_na(draw_model, x_name = x_name)
@@ -319,7 +683,12 @@ chk_model_control <- function(model_control, keys, meta) {
     nm <- element_name("meta$model_control", i)
     chk::chk_list(model_control[[i]], x_name = nm)
     chk::chk_named(model_control[[i]], x_name = nm)
-    unknown <- setdiff(meta$draw_model, names(model_control[[i]]))
+    drawn <- if (is.list(meta$draw_model)) {
+      meta$draw_model[[i]]
+    } else {
+      meta$draw_model
+    }
+    unknown <- setdiff(drawn, names(model_control[[i]]))
     if (length(unknown) > 0) {
       chk::abort_chk(
         nm,
@@ -465,11 +834,73 @@ chk_x_vec <- function(x_vec) {
   # rather than an error
   chk::chk_sorted(x_vec, x_name = "`x_vec`")
   chk::chk_unique(x_vec, x_name = "`x_vec`")
+  axis <- attr(x_vec, "fitted_axis")
+  if (!is.null(axis)) {
+    if (
+      !is.list(axis) || !identical(sort(names(axis)), c("inverse", "values"))
+    ) {
+      chk::abort_chk(
+        "The `fitted_axis` attribute of `x_vec` must have `values` and `inverse`."
+      )
+    }
+    values <- axis$values
+    if (
+      !is.numeric(values) ||
+        length(values) != length(x_vec) ||
+        any(!is.finite(values)) ||
+        any(diff(values) <= 0)
+    ) {
+      chk::abort_chk(
+        "`fitted_axis$values` must be finite, increasing and aligned with `x_vec`."
+      )
+    }
+    inverse <- axis$inverse
+    if (!is.function(inverse)) {
+      if (
+        !is.list(inverse) ||
+          !identical(sort(names(inverse)), c("recorded", "values")) ||
+          !is.numeric(inverse$values) ||
+          !is.numeric(inverse$recorded) ||
+          length(inverse$values) != length(inverse$recorded) ||
+          length(inverse$values) < 2L ||
+          any(!is.finite(inverse$values)) ||
+          any(!is.finite(inverse$recorded)) ||
+          any(diff(inverse$values) <= 0) ||
+          any(diff(inverse$recorded) <= 0)
+      ) {
+        chk::abort_chk(
+          "`fitted_axis$inverse` must be a function or an increasing numeric lookup table."
+        )
+      }
+    }
+    mapped <- bnec_axis_inverse(axis, values)
+    tolerance <- 1e-8 * pmax(abs(x_vec), 1e-4 * max(abs(x_vec)))
+    if (
+      length(mapped) != length(x_vec) ||
+        any(!is.finite(mapped)) ||
+        any(abs(mapped - as.numeric(x_vec)) > tolerance)
+    ) {
+      chk::abort_chk(
+        "`fitted_axis$inverse` must reproduce `x_vec` within relative tolerance."
+      )
+    }
+  }
   invisible(x_vec)
 }
 
 #' @noRd
 chk_settings <- function(x_vec, meta) {
+  axis <- attr(x_vec, "fitted_axis")
+  if (identical(meta$x_axis, "fitted") && is.null(axis)) {
+    chk::abort_chk(
+      "`meta$x_axis = 'fitted'` requires the `fitted_axis` attribute of `x_vec`."
+    )
+  }
+  if (!is.null(axis) && !identical(meta$x_axis, "fitted")) {
+    chk::abort_chk(
+      "A `fitted_axis` attribute requires `meta$x_axis = 'fitted'`."
+    )
+  }
   # `resolution` and `x_range` are the settings the grid was built from and are
   # reported as such, so an object where they disagree with `x_vec` describes
   # itself wrongly. The compute functions read the control from the first grid
@@ -495,6 +926,17 @@ chk_settings <- function(x_vec, meta) {
       " to ",
       format(meta$x_range[2]),
       "."
+    )
+  }
+  if (
+    !is.null(meta$x_original_range) &&
+      (!isTRUE(all.equal(meta$x_original_range[1], x_vec[1])) ||
+        meta$x_original_range[2] >= max(x_vec) ||
+        !any(x_vec == meta$x_original_range[2]) ||
+        meta$x_original_resolution != sum(x_vec <= meta$x_original_range[2]))
+  ) {
+    chk::abort_chk(
+      "`meta$x_original_range` must start at the control and end at a grid node below the extended limit."
     )
   }
   if (meta$resolution != length(x_vec)) {
@@ -528,11 +970,12 @@ chk_curves <- function(curves, keys, x_vec, meta) {
         "."
       )
     }
-    if (ncol(curves[[i]]) != length(x_vec)) {
+    grid <- if (is.list(x_vec)) x_vec[[i]] else x_vec
+    if (ncol(curves[[i]]) != length(grid)) {
       chk::abort_chk(
         nm,
         " must have ",
-        length(x_vec),
+        length(grid),
         " columns to match `x_vec`, not ",
         ncol(curves[[i]]),
         "."
@@ -626,6 +1069,8 @@ element_name <- function(arg, i) {
 #' @noRd
 print.toxval_pred <- function(x, ...) {
   meta <- x$meta
+  grids <- if (is.list(x$x_vec)) x$x_vec else list(x$x_vec)
+  bounds <- range(unlist(grids, use.names = FALSE))
   cat("<toxval_pred> ", meta$source_class, "\n", sep = "")
   cat(
     "  realisations: ",
@@ -639,11 +1084,15 @@ print.toxval_pred <- function(x, ...) {
     "  grid:         ",
     meta$x_var,
     ", ",
-    length(x$x_vec),
+    if (length(grids) == 1L) {
+      length(grids[[1]])
+    } else {
+      paste(range(lengths(grids)), collapse = " to ")
+    },
     " values from ",
-    format(min(x$x_vec)),
+    format(bounds[1]),
     " to ",
-    format(max(x$x_vec)),
+    format(bounds[2]),
     "\n",
     sep = ""
   )

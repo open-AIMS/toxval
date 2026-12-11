@@ -1,8 +1,8 @@
 ## Stored fit for the article vignettes/articles/case-brms-multivariate.qmd
 ##
-## The data are from Luter et al., "Molecular responses to 1-methylnaphthalene
-## in Acropora millepora larvae", which is in review. Everything this
-## script writes goes to vignettes/articles/.
+## The data are from Luter et al. (2027, Marine Pollution Bulletin,
+## doi:10.1016/j.marpolbul.2026.120580). Everything this script writes goes to
+## vignettes/articles/.
 ##
 ## Run from the package root, with toxval installed from this repository:
 ##   Rscript data-raw/fit_multivariate.R
@@ -257,8 +257,8 @@ provenance <- list(
     "fit3k_bb_DRomicsGenes_poly_iter1000.RData; lprior and lp__ set to NA"
   ),
   data_source = paste(
-    "Luter et al., Molecular responses to 1-methylnaphthalene in Acropora",
-    "millepora larvae (in review); analysis folder files",
+    "Luter et al. (2027), Marine Pollution Bulletin,",
+    "doi:10.1016/j.marpolbul.2026.120580; analysis folder files",
     paste(inputs[1:3], collapse = ", ")
   ),
   model_source = paste(

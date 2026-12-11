@@ -1,12 +1,12 @@
-## Fits the bayesnec model set used by vignettes/articles/case-bayesnec.qmd and
-## stores it in vignettes/articles/fits/, so that the article renders without a
-## Stan toolchain and without the time it takes to sample.
+## Fits the bayesnec models used by vignettes/articles/case-bayesnec.qmd and
+## stores them in vignettes/articles/fits/, so that the article renders without
+## a Stan toolchain and without the time it takes to sample.
 ##
 ## Run from the package root:
 ##
 ##   Rscript data-raw/vignette_fits_bayesnec.R
 ##
-## The example is the ametryn series of `bayesnec::herbicide`, fitted with the
+## The first example is the ametryn series of `bayesnec::herbicide`, fitted with the
 ## `decline` set of equations on `log(concentration)` by the call below, with
 ## `seed = 17`, `adapt_delta = 0.99` and `max_treedepth = 12`. Two further
 ## choices are made:
@@ -18,11 +18,14 @@
 ## - the Stan backend is left at `brms`'s default, `rstan`, so that the script
 ##   needs no package outside toxval's Suggests.
 ##
-## The single-equation fit the article uses is `ecx4param`, the equation with
-## the highest weight, pulled out of this set with `bayesnec::pull_out()` at
-## render time. It is not stored separately.
+## The single-equation fit the article uses is `ecx4param`, pulled out of this
+## set with `bayesnec::pull_out()` at render time. It is not stored separately.
 ##
-## The stored file is `list(fit, provenance)`, saved with `compress = "xz"`,
+## The second example fits `nechorme` to lettuce shoot biomass from
+## `bayesnec`'s hormesis data, using `log(conc + 0.1)` to include the control.
+## It uses the same seed, thinning and sampler control as the ametryn fit.
+##
+## Each stored file is `list(fit, provenance)`, saved with `compress = "xz"`,
 ## following `bayesnec/vignettes/precompile.R` and `fit_store.R`.
 
 seed <- 17
@@ -164,4 +167,83 @@ message(sprintf(
   out_file,
   file.size(out_file) / 1024^2,
   fit_seconds
+))
+
+# The fitted predictor is log(conc + 0.1), so the offset includes the control.
+lettuce <- utils::read.csv(system.file(
+  "extdata",
+  "hormesis_lettuce_1993.csv",
+  package = "bayesnec"
+))
+hormesis_seed <- 17
+set.seed(hormesis_seed)
+started <- proc.time()[["elapsed"]]
+hormesis_fit <- bayesnec::bnec(
+  weight ~ crf(log(conc + 0.1), model = "nechorme"),
+  data = lettuce,
+  family = stats::gaussian(),
+  chains = 4,
+  iter = 10000,
+  warmup = 8000,
+  thin = 4,
+  seed = hormesis_seed,
+  control = list(adapt_delta = 0.99, max_treedepth = 12)
+)
+hormesis_seconds <- proc.time()[["elapsed"]] - started
+hormesis_sampling <- bayesnec::check_sampling(
+  hormesis_fit,
+  divergence_cutoff = 0
+)
+stopifnot(!any(hormesis_sampling$failed))
+
+hormesis_before <- hormesis_fit$fit
+hormesis_fit$fit$fit <- drop_warmup(hormesis_fit$fit$fit)
+hormesis_fit$fit$fit@stanmodel <- methods::new("stanmodel")
+stopifnot(
+  identical(
+    as.matrix(brms::as_draws_matrix(hormesis_before)),
+    as.matrix(brms::as_draws_matrix(hormesis_fit$fit))
+  ),
+  identical(
+    brms::nuts_params(hormesis_before),
+    brms::nuts_params(hormesis_fit$fit)
+  ),
+  identical(
+    hormesis_sampling,
+    bayesnec::check_sampling(hormesis_fit, divergence_cutoff = 0)
+  )
+)
+
+hormesis_provenance <- list(
+  seed = hormesis_seed,
+  fitted_on = Sys.time(),
+  fit_seconds = hormesis_seconds,
+  r_version = R.version.string,
+  packages = package_versions,
+  backend = "rstan",
+  toxval_commit = toxval_commit,
+  data = "bayesnec/extdata/hormesis_lettuce_1993.csv",
+  formula = "weight ~ crf(log(conc + 0.1), model = \"nechorme\")",
+  settings = list(
+    model = "nechorme",
+    family = "gaussian(identity)",
+    iter = 10000,
+    warmup = 8000,
+    chains = 4,
+    thin = 4,
+    control = list(adapt_delta = 0.99, max_treedepth = 12)
+  ),
+  sampling = hormesis_sampling
+)
+hormesis_file <- file.path(out_dir, "bayesnec_lettuce_nechorme.rds")
+saveRDS(
+  list(fit = hormesis_fit, provenance = hormesis_provenance),
+  hormesis_file,
+  compress = "xz"
+)
+message(sprintf(
+  "wrote %s (%.2f MB) after %.0f s of fitting",
+  hormesis_file,
+  file.size(hormesis_file) / 1024^2,
+  hormesis_seconds
 ))

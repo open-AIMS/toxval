@@ -12,9 +12,11 @@ ecx(
   reference = NULL,
   x_var = NULL,
   group_var = NULL,
+  pool = "none",
   resolution = 500,
   x_range = NULL,
-  x_control = NULL,
+  x_control = "own",
+  extrapolate = FALSE,
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975),
   xform = identity,
@@ -26,18 +28,21 @@ ecx(
 )
 }
 \arguments{
-\item{object}{A model fitted with brms, drc or bayesnec, or a \link{toxval_pred}
-object.}
+\item{object}{A model fitted with brms, drc, glm or bayesnec, or a
+\link{toxval_pred} object.}
 
 \item{...}{Additional arguments passed to \code{\link[=toxval_predict]{toxval_predict()}}, such as
-\code{n_boot} and \code{seed} for a \code{drc} fit, or \code{asymptote} for a \code{brmsfit}.}
+\code{n_boot} and \code{seed} for a \code{drc} or \code{glm} fit, \code{asymptote} for a \code{brmsfit},
+\code{which} for a \code{bayesnechurdlefit}, or \code{dpar} for a two-part \code{bayesnecfit}.}
 
 \item{proportion}{A numeric vector of effects, as proportions of the span
 named by \code{type}; 0.1 is the EC10. Each value gives its own rows. Not
 supplied under \code{type = "direct"}.}
 
-\item{type}{One of \code{"absolute"}, \code{"relative"}, \code{"range"} or \code{"direct"}. See
-Details.}
+\item{type}{One or more distinct values from \code{"absolute"},
+\code{"relative_deviation"}, \code{"relative"}, \code{"range"} and \code{"direct"}.
+Each value gives its own rows, in the order
+supplied. \code{"direct"} must be supplied alone. See Details.}
 
 \item{reference}{A number, the response value whose crossing is sought under
 \code{type = "direct"}. Supplied only under \code{"direct"}.}
@@ -47,18 +52,53 @@ where the class of \code{object} records which of its variables is the
 predictor. Each method states whether it accepts \code{NULL}.}
 
 \item{group_var}{A string naming the grouping variable in \code{object}, or \code{NULL}
-for a single curve.}
+for its default curve or mixture of observed levels.}
+
+\item{pool}{One of \code{"none"}, \code{"mixture"}, \code{"mean_estimate"} or
+\code{"mean_curve"}. \code{"none"} is the default for population groups; an
+observed level of a spanning group-level term defaults to \code{"mixture"}.
+A population-level \code{group_var} first mixes the observed levels within
+each population group, then applies the requested \code{pool} across groups.
+A method other than \code{"none"} requires fitted groups or observed levels.
+Supported grouped inputs are a \code{brmsfit},
+\code{drc}, \code{glm} or \code{bayesnec} fit, a list of \code{drc} fits, or a \link{toxval_pred}.
+Groups are weighted by their number of
+fitted observations. A prediction object made by \code{\link[=toxval_predict]{toxval_predict()}}
+includes these counts; a custom \code{toxval_pred} needs named counts in
+\code{meta$group_counts}. See \code{\link[=ecx]{ecx()}} and \code{\link[=nsec]{nsec()}} for the estimands.}
 
 \item{resolution}{A whole number giving the number of predictor values to
-evaluate the curve at. Larger values estimate a metric more precisely.}
+evaluate the curve at. Larger values estimate a metric more precisely. For
+a \code{bayesnec} fit with an inline transformation in \code{crf()}, these values are
+evenly spaced on the fitted predictor scale and inverted to recorded
+concentrations when both transformed endpoints are finite; otherwise
+they are evenly spaced on the recorded scale.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
-first value must equal the control concentration.}
+first value must equal the control concentration. With \code{x_control = "own"}
+and different controls across groups, it must equal the lowest group
+control; each group still starts at its own control and uses the supplied
+upper value.}
 
-\item{x_control}{A number, the control concentration, at which the control
-response is predicted and the grid starts, or \code{NULL} for the lowest
-predictor value in the data. A value outside the range of the data warns.}
+\item{x_control}{\code{"own"} (the default, also selected by \code{NULL}) starts each
+curve at its own lowest observed concentration, or at the control
+recorded when a \code{bayesnec} fit was made. \code{"shared"} starts every curve
+at the lowest of those controls. A finite number sets one control
+concentration for all curves. An observed level under \code{"own"} ends at
+its own highest tested concentration; a population group retains the
+fit's highest concentration. A shared or numeric control without an
+observation in a group warns and names that group. A control outside
+the data range also warns.}
+
+\item{extrapolate}{\code{FALSE} (the default), a finite upper limit, or a finite
+lower and upper pair on the recorded predictor scale. Nodes are appended
+beyond the original grid at its spacing, with the limit as the last node.
+The search starts at the control, so a lower limit below it has no effect.
+A limit below the upper end is refused; one equal to it leaves the grid
+unchanged. For an inline
+transformed \code{bayesnec} predictor, nodes are appended on the fitted scale.
+Supply this only with a fitted model; a \link{toxval_pred} already has a grid.}
 
 \item{draws}{A flag. If \code{TRUE}, a \code{draws} list column holds the
 per-realisation values of each row.}
@@ -84,22 +124,32 @@ directions are now always estimated, so these are ignored.}
 gives one estimate per level.}
 }
 \value{
-A \code{toxval} tibble with one row per curve, proportion and direction,
-and the columns:
+A \code{toxval} tibble with one row per curve, type, proportion and
+direction, and the columns:
 \itemize{
 \item \code{metric}: \code{"ecx"}.
 \item \code{direction}: \code{"decreasing"} or \code{"increasing"}.
-\item \code{group}: the level of \code{group_var}, where it is supplied.
+\item \code{group}: a fitted group or observed level, or \code{"pooled"} when several
+are pooled. A pooled one-level group retains its level.
 \item \code{response}: the response of a multivariate fit.
 \item \code{estimate}, \code{conf.low}, \code{conf.high}: the ECx, as the \code{prob_vals}
 quantiles of the realisations, after \code{xform}.
 \item \code{proportion}, \code{type}: the arguments of the call. \code{proportion} is \code{NA}
 under \code{type = "direct"}.
+\item \code{pool}: the selected method, \code{"none"} by default except for observed
+levels, which use \code{"mixture"}.
 \item \code{control}: the predicted response at the control concentration, or
 \code{NA} under \code{type = "direct"}.
 \item \code{reference}: the response whose crossing is the ECx.
 \item \code{asymptote}: the asymptote the span is measured to, or \code{NA} unless \code{type}
 is \code{"relative"}.
+\item \code{censored}: the share of realisations assigned \code{Inf} (or \code{-Inf} after a
+decreasing \code{xform}) because they do not reach a defined reference in the
+evaluated range, or have no span under \code{"range"}. A realisation placed at
+\code{x_control} is not censored.
+\item \code{excluded}: the share of realisations assigned \code{NA} because their
+control is non-finite or their reference is undefined, for example from
+a non-positive control or missing asymptote.
 \item \code{draws}: where \code{draws = TRUE}, a tibble per row of \code{.draw} and
 \code{value.draw}, the ECx of each realisation, after \code{xform}. A realisation
 that does not reach the reference is \code{Inf}, or \code{-Inf} where \code{xform} is
@@ -120,25 +170,71 @@ The model is evaluated over a grid of concentrations once per realisation,
 by \code{\link[=toxval_predict]{toxval_predict()}}: once per posterior draw for a Bayesian fit, and once
 per parametric bootstrap replicate for a frequentist one. The ECx is found
 for each realisation and the realisations are summarised by \code{prob_vals}.
+For an inline-transformed \code{bayesnec} predictor, the grid is even on the
+fitted scale and each crossing is interpolated there, then returned on the
+recorded scale before \code{xform} is applied.
+A list of \code{drc} fits to the same data gives a model average whose
+bootstrap realisations are allocated by AIC weight; see \code{\link[=toxval_predict]{toxval_predict()}}.
+With \code{group_var}, \code{pool = "none"} keeps one row per fitted group.
+\code{"mixture"} selects one fitted group's ECx at each posterior draw or
+bootstrap replicate, using the same draw number across all group curves.
+The selection follows each group's observation count. It estimates the ECx
+of a group drawn from those fitted and includes variation between groups.
+For a single fit, this combines its groups, not model equations. A list of
+\code{drc} fits is model averaged before its groups are pooled.
+In a \code{bayesnecgroupfit}, levels fitted separately are paired by draw index
+for \code{"mean_estimate"}. If their posterior lengths differ, \code{"mixture"}
+samples from the full posterior of each level.
+A spanning group-level term gives one curve per observed level. These
+levels use \code{"mixture"} by default, and \code{pool = "none"} reports each level.
+A population-level \code{group_var} mixes the observed levels within each group;
+its default \code{pool = "none"} returns one row per population group. Another
+\code{pool} then combines those group mixtures.
+\code{"mean_estimate"} takes the observation-weighted mean of the groups' ECx
+values within each realisation, after \code{xform}, and estimates the average
+ECx. If any group is censored, that realisation is censored.
+\code{"mean_curve"} averages the group curves on the response scale, including their controls
+and, for \code{type = "relative"}, their asymptotes, before finding the ECx.
+For a fit with observed levels, each level is predicted on the common grid.
+For a supplied \code{toxval_pred} with differing grids, curves are interpolated
+onto their overlap.
+It estimates the ECx of the average curve. Each method uses the original
+grid for a \code{"range"} span and searches to \code{extrapolate} when supplied.
 
 Each realisation is searched for both a decreasing and an increasing
 crossing, and each direction is a row of the result. A direction in which no
 realisation crosses is returned with \code{NA} estimates.
 
 \code{type} names what \code{proportion} is taken of, from the control, the predicted
-response at the control concentration, by default the lowest concentration
-in the data (see \code{\link[=toxval_predict]{toxval_predict()}}):
+response at the control concentration, by default the control recorded at
+fitting for a \code{bayesnec} fit, if present, and otherwise the lowest
+concentration in the data (see \code{\link[=toxval_predict]{toxval_predict()}}):
 \itemize{
 \item \code{"absolute"} (the default): decreasing, the control down to 0; increasing,
 the control up to 1 for a response on the proportion scale, and otherwise
 up to twice the control.
+\item \code{"relative_deviation"}: the control is the span in both directions,
+whatever the response family. The increasing reference is the control
+multiplied by \code{1 + proportion}. Use this for a binomial or beta-binomial
+fit whose trials are a normalising total, such as a gene's total count.
+The two types differ only for a response on the proportion scale; for any
+other response, they are identical. Use \code{"absolute"} when trials are a
+ceiling on the response, such as the number of larvae offered. If a
+relative-deviation reference exceeds 1 on the proportion scale, such a
+realisation is censored.
 \item \code{"relative"}: the control to the lower (decreasing) or upper (increasing)
-asymptote of the curve, a parameter of the fitted equation. It is
+limit of the expected-response curve. It is
 available where the fit supplies the asymptote: from the limits of a \code{drc}
-fit, and for a \code{brmsfit} from the parameters named by \code{asymptote} (see
-\code{\link[=toxval_predict]{toxval_predict()}}). An asymptote outside the observed responses is an
+fit, for a \code{brmsfit} from the parameters named by \code{asymptote}, and for a
+\code{bayesnec} fit from its \code{bot} parameter or the bound of its response
+(0 for an equation without \code{bot}, 1 for a proportion). Each limit is on
+the expected-response scale: for zero-inflated counts it is \code{1 - zi}
+times the limit of \code{mu}, where \code{zi} is the extra-zero probability and
+\code{mu} is the underlying mean. See
+\code{\link[=toxval_predict]{toxval_predict()}}. An asymptote outside the observed responses is an
 extrapolation, and \code{relative} inherits its uncertainty. Before toxval
-2.0.0 \code{"relative"} meant what is now \code{"range"}, so supplying it warns.
+2.0.0 \code{"relative"} meant what is now \code{"range"}. The first call to
+\code{ecx()} or \code{nsec()} with \code{"relative"} in an R session warns of this change.
 \item \code{"range"}: the control to the lowest (decreasing) or highest (increasing)
 response the curve predicts.
 \item \code{"direct"}: no proportion; the ECx is where the curve crosses the response
@@ -150,19 +246,42 @@ ranks above the highest concentration, and an interval limit that falls
 among such realisations is reported as the highest concentration, with a
 warning. When any realisation is censored, the reported quantiles are
 observed order statistics. Under \code{"range"} this includes a realisation that
-never falls below, or rises above, its control. Under \code{"absolute"} and
-\code{"relative"}, a realisation with nothing to take the proportion of, such as
-a control at or below 0 or a missing asymptote, is excluded from the
-summary, with a warning.
+never falls below, or rises above, its control. Under \code{"absolute"},
+\code{"relative_deviation"} and \code{"relative"}, a realisation with nothing to
+take the proportion of, such as a control at or below 0 or a missing
+asymptote, is excluded from the summary. The \code{censored} and \code{excluded}
+columns give the share of all realisations in each row. A warning names
+\code{censored} when a reported quantile is censored, and names \code{excluded} when
+some realisations are excluded. A direction with all realisations excluded
+does not warn when
+the other direction of the same curve and proportion is not wholly excluded,
+even if it has no crossing within the evaluated range.
+A row with no reported quantile does not warn for censoring even if its
+\code{censored} share is positive.
+\code{extrapolate} extends a fitted model's search beyond the original grid;
+an unresolved realisation remains censored at the supplied upper limit.
+For \code{type = "range"}, the response span is taken over the original grid.
 }
 \section{Fits from bayesnec}{
 
-\code{ecx()} also accepts a \code{bayesnecfit} or \code{bayesmanecfit} from
-\code{bayesnec::bnec()} when \code{bayesnec} is installed. \code{bayesnec} has its own
+\code{ecx()} also accepts \code{bayesnecfit} and \code{bayesmanecfit} objects from
+\code{bayesnec::bnec()}, a \code{bayesnecgroupfit} from \code{bnec_group()}, a
+\code{bayesnecjointfit} from \code{bnec_joint()} on that grouped fit, and a
+\code{bayesnechurdlefit} from \code{bnec_hurdle()}. A grouped fit has a separate
+posterior for each level; a joint fit aligns the levels within one posterior.
+A hurdle fit uses the combined expected response per unit exposed by
+default. \code{which = "growth"} or \code{"survival"} selects one of its components.
+A joint refit of a hurdle pair is a two-part \code{bayesnecfit}; \code{dpar = "mu"}
+selects the positive response. Survival uses \code{dpar = "hu"} for a hurdle
+family and \code{dpar = "zi"} for a zero-inflated family.
+A fit is predicted again on the common grid for \code{pool = "mean_curve"};
+a stored \link{toxval_pred} is interpolated to it, so values can differ slightly.
+\code{bayesnec} has its own
 \code{ecx()}, and when both packages are loaded with \code{library()}, the one loaded
 last is used. Call \code{toxval::ecx()} to make sure this function runs.
-The two functions can give different estimates for the same fit, because
-they evaluate the curve at different concentrations.
+Under matching options, both functions search the same grid for an
+inline-transformed predictor, although their numerical root calculations
+may differ within the root-finding tolerance.
 }
 
 \examples{
@@ -175,6 +294,12 @@ ecx(fit, proportion = c(0.1, 0.5), seed = 42)
 
 # EC10 of the span from the control to the lower asymptote
 ecx(fit, type = "relative", seed = 42)
+
+# EC10 under two definitions from the same realisations
+ecx(fit, type = c("absolute", "relative"), seed = 42)
+
+# On this continuous response, relative deviation agrees with absolute
+ecx(fit, type = "relative_deviation", seed = 42)
 
 # EC10 of the span from the control to the lowest predicted response
 ecx(fit, type = "range", seed = 42)

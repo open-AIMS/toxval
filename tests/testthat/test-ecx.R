@@ -42,11 +42,11 @@ test_that("check ecx_val must be a numeric scalar and gives deprecation warning"
 
   expect_length(
     suppressWarnings(ecx(brms_model_1, x_var = "x", ecx_val = 50L)),
-    10
+    13
   )
   expect_length(
     suppressWarnings(ecx(brms_model_1, x_var = "x", ecx_val = 50)),
-    10
+    13
   )
   expect_error(
     suppressWarnings(ecx(brms_model_1, x_var = "x", ecx_val = c(50, 10, 2))),
@@ -249,16 +249,121 @@ test_that("type = direct and value passed to trigger NAN catch", {
   )
 })
 
-test_that("type errors when wrong value passed", {
+test_that("type errors for an unsupported value and accepts distinct values", {
   expect_error(
     ecx(brms_model_1, x_var = "x", type = "something"),
-    regex = "`type` must match 'absolute', 'direct', 'range' or 'relative', not 'something'"
+    regex = "`type` must match 'absolute', 'direct', 'range', 'relative' or 'relative_deviation', not 'something'"
   )
 
-  expect_error(
-    ecx(brms_model_1, x_var = "x", type = c("direct", "absolute")),
-    "type` must be a string \\(non-missing character scalar\\)"
+  output <- suppressWarnings(
+    ecx(brms_model_1, x_var = "x", type = c("range", "absolute"))
   )
+  expect_identical(output$type, rep(c("range", "absolute"), each = 2))
+})
+
+test_that("several types give the same-seed single-type rows", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  types <- c("range", "absolute")
+  proportions <- c(0.1, 0.5)
+  args <- list(
+    object = fit,
+    proportion = proportions,
+    seed = 42,
+    n_boot = 30,
+    resolution = 50,
+    draws = TRUE
+  )
+
+  combined <- suppressWarnings(do.call(ecx, c(args, list(type = types))))
+  separate <- dplyr::bind_rows(lapply(types, function(one_type) {
+    suppressWarnings(do.call(ecx, c(args, list(type = one_type))))
+  }))
+
+  expect_identical(combined, separate)
+})
+
+test_that("relative in a type vector matches the single-type rows", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  types <- c("absolute", "relative")
+  args <- list(
+    object = fit,
+    proportion = c(0.1, 0.5),
+    seed = 42,
+    n_boot = 30,
+    resolution = 50,
+    draws = TRUE
+  )
+
+  combined <- suppressWarnings(do.call(ecx, c(args, list(type = types))))
+  separate <- dplyr::bind_rows(lapply(types, function(one_type) {
+    suppressWarnings(do.call(ecx, c(args, list(type = one_type))))
+  }))
+
+  expect_identical(combined, separate)
+  expect_identical(
+    combined[c("asymptote", "control", "reference")],
+    separate[c("asymptote", "control", "reference")]
+  )
+})
+
+test_that("several types call toxval_predict once", {
+  x_vec <- 0:10
+  pred <- compute_pred(list(rbind(10 - x_vec, 11 - x_vec)), x_vec)
+  calls <- 0L
+  local_mocked_bindings(toxval_predict = function(...) {
+    calls <<- calls + 1L
+    pred
+  })
+
+  suppressWarnings(
+    ecx(structure(list(), class = "example_fit"), type = c("range", "absolute"))
+  )
+
+  expect_identical(calls, 1L)
+})
+
+test_that("type values must be distinct and direct must be supplied alone", {
+  x_vec <- 0:10
+  pred <- compute_pred(list(rbind(10 - x_vec, 11 - x_vec)), x_vec)
+
+  expect_error(
+    ecx(pred, type = c("range", "range")),
+    "`type` must contain distinct values"
+  )
+  expect_error(
+    ecx(pred, type = c("absolute", "invalid", "other")),
+    "not 'invalid' or 'other'"
+  )
+  expect_error(
+    ecx(pred, type = c("direct", "absolute"), reference = 5),
+    "`type = 'direct'` must be supplied alone"
+  )
+  expect_error(
+    ecx(pred, type = c("absolute", "range"), proportion = 1.5),
+    "`proportion` must be less than or equal to 1 under `type = 'range'`"
+  )
+  direct <- ecx(pred, type = "direct", reference = 5)
+  expect_identical(direct$type, rep("direct", 2))
+  expect_true(all(is.na(direct$proportion)))
+  expect_equal(direct$reference, c(5, 5))
+})
+
+test_that("grouped ECx rows follow curve, type, proportion and direction", {
+  output <- suppressWarnings(ecx(
+    brms_model_2,
+    x_var = "x",
+    group_var = "z",
+    type = c("range", "absolute"),
+    proportion = c(0.1, 0.5),
+    resolution = 50
+  ))
+
+  expect_identical(as.character(output$group), rep(c("1", "2"), each = 8))
+  expect_identical(output$type, rep(rep(c("range", "absolute"), each = 4), 2))
+  expect_identical(output$proportion, rep(rep(c(0.1, 0.5), each = 2), 4))
+  expect_identical(output$direction, rep(c("decreasing", "increasing"), 8))
 })
 
 test_that("hormesis_def is deprecated and ignored", {
@@ -523,10 +628,10 @@ test_that("by_group = TRUE and group_var supplied it groups the data based on th
     lifecycle::expect_deprecated(
       output <- ecx(brms_model_2, x_var = "x", by_group = TRUE, group_var = "z")
     ),
-    "no crossing within the evaluated range"
+    "a reported interval limit at the evaluated range boundary"
   )
 
-  expect_equal(dim(output), c(4, 11))
+  expect_equal(dim(output), c(4, 14))
   expect_true("group" %in% colnames(output))
   expect_equal(output$group, factor(c("1", "1", "2", "2")))
 })
@@ -577,7 +682,7 @@ test_that("when by_group = TRUE, group_var is provided and draws = TRUE, you get
     draws = TRUE
   ))
 
-  expect_equal(dim(output), c(4, 12))
+  expect_equal(dim(output), c(4, 15))
   expect_true("group" %in% colnames(output))
   expect_true("draws" %in% colnames(output))
 })
@@ -743,9 +848,99 @@ test_that("ecx relative matches drc::ED relative", {
   expect_equal(decreasing$estimate, unname(expected[, 1]), tolerance = 0.01)
 })
 
+test_that("ecx relative for drc Weibull fits matches drc::ED", {
+  skip_if_not_installed("drc")
+  for (constructor in list(drc::W1.4, drc::W2.4)) {
+    fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = constructor())
+    output <- suppressWarnings(
+      ecx(
+        fit,
+        type = "relative",
+        proportion = c(0.1, 0.5),
+        n_boot = 3000,
+        seed = 42
+      )
+    )
+    decreasing <- output[output$direction == "decreasing", ]
+    expected <- drc::ED(fit, c(10, 50), display = FALSE)
+
+    expect_equal(decreasing$estimate, unname(expected[, 1]), tolerance = 0.015)
+  }
+})
+
+test_that("relative ECx uses the smaller drc limit for decreasing fits", {
+  skip_if_not_installed("drc")
+  for (name in c("MM.3", "AR.3", "EXD.3")) {
+    constructor <- getExportedValue("drc", name)
+    fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = constructor())
+    output <- suppressWarnings(
+      ecx(
+        fit,
+        type = "relative",
+        proportion = c(0.1, 0.5),
+        n_boot = 3000,
+        seed = 42
+      )
+    )
+    expected <- drc::ED(fit, c(10, 50), display = FALSE)
+    decreasing <- output$estimate[output$direction == "decreasing"]
+
+    if (name != "EXD.3") {
+      expect_gt(stats::coef(fit)[[1]], stats::coef(fit)[[2]])
+    }
+    expect_equal(decreasing, unname(expected[, 1]), tolerance = 0.015)
+  }
+})
+
+test_that("relative EC10 uses the larger drc limit for increasing fits", {
+  skip_if_not_installed("drc")
+  set.seed(24)
+  dose <- rep(c(0, 0.2, 0.5, 1, 2, 4, 8, 16), each = 3)
+  fct <- drc::W2.4()
+  parms <- matrix(
+    rep(c(1.3, 1, 8, 3), each = length(dose)),
+    nrow = length(dose)
+  )
+  mean <- fct$fct(dose, parms)
+  data <- data.frame(
+    dose = dose,
+    response = mean + stats::rnorm(length(dose), sd = 0.1)
+  )
+
+  for (constructor in list(drc::W2.4, drc::LL.4)) {
+    fit <- drc::drm(response ~ dose, data = data, fct = constructor())
+    output <- suppressWarnings(
+      ecx(fit, type = "relative", proportion = 0.1, n_boot = 3000, seed = 42)
+    )
+    expected <- drc::ED(fit, 10, display = FALSE)
+    increasing <- output$estimate[output$direction == "increasing"]
+
+    expect_equal(increasing, unname(expected[1, 1]), tolerance = 0.015)
+  }
+})
+
+test_that("a continuous fit with a negative control warns when both directions are excluded", {
+  skip_if_not_installed("drc")
+  data <- drc::ryegrass
+  data$shifted_rootl <- data$rootl - 10
+  fit <- drc::drm(shifted_rootl ~ conc, data = data, fct = drc::LL.4())
+
+  expect_warning(
+    result <- ecx(fit, n_boot = 100, seed = 42),
+    "2 rows have excluded realisations \\(100% per row\\).*`excluded` column"
+  )
+  expect_equal(result$excluded, c(1, 1))
+  expect_true(all(is.na(result$estimate)))
+})
+
 # type = "relative" ----------------------------------------------------------
 
 test_that("ecx relative warns that its meaning has changed", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- FALSE
+
   x_vec <- 0:10
   pred <- compute_pred(
     list(rbind(10 - x_vec, 10 - x_vec)),
@@ -756,14 +951,123 @@ test_that("ecx relative warns that its meaning has changed", {
     ))
   )
 
-  # the increasing direction has no asymptote, so it warns as excluded too
-  expect_warning(
-    expect_warning(
-      ecx(pred, type = "relative"),
-      "`type = \"relative\"` now measures from the control to the asymptote"
-    ),
-    "excluded"
+  # The increasing direction has no asymptote, but the decreasing direction
+  # has an estimate, so only the change in meaning warns.
+  warnings <- character()
+  output <- withCallingHandlers(
+    ecx(pred, type = "relative"),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
   )
+  expect_length(warnings, 1)
+  expect_match(
+    warnings,
+    "`type = \"relative\"` now measures from the control to the asymptote",
+    fixed = TRUE
+  )
+  expect_equal(output$excluded, c(0, 1))
+})
+
+test_that("a wholly excluded direction is silent when its pair has a reference but no crossing", {
+  skip_if_not_installed("drc")
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- FALSE
+
+  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  warnings <- character()
+  result <- withCallingHandlers(
+    ecx(
+      fit,
+      type = "relative",
+      proportion = c(0.1, 0.5),
+      x_range = c(0, 1),
+      seed = 42
+    ),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+
+  decreasing <- result[result$direction == "decreasing", ]
+  increasing <- result[result$direction == "increasing", ]
+  expect_true(all(is.finite(decreasing$reference)))
+  expect_true(is.na(decreasing$estimate[decreasing$proportion == 0.5]))
+  expect_equal(decreasing$censored[decreasing$proportion == 0.5], 1)
+  expect_equal(increasing$excluded, c(1, 1))
+  expect_length(warnings, 2)
+  expect_match(
+    warnings[[1]],
+    "`type = \"relative\"` now measures from the control to the asymptote",
+    fixed = TRUE
+  )
+  expect_match(warnings[[2]], "`censored` column", fixed = TRUE)
+  expect_false(any(grepl("`excluded` column", warnings, fixed = TRUE)))
+})
+
+test_that("ecx and nsec share one relative warning per session", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- FALSE
+
+  x_vec <- 0:10
+  curve <- c(10, 9, 8, 7, 6, 7, 8, 9, 10, 11, 12)
+  pred <- compute_pred(
+    list(rbind(curve, curve)),
+    x_vec,
+    asymptote = list(list(
+      decreasing = c(0, 0),
+      increasing = c(20, 20)
+    ))
+  )
+
+  expect_no_warning(ecx(pred, type = "absolute"))
+  expect_no_warning(ecx(pred, type = "relative_deviation"))
+  expect_no_warning(ecx(pred, type = "range"))
+  expect_no_warning(ecx(pred, type = "direct", reference = 9))
+  expect_no_warning(nsec(pred, type = "absolute"))
+  expect_no_warning(nsec(pred, type = "relative_deviation"))
+  expect_no_warning(nsec(pred, type = "range"))
+
+  message <- '`type = "relative"` now measures from the control to the asymptote'
+  expect_warning(ecx(pred, type = "relative"), message, fixed = TRUE)
+  expect_no_warning(ecx(pred, type = "relative"))
+  expect_no_warning(nsec(pred, type = "relative"))
+
+  warning_state$warned <- FALSE
+  expect_warning(nsec(pred, type = "relative"), message, fixed = TRUE)
+  expect_no_warning(ecx(pred, type = "relative"))
+})
+
+test_that("relative among several types warns once in a fresh session state", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- FALSE
+
+  x_vec <- 0:10
+  curve <- c(10, 9, 8, 7, 6, 7, 8, 9, 10, 11, 12)
+  pred <- compute_pred(
+    list(rbind(curve, curve)),
+    x_vec,
+    asymptote = list(list(
+      decreasing = c(0, 0),
+      increasing = c(20, 20)
+    ))
+  )
+
+  message <- '`type = "relative"` now measures from the control to the asymptote'
+  expect_warning(
+    ecx(pred, type = c("absolute", "relative")),
+    message,
+    fixed = TRUE
+  )
+  expect_no_warning(ecx(pred, type = c("absolute", "relative")))
 })
 
 test_that("ecx relative measures from the control to the asymptote", {
@@ -845,7 +1149,7 @@ test_that("ecx relative caps proportion at 1", {
 
 test_that("ecx relative errors for a drc function that supplies no asymptote", {
   skip_if_not_installed("drc")
-  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::W1.4())
+  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::L.4())
 
   expect_error(
     suppressWarnings(ecx(fit, type = "relative", n_boot = 10)),

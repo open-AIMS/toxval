@@ -23,8 +23,13 @@ of \code{x_vec}.}
 \item{keys}{A data frame identifying the curves, one row per element of
 \code{curves}. See Identifying curves.}
 
-\item{x_vec}{A numeric vector of at least two finite, strictly increasing
-predictor values.}
+\item{x_vec}{A numeric vector, or an unnamed list with one vector per row
+of \code{keys}. Each grid has at least two finite, strictly increasing
+predictor values. For an inline-transformed \code{bayesnec} predictor, its
+\code{fitted_axis} attribute is a list of increasing fitted-scale coordinates
+(\code{values}) and an \code{inverse} mapping them to recorded concentration. The
+inverse is a function for a closed form or a numeric lookup table for
+another monotone transformation. Crossings are interpolated on that axis.}
 
 \item{meta}{A named list of metadata. See Metadata.}
 
@@ -32,9 +37,10 @@ predictor values.}
 values of a threshold parameter such as an NEC, one element per row of
 \code{keys}, or \code{NULL} where the model has none.}
 
-\item{control}{An unnamed list of numeric vectors of per-realisation control
-responses from a separate control-only fit, one element per row of
-\code{keys}, or \code{NULL}.}
+\item{control}{An unnamed list of numeric vectors, one per row of \code{keys},
+giving the control response for each realisation. When supplied, \code{\link[=ecx]{ecx()}}
+and \code{\link[=nsec]{nsec()}} use it in place of the first column of \code{curves}. Each vector
+must have \code{meta$n_realisation} values. Use \code{NULL} to read the first column.}
 
 \item{asymptote}{An unnamed list, one element per row of \code{keys}, of lists
 of two numeric vectors of per-realisation asymptotes named \code{decreasing}
@@ -48,7 +54,7 @@ An object of class \code{toxval_pred}, a list with elements \code{curves},
 \description{
 A \code{toxval_pred} holds realisations of one or more fitted curves (posterior
 draws for a Bayesian fit, parametric bootstrap replicates for a frequentist
-one) evaluated over a common predictor grid. It is returned by
+one) evaluated over a predictor grid for each curve. It is returned by
 \code{\link[=toxval_predict]{toxval_predict()}} and can be passed to \code{\link[=ecx]{ecx()}} and \code{\link[=nsec]{nsec()}} in place of
 the fitted model.
 }
@@ -81,33 +87,38 @@ Rows of \code{keys} are unique and contain no missing values.
 Realisation \emph{i} is the same posterior draw or bootstrap replicate in every
 slot: row \emph{i} of every matrix in \code{curves}, and element \emph{i} of every element
 of \code{threshold}, \code{control} and \code{asymptote}. \code{new_toxval_pred()} checks that
-the dimensions agree with \code{meta$n_realisation} and \code{length(x_vec)}, but
-cannot check that the realisations themselves are aligned.
+the dimensions agree with \code{meta$n_realisation} and the corresponding grid,
+but cannot check that the realisations themselves are aligned.
 }
 
 \section{Metadata}{
 
 \code{meta} must contain the following elements. Additional elements are
-permitted and ignored.
+permitted; the optional fields below have defined uses.
 
 \describe{
 \item{\code{source_class}}{String, the class of the fitted object the
-realisations came from.}
+realisations came from, or \code{"drc_set"} for a list of \code{drc} fits.}
 \item{\code{x_var}}{String, the name of the predictor variable.}
 \item{\code{group_var}}{String naming the grouping variable. Required when
 \code{keys} has a \code{group} column, and \code{NULL} otherwise.}
 \item{\code{multi_var}}{Character vector of the response names of a
 multivariate fit, including every level of \code{keys$response}. Required
 when \code{keys} has a \code{response} column, and \code{NULL} otherwise.}
-\item{\code{resolution}}{Whole number, the number of values in \code{x_vec}.}
-\item{\code{x_range}}{Numeric of length 2, the range of \code{x_vec}.}
-\item{\code{x_control}}{Number, the control concentration, at which the
-control response is predicted: the lowest predictor value in the data,
-unless the caller names another. It must be the first value of \code{x_vec}.}
+\item{\code{resolution}}{Whole number, the number of values in \code{x_vec}, or
+one whole number per curve for a list of grids.}
+\item{\code{x_range}}{Numeric of length 2, the range of \code{x_vec}, or one
+such range per curve.}
+\item{\code{x_axis}}{\code{"fitted"} when an inline-transformed \code{bayesnec} grid
+carries a \code{fitted_axis} attribute; \code{"recorded"} otherwise. Optional
+for objects made before this field was introduced.}
+\item{\code{x_control}}{The control concentration, or one number per curve.
+Each number must equal the first value of its curve's grid.}
 \item{\code{family}}{String naming the response distribution, such as the
-\code{brms} family or the \code{type} of a \code{drc} fit, or \code{NULL}. A multivariate
-fit whose responses differ in family gives a character vector named by
-response. A binomial family is taken to be on the proportion scale.}
+\code{brms} or \code{glm} family or the \code{type} of a \code{drc} fit, or \code{NULL}. A
+multivariate fit whose responses differ in family gives a character
+vector named by response. Binomial and quasibinomial families are on
+the proportion scale.}
 \item{\code{realisation}}{Either \code{"draws"} or \code{"bootstrap"}.}
 \item{\code{n_realisation}}{Whole number, the number of realisations.}
 \item{\code{seed}}{Whole number, the seed used to generate bootstrap
@@ -119,18 +130,57 @@ The following elements are optional, and are checked when they are present.
 A model average records them.
 
 \describe{
+\item{\code{x_original_range}}{The unextended range of the grid when
+\code{extrapolate} appended nodes. \code{type = "range"} takes its response span
+over this range.}
+\item{\code{x_original_resolution}}{The number of nodes in the unextended
+grid. Present with \code{x_original_range} for a numeric \code{extrapolate} that
+widens the range.}
 \item{\code{model_weights}}{Named numeric, the weight of each model in a model
 average, each between 0 and 1 and summing to 1. A model whose weight
 gives it no realisation is still listed.}
 \item{\code{draw_model}}{Character, one value per realisation, naming the model
-the realisation came from. Each value is a name in \code{model_weights} when
-that is present.}
+the realisation came from. A grouped fit with separate model sets may
+give one such vector per curve. Each value is a name in \code{model_weights}
+when that is present.}
 \item{\code{model_control}}{An unnamed list, one element per row of \code{keys}, of
 named lists of numeric vectors. Each vector holds the control response
 of one model in every draw of its own fit, including draws left out of
 the average, so its length can differ from \code{n_realisation}. It requires
-\code{draw_model}, and every model named there has a vector. Under
+\code{draw_model} for that curve, and every model named there has a vector. Under
 \code{anchor = "component"}, \code{\link[=nsec]{nsec()}} takes each model's reference from it.}
+\item{\code{group_counts}}{Optional named non-negative whole-number observation counts for
+grouped predictions passed directly to \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}} with
+\code{pool} other than \code{"none"}. Names match the levels of \code{keys$group}.}
+\item{\code{observed_levels}}{Logical flag marking curves of observed levels
+of a spanning group-level term. These levels default to mixture pooling.}
+\item{\code{population_group}}{Character vector naming the population group
+of each observed-level curve, in \code{keys} order. A population group is
+first mixed over its own observed levels.}
+\item{\code{observed_owner}}{For a model set, the one-based observed-level
+index selected at each averaged draw. This preserves each equation's
+level assignment when its draws are selected for model averaging.}
+\item{\code{population_owner}}{Named list with one integer vector per
+population group. Each vector selects that group's observed level at
+each aligned draw. Shared level keys are paired across groups.}
+\item{\code{draw_lengths}}{For a separately fitted bayesnec group, the full
+posterior length of each fitted level, in level order. Each is at least
+\code{n_realisation}.}
+\item{\code{mixture_seed}}{Whole-number seed used to assign and sample draws
+when separately fitted levels have different posterior lengths.}
+\item{\code{full_parts}}{Compact metadata and posterior rows beyond
+\code{n_realisation} for each separately fitted level. The grouped curves
+already hold the aligned rows. Estimators reconstruct the full level
+posteriors before pooling.}
+\item{\code{component}}{A hurdle component selected by \code{which}, or a
+distributional block selected by \code{dpar}.}
+\item{\code{relative_unavailable}}{Logical flag for a combined hurdle curve
+without a finite fitted asymptote.}
+\item{\code{mean_curve_lower}}{Logical flag that a pooled mean curve begins
+above a member's control. At that common start, a response already
+beyond its reference is lower-censored rather than upper-censored.}
+\item{\code{mean_curve_lower_groups}}{Names of the members whose control sets
+that pooled curve's lower bound.}
 }
 }
 

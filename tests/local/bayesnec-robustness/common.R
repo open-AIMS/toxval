@@ -1,10 +1,10 @@
-# Shared set-up for the bayesnec robustness check (BAYESNEC-claude.md §3.7),
-# sourced by every script in this folder. Run the scripts with Rscript from the
-# toxval repository root; README.md gives the order.
+# Shared set-up for the bayesnec robustness scripts. Each script sources this
+# file. Run the scripts with Rscript from the toxval repository root in the
+# order given in README.md.
 #
 # Environment variables:
 # - BAYESNEC_SOURCE: a bayesnec source tree, loaded with pkgload::load_all()
-#   in place of the installed bayesnec. The check in §3.7 used an export of
+#   in place of the installed bayesnec. The robustness run used an export of
 #   predev at 116ea91b (2.1.3.42), so that nothing was installed.
 # - TOXVAL_ROBUSTNESS_DIR: where the fits and results are written. The default
 #   is in the user cache rather than the repository, because the fits take

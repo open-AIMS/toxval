@@ -84,7 +84,7 @@ test_that("new_toxval_pred keeps the keys of a multivariate fit", {
 })
 
 test_that("new_toxval_pred keeps the keys of a grouped multivariate fit", {
-  # built by hand to show the contract can hold one curve per combination of
+  # built by hand to show the object can hold one curve per combination of
   # group and response
   keys <- pred_keys(
     group = factor(c("A", "A", "B", "B")),
@@ -118,6 +118,45 @@ test_that("new_toxval_pred accepts a threshold and a control", {
 
   expect_equal(result$threshold[[2]], c(2.1, 2.4))
   expect_equal(result$control[[2]], c(9.4, 9.9))
+})
+
+test_that("an explicit control response is used by both estimators", {
+  x <- 0:4
+  pred <- compute_pred(
+    curves = list(rbind(10 - x, 11 - x)),
+    x_vec = x
+  )
+  controlled <- pred
+  controlled$control <- list(c(12, 13))
+  expect_silent(toxval:::validate_toxval_pred(controlled))
+  expect_false(isTRUE(all.equal(
+    ecx(pred)$control,
+    ecx(controlled)$control
+  )))
+  expect_false(isTRUE(all.equal(
+    nsec(pred)$reference,
+    nsec(controlled)$reference
+  )))
+})
+
+test_that("single-grid metadata keeps scalar and whole-number checks", {
+  pred <- compute_pred(
+    curves = list(matrix(c(10, 9, 8, 7, 11, 10, 9, 8), nrow = 2, byrow = TRUE)),
+    x_vec = 0:3
+  )
+  bad_control <- pred
+  bad_control$meta$x_control <- c(0, 0)
+  expect_error(
+    toxval:::validate_toxval_pred(bad_control),
+    "one value for a single grid"
+  )
+  bad_original <- pred
+  bad_original$meta$x_original_range <- c(0, 2)
+  bad_original$meta$x_original_resolution <- 2.5
+  expect_error(
+    toxval:::validate_toxval_pred(bad_original),
+    "x_original_resolution"
+  )
 })
 
 test_that("new_toxval_pred accepts extra meta elements", {
@@ -965,6 +1004,43 @@ test_that("new_toxval_pred errors when x_vec has a single value", {
     ),
     regexp = "`x_vec` must have at least 2 values"
   )
+})
+
+test_that("new_toxval_pred validates a fitted search axis", {
+  x_vec <- c(0, 1, 2, 3)
+  axis <- list(values = c(0, 1, 2, 3), inverse = identity)
+  attr(x_vec, "fitted_axis") <- axis
+  make_pred <- function(grid) {
+    new_toxval_pred(
+      curves = list(pred_curve()),
+      keys = pred_keys(),
+      x_vec = grid,
+      meta = pred_meta(x_axis = "fitted")
+    )
+  }
+
+  expect_s3_class(make_pred(x_vec), "toxval_pred")
+  axis$values[3] <- axis$values[2]
+  attr(x_vec, "fitted_axis") <- axis
+  expect_error(make_pred(x_vec), "finite, increasing and aligned")
+  axis$values <- c(0, 1, 2, 3)
+  axis$inverse <- function(x) x + 1
+  attr(x_vec, "fitted_axis") <- axis
+  expect_error(make_pred(x_vec), "reproduce `x_vec` within relative tolerance")
+  attr(x_vec, "fitted_axis") <- NULL
+  expect_error(make_pred(x_vec), "requires the `fitted_axis` attribute")
+
+  attr(x_vec, "fitted_axis") <- list(
+    values = c(0, 1, 2),
+    inverse = identity
+  )
+  expect_error(make_pred(x_vec), "finite, increasing and aligned")
+
+  attr(x_vec, "fitted_axis") <- list(
+    values = c(0, 1, 2, 3),
+    inverse = function(x) c(0, 1, 1.5, 3)
+  )
+  expect_error(make_pred(x_vec), "reproduce `x_vec` within relative tolerance")
 })
 
 test_that("new_toxval_pred errors when threshold is named", {
