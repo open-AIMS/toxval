@@ -893,6 +893,12 @@ prepare_toxval_plot <- function(
       )
     }
     for (i in seq_along(estimates)) {
+      if (!all(estimates[[i]]$metric %in% c("ecx", "nsec"))) {
+        stop(
+          "`estimates` must contain only ecx or nsec results to plot concentrations.",
+          call. = FALSE
+        )
+      }
       settings <- attr(estimates[[i]], "settings")
       mismatch <- character()
       for (name in c("source_class", "resolution", "n_realisation")) {

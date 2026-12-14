@@ -393,7 +393,8 @@ collect_group_realisations <- function(rows, keys) {
       "proportion",
       "sig_val",
       "type",
-      "anchor"
+      "anchor",
+      ".x_index"
     ),
     names(rows)
   )
@@ -895,7 +896,7 @@ population_mixture_curves <- function(pred) {
   } else if (upper > original_upper) {
     extend_prediction_grid(base, upper)
   } else {
-    base
+    effect_grid_values(base)
   }
   if (
     is.null(attr(common, "fitted_axis")) &&
@@ -1154,7 +1155,7 @@ pool_mean_curve <- function(pred, counts) {
       common_grid <- if (upper > original_upper) {
         extend_prediction_grid(base, upper)
       } else {
-        base
+        effect_grid_values(base)
       }
       if (identical(pred$meta$x_axis, "fitted")) {
         common_grid <- mark_interpolated_axis(common_grid, curve_grid(pred, 1L))

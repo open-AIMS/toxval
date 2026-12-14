@@ -55,6 +55,17 @@ record_base_plot <- function(pred, estimates = NULL, ...) {
   )
 }
 
+test_that("plots refuse effect proportions and exceedance probabilities as concentrations", {
+  pred <- plot_pred()
+  effect <- effect_at(pred, 1)
+  exceedance <- plot_estimate(pred)
+  exceedance$metric <- "exceedance"
+  expect_error(record_base_plot(pred, estimates = effect), "ecx or nsec")
+  expect_error(record_base_plot(pred, estimates = exceedance), "ecx or nsec")
+  skip_if_not_installed("ggplot2")
+  expect_error(ggplot2::autoplot(pred, estimates = effect), "ecx or nsec")
+})
+
 test_that("base plots record every curve and return invisibly", {
   for (kind in c("single", "grouped", "multi")) {
     pred <- plot_pred(kind)

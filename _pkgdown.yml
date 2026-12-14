@@ -9,6 +9,7 @@ reference:
 - title: Estimates
   contents:
   - ecx
+  - effect_at
   - nsec
   - nsec_multi
 - title: Comparing estimates

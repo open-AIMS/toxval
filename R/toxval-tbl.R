@@ -72,7 +72,7 @@ core_columns <- function() {
 #'
 #' @noRd
 metric_vocabulary <- function() {
-  c("ecx", "nsec", "exceedance")
+  c("ecx", "nsec", "exceedance", "effect_at")
 }
 
 #' @noRd
