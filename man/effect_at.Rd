@@ -46,7 +46,9 @@ averaging ECx concentrations does not define an effect at a supplied
 concentration. Observed levels default to \code{"mixture"}.}
 
 \item{resolution}{The original prediction grid resolution, used to define
-the \code{"range"} span. Fitted responses at \code{x} are evaluated exactly.}
+the \code{"range"} span. For toxval's own model classes the fitted responses
+at \code{x} are evaluated exactly; for a class from another package they are
+interpolated on this grid.}
 
 \item{x_range}{A numeric vector of length 2 giving the range of predictor
 values to evaluate over, or \code{NULL} to use the range in the model data. The
@@ -66,7 +68,9 @@ observation in a group warns and names that group. A control outside
 the data range also warns.}
 
 \item{extrapolate}{\code{FALSE}, \code{TRUE}, or a finite limit as in \code{\link[=ecx]{ecx()}}.
-\code{TRUE} extends to the largest supplied concentration when needed.
+\code{TRUE} extends to the largest supplied concentration when needed. The
+grid is extended at its own spacing, so an extension of more than 20,000
+values stops with an error; a lower \code{resolution} or limit avoids it.
 A \link{toxval_pred} already has a fixed grid and does not accept this argument.}
 
 \item{draws}{A flag. If \code{TRUE}, a \code{draws} list column holds the
@@ -136,9 +140,11 @@ otherwise. Thus an increasing proportion uses \code{1 - control} as its span.
 original evaluated grid.
 }
 
-A finite zero span caused by no change in that direction on the original
-range gives effect 0 there and contributes to \code{censored}. A missing
-or non-finite span gives \code{NA} and contributes to \code{excluded}.
+Under \code{"range"}, a realisation whose curve does not change in a direction
+on the original range has a span of zero. Its effect there is 0 and it
+contributes to \code{censored}, as \code{\link[=ecx]{ecx()}} censors its ECx. Under the other
+types a zero span, like a missing or non-finite one, gives \code{NA} and
+contributes to \code{excluded}.
 Group and observed-level mixtures select the same realisation positions
 as \code{\link[=ecx]{ecx()}}. A mean curve averages responses before calculating the effect.
 }

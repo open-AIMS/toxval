@@ -133,8 +133,9 @@ original predictions. When nodes are appended, the method also records
 effect uses the original grid. A method that cannot build the extended grid
 must refuse a numeric value. Additional method arguments, such as the number
 of bootstrap replicates, arrive through `...` in `ecx()` and `nsec()` calls.
-`effect_at()` interpolates on the method's grid when the method does not
-evaluate the supplied concentrations. Its realisations align with `ecx()` only
+For a class from another package, `effect_at()` interpolates on the grid the
+method returns, because only toxval's own methods evaluate the supplied
+concentrations. Its realisations align with `ecx()` only
 when the method draws them reproducibly from the random number state or a
 supplied `seed`.
 

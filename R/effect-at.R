@@ -33,9 +33,11 @@
 #' - `"range"`: from the control to the minimum or maximum response on the
 #'   original evaluated grid.
 #'
-#' A finite zero span caused by no change in that direction on the original
-#' range gives effect 0 there and contributes to `censored`. A missing
-#' or non-finite span gives `NA` and contributes to `excluded`.
+#' Under `"range"`, a realisation whose curve does not change in a direction
+#' on the original range has a span of zero. Its effect there is 0 and it
+#' contributes to `censored`, as [ecx()] censors its ECx. Under the other
+#' types a zero span, like a missing or non-finite one, gives `NA` and
+#' contributes to `excluded`.
 #' Group and observed-level mixtures select the same realisation positions
 #' as [ecx()]. A mean curve averages responses before calculating the effect.
 #'
@@ -51,9 +53,13 @@
 #'   averaging ECx concentrations does not define an effect at a supplied
 #'   concentration. Observed levels default to `"mixture"`.
 #' @param resolution The original prediction grid resolution, used to define
-#'   the `"range"` span. Fitted responses at `x` are evaluated exactly.
+#'   the `"range"` span. For toxval's own model classes the fitted responses
+#'   at `x` are evaluated exactly; for a class from another package they are
+#'   interpolated on this grid.
 #' @param extrapolate `FALSE`, `TRUE`, or a finite limit as in [ecx()].
-#'   `TRUE` extends to the largest supplied concentration when needed.
+#'   `TRUE` extends to the largest supplied concentration when needed. The
+#'   grid is extended at its own spacing, so an extension of more than 20,000
+#'   values stops with an error; a lower `resolution` or limit avoids it.
 #'   A [toxval_pred] already has a fixed grid and does not accept this argument.
 #' @param ... Additional arguments passed to [toxval_predict()], including
 #'   `n_boot` and `seed` for frequentist fits.
@@ -118,6 +124,11 @@ effect_at <- function(
   if (pool == "mean_estimate") {
     chk::abort_chk(
       "The inverse of pool = 'mean_estimate' is undefined: the mean of group ECx concentrations does not determine an effect at one concentration."
+    )
+  }
+  if ("direct" %in% type) {
+    chk::abort_chk(
+      "`type` must not be \"direct\" for `effect_at()`, which needs a span."
     )
   }
   chk_ecx_types(type, allow_direct = FALSE)
@@ -271,13 +282,14 @@ effect_at <- function(
       if (!is.null(pred$meta$population_group)) {
         pred <- population_mixture_curves(pred)
         if (!is.null(exact)) {
-          exact <- population_mixture_curves(exact)
+          # A common grid built for groups with different grids must keep x.
+          exact <- with_effect_at_x(unique(x), population_mixture_curves(exact))
         }
         counts <- unname(pred$meta$group_counts)
       }
       pred <- pool_mean_curve(pred, counts)
       if (!is.null(exact)) {
-        exact <- pool_mean_curve(exact, counts)
+        exact <- with_effect_at_x(unique(x), pool_mean_curve(exact, counts))
       }
     }
   }
@@ -453,7 +465,10 @@ effect_raw_rows <- function(pred, exact, x, type, state) {
           }
           value[!is.finite(value)] <- NA_real_
           tolerance <- sqrt(.Machine$double.eps) * abs(control)
-          zero_span <- is.finite(extent[[direction]]) &
+          # `ecx()` censors a zero span only under "range"; elsewhere it
+          # excludes the realisation.
+          zero_span <- one_type == "range" &
+            is.finite(extent[[direction]]) &
             abs(extent[[direction]]) <= tolerance &
             no_change[[direction]] &
             is.finite(control) &

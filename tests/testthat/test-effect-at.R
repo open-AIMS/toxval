@@ -181,9 +181,11 @@ test_that("effect_at excludes a missing or zero span", {
   x_vec <- 0:2
   pred <- compute_pred(list(rbind(c(0, 0, 0), c(10, 9, 8))), x_vec)
   result <- effect_at(pred, 1, draws = TRUE)
-  expect_equal(result$draws[[1]]$value.draw[1], 0)
-  expect_equal(result$censored[1], 0.5)
-  expect_equal(result$excluded[1], 0)
+  ec <- suppressWarnings(ecx(pred, proportion = 0.5))
+  expect_true(is.na(result$draws[[1]]$value.draw[1]))
+  expect_equal(result$censored[1], 0)
+  expect_equal(result$excluded[1], 0.5)
+  expect_equal(result$excluded[1], ec$excluded[ec$direction == "decreasing"])
   expect_equal(result$draws[[1]]$value.draw[2], 0.1)
 })
 
@@ -551,4 +553,58 @@ test_that("extrapolation limits the evaluated concentrations", {
     resolution = 40
   )
   expect_true(any(is.finite(extended$estimate)))
+})
+
+test_that("a zero span outside the range type is excluded, as in ecx", {
+  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  ec <- suppressWarnings(ecx(fit, type = "relative", n_boot = 20, seed = 1))
+  out <- suppressWarnings(
+    effect_at(fit, 5, type = "relative", n_boot = 20, seed = 1)
+  )
+  increasing <- out$direction == "increasing"
+  expect_equal(
+    out$excluded[increasing],
+    ec$excluded[ec$direction == "increasing"]
+  )
+  expect_equal(out$censored[increasing], 0)
+})
+
+test_that("mean_curve pooling evaluates x when the group grids differ", {
+  data <- drc::S.alba[
+    !(drc::S.alba$Herbicide == "Glyphosate" & drc::S.alba$Dose == 0),
+  ]
+  fit <- drc::drm(
+    DryMatter ~ Dose,
+    curveid = Herbicide,
+    data = data,
+    fct = drc::LL.4()
+  )
+  ec <- suppressWarnings(ecx(
+    fit,
+    group_var = "Herbicide",
+    pool = "mean_curve",
+    proportion = 0.5,
+    n_boot = 30,
+    seed = 3,
+    draws = TRUE
+  ))
+  value <- ec$draws[[which(ec$direction == "decreasing")]]$value.draw
+  keep <- which(is.finite(value))
+  out <- suppressWarnings(effect_at(
+    fit,
+    value[keep],
+    group_var = "Herbicide",
+    pool = "mean_curve",
+    n_boot = 30,
+    seed = 3,
+    draws = TRUE
+  ))
+  decreasing <- out[out$direction == "decreasing", ]
+  effect <- vapply(
+    seq_along(keep),
+    function(j) decreasing$draws[[j]]$value.draw[keep[j]],
+    numeric(1)
+  )
+  # The ECx is read on the pooled grid, so the round trip holds to its spacing.
+  expect_lt(max(abs(effect - 0.5)), 5e-3)
 })
