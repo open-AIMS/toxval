@@ -820,6 +820,12 @@ toxval_predict.bayesnecfit <- function(
     attr(x_vec, "original_range") <- range(recorded)
     newdata <- bnec_grid(object, x_vec)
   }
+  if (is.null(fitted_grid)) {
+    x_vec <- effect_grid_values(x_vec)
+  }
+  if (nrow(newdata) != length(x_vec)) {
+    newdata <- bnec_grid(object, x_vec)
+  }
   newdata[[x_var]] <- as.numeric(x_vec)
   if (!is.null(object$observed_group)) {
     for (var in names(object$observed_group)) {
@@ -981,6 +987,12 @@ toxval_predict.bayesmanecfit <- function(
   }
   if (extending) {
     attr(x_vec, "original_range") <- range(recorded)
+    newdata <- bnec_grid(object, x_vec)
+  }
+  if (is.null(fitted_grid)) {
+    x_vec <- effect_grid_values(x_vec)
+  }
+  if (nrow(newdata) != length(x_vec)) {
     newdata <- bnec_grid(object, x_vec)
   }
   newdata[[x_var]] <- as.numeric(x_vec)

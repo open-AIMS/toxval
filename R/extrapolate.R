@@ -97,13 +97,28 @@ append_grid_values <- function(base, upper) {
 extend_prediction_grid <- function(base, extrapolate) {
   upper <- extrapolation_upper(extrapolate, base)
   if (is.null(upper)) {
-    return(base)
+    return(effect_grid_values(base))
   }
   if (upper == base[length(base)]) {
-    return(base)
+    return(effect_grid_values(base))
   }
   out <- append_grid_values(base, upper)
   attr(out, "original_range") <- range(base)
+  effect_grid_values(out)
+}
+
+#' Add requested concentrations to an evaluated grid
+#' @noRd
+effect_grid_values <- function(grid) {
+  # effect_at() sets this value only while predicting the same draws at x.
+  at <- .effect_at_state$x
+  if (is.null(at)) {
+    return(grid)
+  }
+  within <- at[at >= grid[1L] & at <= utils::tail(grid, 1L)]
+  original_range <- attr(grid, "original_range")
+  out <- sort(unique(c(as.numeric(grid), within)))
+  attr(out, "original_range") <- original_range
   out
 }
 

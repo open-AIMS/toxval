@@ -393,7 +393,8 @@ collect_group_realisations <- function(rows, keys) {
       "proportion",
       "sig_val",
       "type",
-      "anchor"
+      "anchor",
+      ".x_index"
     ),
     names(rows)
   )

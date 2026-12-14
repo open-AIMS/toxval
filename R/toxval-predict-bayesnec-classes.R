@@ -49,6 +49,9 @@ bnec_level_grid <- function(object, base, x_var, extrapolate) {
   if (extending) {
     attr(x_vec, "original_range") <- range(base)
   }
+  if (is.null(fitted)) {
+    x_vec <- effect_grid_values(x_vec)
+  }
   if (!is.null(fitted)) {
     attr(x_vec, "fitted_axis") <- fitted$axis
   }

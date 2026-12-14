@@ -606,10 +606,24 @@ bnec_fitted_grid <- function(
   if (!is.null(fitted_upper)) {
     values <- append_grid_values(values, fitted_upper)
   }
+  # effect_at() adds supplied concentrations on the fitted predictor axis.
+  at <- .effect_at_state$x
+  if (!is.null(at)) {
+    limit <- if (is.null(upper)) utils::tail(recorded, 1L) else upper
+    at <- at[at >= recorded[1] & at <= limit]
+    at_values <- direction * suppressWarnings(forward(at))
+    if (any(!is.finite(at_values))) {
+      chk::abort_chk("`x` must lie where the fitted predictor is defined.")
+    }
+    values <- sort(unique(c(values, at_values)))
+  }
   axis <- list(values = values, inverse = inverse)
   raw <- bnec_axis_inverse(axis, axis$values)
+  if (length(at)) {
+    raw[match(at_values, values)] <- at
+  }
   raw[1] <- recorded[1]
-  raw[length(recorded)] <- recorded[length(recorded)]
+  raw[match(direction * ends[2], values)] <- recorded[length(recorded)]
   if (!is.null(upper)) {
     raw[length(raw)] <- upper
   }
