@@ -10,10 +10,10 @@ as a record and no longer sets the order of work.
 ## Summary
 
 On 2026-12-14 all 21 issues with which the run began are fixed in `predev`, by
-18 pull requests; the last, #79, merged as #154. Ten issues opened during the
-run were also fixed in `predev`, and five pull requests made changes for which
-no issue was opened. In all, 34 pull requests have been merged into `predev`
-since 2026-11-27.
+18 pull requests; the last, #79, merged as #154. Eleven issues opened during the
+run were also fixed in `predev`, the last of them #153 as #156, and six pull
+requests made changes for which no issue was opened. In all, 36 pull requests
+have been merged into `predev` since 2026-11-27.
 
 Six issues opened since 2026-11-23 were still open on 2026-12-14. Four of them
 join the queue: #153 as item 20, because msPAF now waits for it, then #148 as
@@ -41,10 +41,14 @@ repository (a git worktree). A second session, which has not seen the
 instructions given to the first, then reviews the changes, and its findings are
 addressed before the pull request opens. The pull request runs from
 `beckyfisher/toxval` into `predev`, and R CMD check and the pkgdown build run on
-it. It is merged once those checks and the independent review have passed, and
-the item is then done (RF, 2026-12-05). RF does not approve each pull request
-separately, because she reviews `predev` as a whole before it is merged into
-`main`.
+it. It then waits for RF's review before it is merged, unless RF has cleared
+the item to be merged once those checks and the independent review have passed
+(RF, 2026-12-14). RF reviews a change before it is merged where it alters an
+existing default or exported argument, changes values that users already get,
+or is large, because a fault found only when `predev` is reviewed as a whole
+would leave more to correct. RF cleared items 21 to 24 on 2026-12-14, each on
+the condition stated with it under the order and scope of the remaining items.
+An item that fails its condition waits for RF's review.
 
 Only one R process runs on the local machine at a time. Two Codex sessions
 therefore never run R checks at once, and an item is implemented while another
@@ -123,7 +127,7 @@ gives the pull request that merged each finished item into `predev`.
 | 17 | #103 | `ecnsec.draw`, the effect at an NSEC realisation, is 0 where that realisation's NSEC is at the control concentration, and keeps its formula value elsewhere (T47) | `bayesnec` #605 | merged, #119 |
 | 18 | #104 | the ECx and NSEC of a `bnec()` fit to `crf(log(x), ...)` are searched for on a grid evenly spaced on the log scale, as in `bayesnec` (T48) | `bayesnec` #604 | merged, #120 |
 | 19 | #67 | comments and help pages stop citing the refactor documents and decision numbers, and the five plan documents are removed | | merged, #150 |
-| 20 | #153 | a new function gives the effect at concentrations the user supplies, as a proportion of the span named by `type`, for every class `ecx()` accepts and on the same realisations | 15 | in progress |
+| 20 | #153 | a new function gives the effect at concentrations the user supplies, as a proportion of the span named by `type`, for every class `ecx()` accepts and on the same realisations | 15 | merged, #156 |
 | 21 | #148 | `ecx(type = "relative")` gives an estimate, in place of `NA`, for the `ecxlin` equation of a `bnec()` fit with an `ogl()` term | 20 | not started |
 | 22 | #147 | `nsec()` on a `bayesnec` fit uses the `sig_val` recorded when the fit was made, as `bayesnec::nsec()` does; 0.01 stays the default for a fit with no record and for other classes, and a value given in the call overrides both | 15, 21 | not started |
 | 23 | none | nothing in the package; the local comparison of grouped, joint and hurdle `bayesnec` fits applies one tolerance to every setting, including the three it now exempts | | not started |
@@ -215,7 +219,8 @@ Item 21 changes `bnec_ogl_kind()` in `R/toxval-predict-bayesnec.R`. On
 operation is a subtraction. The `neclin` equation, whose formula also ends in a
 subtracted term, is checked as well. The result is compared with `bayesnec`
 `predev` on the `bayesnec_ogl_manec` fixture, whose model average takes 29 of
-its 50 draws from `ecxlin`.
+its 50 draws from `ecxlin`. The item is merged after CI and the independent
+review if it changes no value that is finite on `predev`.
 
 Item 22 follows items 15 and 21. It edits `R/toxval-predict-bayesnec.R`, as item
 21 does, and it may add the recorded value to the `meta` of a `toxval_pred`,
@@ -225,7 +230,15 @@ and hurdle classes. `bayesnec` #635 uses the record for those classes as well,
 so item 22 covers all five. `exceedance()` and `group_contrast()`, which compute
 an NSEC through `nsec()`, take the same default. The statements that `sig_val`
 is 0.01 by default, in `?nsec` and in the `nsec-definition` vignette, are
-qualified for a `bayesnec` fit.
+qualified for a `bayesnec` fit. The item makes `toxval` follow a rule RF has
+reviewed in `bayesnec`, so it is merged after CI and the independent review if
+four conditions hold. Under default arguments, `nsec()`, `exceedance()` and
+`group_contrast()` agree draw by draw with `bayesnec` `predev` on fits recorded
+with a `sig_val` other than 0.01, for all five classes. Their results are
+unchanged for a fit with no record or one recorded at 0.01, and for `drc`, `glm`
+and `brms` fits. A value given in the call overrides the record. Any field the
+item adds to the `meta` of a `toxval_pred` is optional, so a method written from
+the vignette of item 15 needs no change.
 
 Item 23 has no issue. The local comparison of the grouped, joint and hurdle
 classes, `tests/local/test-bayesnec-classes.R`, exempts three settings from its
@@ -237,14 +250,19 @@ follows the same rule as `toxval` in all three. The item removes the
 exemptions, runs the file against `bayesnec` `predev`, and records the result on
 #124. If a setting still differs, the item is stopped and the difference is
 recorded there. It edits no file of another item and can be done whenever no
-other item is running R.
+other item is running R. It changes tests only, so it is merged after CI and the
+independent review.
 
 RF accepted option 1 of #106 on 2026-12-14, and item 24 implements it. It edits
 `drc_log_classes` and `drc_positive_parms()` in `R/toxval-predict.R` and
 changes the NSEC and ECx of every `drc` NEC fit. Those fits appear only in
 `tests/testthat/test-nsec.R`, `tests/testthat/test-toxval-predict.R` and one
 sentence of the `drc` case study, so no article value changes. A `drc` fit needs
-no comparison with `bayesnec`.
+no comparison with `bayesnec`. The item is merged after CI and the independent
+review if no realisation of the `NEC.4()` fit to `drc::ryegrass` has a
+non-finite control, the ECx and NSEC of the `NEC.3()` fit to `nec_data` change
+by less than one grid step, and no value of a fit to another `drc` equation
+changes.
 
 ## Issues not in this run
 
