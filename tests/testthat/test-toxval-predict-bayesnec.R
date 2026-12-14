@@ -992,6 +992,90 @@ test_that("a logit link puts the bayesnec asymptote on the response scale", {
   expect_identical(pred$asymptote[[1]]$increasing, rep(1, n))
 })
 
+test_that("binary additive ogl offsets remain recognised under subtraction", {
+  fit <- bayesnec_ogl_manec$mod_fits$ecxlin$fit
+  expect_identical(toxval:::bnec_ogl_kind(fit), "none")
+
+  fit$formula$formula[[3]] <- quote(ogl + top - exp(slope) * x + 0)
+  expect_identical(toxval:::bnec_ogl_kind(fit), "none")
+
+  fit$formula$formula[[3]] <- quote(
+    ogl + top - exp(slope) * (x - nec) * step(x - nec)
+  )
+  expect_identical(toxval:::bnec_ogl_kind(fit), "none")
+
+  fit$formula$formula[[3]] <- quote(
+    ogl + (top + exp(slope) * x) - exp(beta) * (x - nec) * step(x - nec)
+  )
+  expect_identical(toxval:::bnec_ogl_kind(fit), "none")
+
+  fit$formula$formula[[3]] <- quote(-ogl)
+  expect_true(is.na(toxval:::bnec_ogl_kind(fit)))
+
+  fit$formula$formula[[3]] <- quote(top + ogl - exp(slope) * x)
+  expect_true(is.na(toxval:::bnec_ogl_kind(fit)))
+})
+
+test_that("the additive ecxlin asymptote equals its far expected response", {
+  fit <- bayesnec_ogl_manec$mod_fits$ecxlin
+  far_data <- fit$fit$data[1, , drop = FALSE]
+  far_data$x <- 1e4
+  far <- unname(brms::posterior_epred(
+    fit$fit,
+    newdata = far_data,
+    re_formula = NA
+  )[, 1])
+  asymptote <- toxval:::bnec_asymptote(fit$fit)$decreasing
+
+  expect_identical(asymptote, rep(0, brms::ndraws(fit$fit)))
+  expect_equal(asymptote, far, tolerance = 1e-12)
+})
+
+test_that("a Gaussian additive linear curve has no lower asymptote", {
+  fit <- bayesnec_ogl_manec$mod_fits$ecxlin$fit
+  fit$family <- brms::brmsfamily("gaussian", link = "identity")
+
+  expect_true(all(is.na(toxval:::bnec_asymptote(fit)$decreasing)))
+})
+
+test_that("relative ECx retains the additive ecxlin draws and agrees with bayesnec", {
+  fit <- bayesnec_ogl_manec
+  pred <- toxval_predict(fit, resolution = 200)
+  ecxlin_draws <- which(pred$meta$draw_model == "ecxlin")
+  expect_length(ecxlin_draws, 29L)
+  for (percentage in c(10, 50)) {
+    warnings <- character()
+    toxval_draws <- withCallingHandlers(
+      ecx(
+        fit,
+        type = "relative",
+        proportion = percentage / 100,
+        resolution = 200,
+        draws = TRUE
+      ),
+      warning = function(w) {
+        warnings <<- c(warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )$draws[[1]]$value.draw
+    expect_false(any(grepl("asymptote is undefined", warnings)))
+    bayesnec_draws <- as.numeric(suppressWarnings(suppressMessages(
+      bayesnec::ecx(
+        fit,
+        type = "relative",
+        ecx_val = percentage,
+        resolution = 200,
+        posterior = TRUE
+      )
+    )))
+
+    expect_identical(sum(is.finite(toxval_draws)), 50L)
+    expect_true(all(is.finite(toxval_draws[ecxlin_draws])))
+    expect_identical(is.finite(toxval_draws), is.finite(bayesnec_draws))
+    expect_equal(toxval_draws, bayesnec_draws, tolerance = 1e-5)
+  }
+})
+
 test_that("relative ECx on a logit link agrees with bayesnec per draw", {
   for (name in c("bayesnec_logit_ecx4param", "bayesnec_logit_ecxlin")) {
     fit <- get(name)
