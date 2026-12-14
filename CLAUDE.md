@@ -23,9 +23,9 @@ Actions, pkgdown site, testthat, roxygen2.
 
 The toxval R package extracts toxicity threshold estimates — No-Significant-Effect Concentrations (NSECs) and ECx values — from fitted concentration–response models. It addresses the challenge of deriving these endpoints consistently across modelling frameworks.
 
-It currently supports Bayesian models fitted with brms (`ecx()`, `nsec()`, and `nsec_multi()` for multivariate fits) and frequentist models fitted with drc (`nsec()` only). `toxval_predict()` returns the predictions of a brms or drc fit over a grid of x values; phase 4 of the refactor (`REFACTOR-human.md`) rebuilds the metrics on it. Models fitted with bayesnec are handled by `toxval_predict()` methods in toxval, with bayesnec in `Suggests` (T35).
+It supports models fitted with brms, drc (a single fit, or a list of fits to the same data, which is model averaged), glm and bayesnec. `toxval_predict()` returns the predictions of a fit over a grid of x values. `ecx()` and `nsec()` compute their estimates from those predictions, with one row per response for a multivariate brms fit; `nsec_multi()` is defunct. The `toxval_predict()` methods for bayesnec fits are in toxval, with bayesnec in `Suggests`.
 
-bayesnec keeps its own `ecx()`, `nsec()` and `ecnsec()`. RF develops both packages and keeps their results in agreement (T42).
+bayesnec keeps its own `ecx()`, `nsec()` and `ecnsec()`. RF develops both packages and keeps their results in agreement.
 
 The comparison with bayesnec applies only to a change that edits `ecx()` or `nsec()`, or a function they call such as `toxval_predict()`, and that changes a value they return for the same fitted object. Compare such a change with bayesnec under matching options before it merges. Record the result, and whether bayesnec is to follow, on a bayesnec issue.
 
