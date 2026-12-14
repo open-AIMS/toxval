@@ -1,0 +1,360 @@
+---
+title: "Writing a toxval_predict() method"
+vignette: >
+  %\VignetteIndexEntry{Writing a toxval_predict() method}
+  %\VignetteEngine{quarto::html}
+  %\VignetteEncoding{UTF-8}
+knitr:
+  opts_chunk:
+    collapse: true
+    comment: "#>"
+execute:
+  echo: true
+  warning: true
+  message: true
+---
+
+```{r}
+#| label: setup
+library(toxval)
+```
+
+## Purpose
+
+A fitted concentration–response model needs a `toxval_predict()` method before
+`ecx()` or `nsec()` can estimate its thresholds. Both functions call the generic
+for any fitted object (including a class defined by another package) that is
+not already a `toxval_pred`, so a package that defines a method for its model
+class can use both estimators. The method
+evaluates realisations of the response on a concentration grid and returns one
+object built with `new_toxval_pred()`.
+
+## The prediction object
+
+The `toxval_pred` class associates predicted response curves with their
+concentrations and, where applicable, with groups or response variables. Its
+slots also allow a method to supply model quantities that cannot be recovered
+from the grid predictions.
+
+`curves` is an unnamed list of numeric matrices, with one matrix per curve.
+Each row is one posterior draw or bootstrap replicate, and each column is one
+value of the predictor grid (`x_vec`). A single numeric `x_vec` is shared by
+all curves; a list of numeric vectors gives each curve its own grid. Each grid
+has at least two finite, strictly increasing values. `keys` (the curve
+identifiers) is a data frame with one row per matrix, in curve order. An
+ungrouped, univariate model has one row and no columns
+(`data.frame(row.names = 1L)`). Grouped models use a factor column named
+`group`, multivariate models use a factor column named `response`, and a model
+with both uses both columns. The levels of each factor follow their order of
+first appearance in `keys`.
+
+The optional `control` slot supplies one vector of control responses per curve,
+with one value per realisation. If it is `NULL`, `ecx()` and `nsec()` use the
+first matrix column. `ecx()` sets each realisation's reference from its own
+control; `nsec()` takes a quantile of the control realisations as its reference.
+The optional `asymptote` slot supplies one list per curve, each containing
+vectors named `decreasing` and `increasing`. These are the lower and upper
+response limits used by `type = "relative"`; an unavailable limit is `NA`.
+Without `asymptote`, a relative estimate is refused. The optional `threshold`
+slot contains a model's threshold parameter, such as an NEC, with one vector
+per curve. The slot affects only the printed object, where `print()` marks it
+as present or absent; toxval estimates do not use its values.
+
+Within and across curves, row *i* of a matrix and element *i* of that curve's
+`control`, `asymptote` and `threshold` vectors must refer to one draw or
+replicate. Pooling and per-realisation references require this alignment,
+which `new_toxval_pred()` cannot check beyond the dimensions.
+
+## Prediction metadata
+
+The `meta` slot records how the prediction was made. `new_toxval_pred()`
+requires all eleven fields below by name, including fields whose value is
+`NULL`; its checks also require the grid settings to agree with `x_vec`.
+
+| Field | Recorded value | Relation to an estimate |
+|---|---|---|
+| `source_class` | First class of the fitted object | `"drc"`, `"drc_set"` and `"glm"` change how `family` is read. |
+| `x_var` | Name of the concentration variable | Identifies the predictor in output and plots. |
+| `group_var` | Name of the grouping variable, or `NULL` | Required for grouped `keys` and grouping or pooling. |
+| `multi_var` | Response names, or `NULL` | Required for multivariate `keys`. |
+| `resolution` | Number of grid values per curve | Must match `x_vec`; a coarser grid may alter interpolated crossings. |
+| `x_range` | Range of each grid | Must match `x_vec`; the search and censoring use the grid. |
+| `x_control` | Control concentration for each curve | Must equal the first grid value; this locates the control and the lower search limit. |
+| `family` | Response family, or `NULL` | Determines whether the increasing absolute effect uses the proportion scale. |
+| `realisation` | `"draws"` or `"bootstrap"` | Describes the uncertainty sample, without changing a computed crossing. |
+| `n_realisation` | Number of rows in each curve | Checks alignment and sets the number of values summarised. |
+| `seed` | Seed used to generate or select realisations, or `NULL` | Records reproducibility; the generated realisations, not this field, determine estimates. |
+
+In particular, `family` determines the increasing reference under
+`type = "absolute"`. For a new model class, `"bernoulli"`, `"beta"`,
+`"binomial"`, `"beta_binomial"`, `"zero_inflated_beta"`,
+`"zero_one_inflated_beta"` and `"zero_inflated_binomial"` are treated as
+proportions. The built-in `drc`, `drc_set` and `glm` classes have their own
+family rules, under which `glm` treats `"quasibinomial"` as a proportion.
+However, a new class with `family = "quasibinomial"` is treated as unbounded
+without a warning, as is any other string outside the recognised set. A new
+class predicting proportions must use one of the recognised strings. With a
+control response of 0.2 and an EC10, a
+proportion family such as `"binomial"` gives
+$0.2 + 0.1(1 - 0.2) = 0.28$ (Abbott's formula), whereas a response not treated
+as a proportion gives $0.2 + 0.1(0.2) = 0.22$. The decreasing reference is
+0.18 in either case. The method must therefore describe the scale of its
+predicted response correctly.
+
+`x_axis` is optional: `"recorded"` identifies an ordinary concentration grid,
+while `"fitted"` identifies a grid with fitted-scale coordinates and an inverse
+mapping in its `fitted_axis` attribute. Other optional fields describe model
+averages, grouped fits and observed levels, including the fitted observation
+counts needed for pooling. A grouped method sets `group_var`, a factor `group`
+column in `keys`, and `meta$group_counts` (a positive number of fitted
+observations in each group) for `pool` to work. A method for one ungrouped curve does not
+set them.
+
+## Method arguments
+
+The generic validates the common arguments before dispatch, and a method must
+apply them to its prediction or refuse an option it cannot honour. The existing
+methods also check that a requested predictor or group belongs to the fitted
+model and reject unused arguments in `...`.
+
+`x_var` names the fitted concentration variable, unless the class already
+identifies it and accepts `NULL`. `group_var` requests separate curves for
+fitted groups; a single-curve method can refuse it. `resolution` is the number
+of grid values, and `x_range` selects the evaluated range or defaults to the
+range of the fitted data. Its lower value must equal the selected control.
+`x_control = "own"` (or `NULL`) selects the lowest fitted concentration for a
+single curve, `"shared"` also selects that value, and a finite number sets an
+explicit control. The grid starts there even when the control is outside the
+fitted data range, in which case the method should warn. The predicted control
+response may then depend strongly on extrapolation from the fitted observations.
+`extrapolate` extends the search above the original grid without changing its
+original predictions. When nodes are appended, the method also records
+`x_original_range` and `x_original_resolution` in `meta`, so a range-based
+effect uses the original grid. A method that cannot build the extended grid
+must refuse a numeric value. Additional method arguments, such as the number
+of bootstrap replicates, arrive through `...` in `ecx()` and `nsec()` calls.
+
+## A log-logistic model
+
+We simulated four responses at each concentration from the decreasing
+log-logistic curve $y=0.95/[1+(x/4)^2]$, adding independent normal noise with
+a standard deviation of 0.1. We then estimated all three parameters of
+$y=d/[1+(x/e)^b]$ with `stats::nls()`. The class stores the fit and the fitted
+concentrations; its coefficient covariance supplies approximate normal
+bootstrap replicates. Because the grid starts at zero and the lower asymptote
+is zero, each realisation's decreasing absolute EC50 equals its own draw of
+$e$, although interpolation on a finite grid may shift the reported value
+slightly. For a weakly estimated fit, the normal approximation may generate a
+draw of $e$ or $b$ outside the positive parameter domain, giving a meaningless
+curve; a production method may need a parameter-domain check.
+
+```{r}
+#| label: fit-model
+set.seed(79)
+concentration <- rep(0:10, each = 4)
+response <- 0.95 / (1 + (concentration / 4)^2) +
+  stats::rnorm(length(concentration), sd = 0.1)
+fit <- stats::nls(
+  response ~ d / (1 + (concentration / e)^b),
+  start = list(d = 0.95, e = 4, b = 2)
+)
+model <- structure(
+  list(fit = fit, concentration = concentration),
+  class = "log_logistic_fit"
+)
+```
+
+The log-logistic method uses only exported functions. It accepts the
+generic's grid arguments for one curve, and refuses grouping and extrapolation
+because this small class defines no grouped predictions or extended grid. The
+method supplies no `control` slot (it remains `NULL`), so the first column of
+its matrix gives the control response; the equation supplies a lower
+`asymptote` of zero. It has no
+threshold parameter. Its use of `withr::local_seed()` restores the caller's
+random number state after the replicates are drawn.
+
+```{r}
+#| label: method
+toxval_predict.log_logistic_fit <- function(
+  object, ..., x_var = NULL, group_var = NULL, resolution = 500,
+  x_range = NULL, x_control = "own", extrapolate = FALSE,
+  n_boot = 400, seed = NULL
+) {
+  if (length(list(...)) > 0L) stop("Unused method arguments in `...`.")
+  if (!is.null(x_var) && !identical(x_var, "concentration")) {
+    stop("`x_var` must be 'concentration'.")
+  }
+  if (!is.null(group_var)) stop("`group_var` is not supported.")
+  if (!identical(extrapolate, FALSE)) {
+    stop("`extrapolate` is not supported for this class.")
+  }
+  stopifnot(length(n_boot) == 1L, is.finite(n_boot),
+            n_boot >= 1L, n_boot == as.integer(n_boot))
+
+  control_x <- if (is.numeric(x_control)) {
+    x_control
+  } else {
+    min(object$concentration)
+  }
+  upper_x <- if (is.null(x_range)) max(object$concentration) else x_range[2]
+  if (!is.null(x_range) && !isTRUE(all.equal(x_range[1], control_x))) {
+    stop("The lower `x_range` value must equal `x_control`.")
+  }
+  if (control_x >= upper_x) stop("The control must be below the grid limit.")
+  if (control_x < 0) stop("The equation needs non-negative concentrations.")
+  if (control_x < min(object$concentration) ||
+      control_x > max(object$concentration)) {
+    warning("The control is outside the fitted concentration range.")
+  }
+  x_vec <- seq(control_x, upper_x, length.out = resolution)
+
+  if (!is.null(seed)) withr::local_seed(seed)
+  coefficients <- stats::coef(object$fit)
+  covariance <- stats::vcov(object$fit)
+  z <- matrix(stats::rnorm(n_boot * length(coefficients)), ncol = length(coefficients))
+  draws <- sweep(z %*% chol(covariance), 2, coefficients, `+`)
+  curves <- outer(
+    seq_len(n_boot), x_vec,
+    function(i, x) draws[i, "d"] / (1 + (x / draws[i, "e"])^draws[i, "b"])
+  )
+
+  toxval::new_toxval_pred(
+    curves = list(curves),
+    keys = data.frame(row.names = 1L),
+    x_vec = x_vec,
+    asymptote = list(list(
+      decreasing = rep(0, n_boot),
+      increasing = rep(NA_real_, n_boot)
+    )),
+    meta = list(
+      source_class = "log_logistic_fit",
+      x_var = "concentration",
+      group_var = NULL,
+      multi_var = NULL,
+      resolution = length(x_vec),
+      x_range = range(x_vec),
+      x_control = x_vec[1],
+      family = "gaussian",
+      realisation = "bootstrap",
+      n_realisation = n_boot,
+      seed = seed
+    )
+  )
+}
+.S3method("toxval_predict", "log_logistic_fit")
+```
+
+Inside a vignette, `.S3method()` makes the method available to the
+generic after `toxval` has been loaded. An installed package should instead
+register `S3method(toxval::toxval_predict, log_logistic_fit)` in its `NAMESPACE`
+(or use the corresponding roxygen `@exportS3Method toxval::toxval_predict`
+tag). A package should test registration after installation, since defining
+the function does not register it across package namespaces.
+
+We used 400 replicates and a 501-value grid from 0 to 10 to estimate the
+decreasing EC50 and NSEC of the simulated response. Both functions return an
+increasing row, but the fitted decreasing curve has no increasing crossing,
+so the displayed results select the decreasing row.
+
+```{r}
+#| label: estimates
+ec50 <- ecx(model, proportion = 0.5, resolution = 501, n_boot = 400, seed = 79)
+nsec_value <- nsec(model, resolution = 501, n_boot = 400, seed = 79)
+ec50[ec50$direction == "decreasing", ]
+nsec_value[nsec_value$direction == "decreasing", ]
+```
+
+The fitted midpoint was 3.71, and the decreasing EC50 estimate was 3.67 (95
+per cent interval 2.97–4.43, with `proportion = 0.5`). The interval reflects
+uncertainty in the midpoint, while the control response was 0.956. For the
+NSEC, each realisation was compared with the first percentile of the control
+responses (`sig_val = 0.01`), and the median of its first crossing
+concentrations was 1.07 (95 per cent interval 0.451–1.41). Both results are
+conditional on the fitted equation and the approximate coefficient distribution.
+
+## Method tests
+
+A method can be tested against an endpoint known from its fitted equation.
+The tests below construct `model` within `local()`, so they can be placed in
+the defining package's `tests/testthat/` directory without a global fixture.
+They compare the EC50 distribution with the fitted midpoint uncertainty,
+check that estimator arguments reach the method, and check unsupported options.
+
+```{r}
+#| label: test-code
+#| eval: false
+testthat::test_that("log-logistic predictions support ECx and NSEC", {
+  local({
+    set.seed(79)
+    concentration <- rep(0:10, each = 4)
+    response <- 0.95 / (1 + (concentration / 4)^2) +
+      stats::rnorm(length(concentration), sd = 0.1)
+    fit <- stats::nls(
+      response ~ d / (1 + (concentration / e)^b),
+      start = list(d = 0.95, e = 4, b = 2)
+    )
+    model <- structure(
+      list(fit = fit, concentration = concentration),
+      class = "log_logistic_fit"
+    )
+
+    one <- toxval::toxval_predict(model, resolution = 51, n_boot = 1, seed = 1)
+    testthat::expect_s3_class(one, "toxval_pred")
+    testthat::expect_identical(dim(one$curves[[1]]), c(1L, 51L))
+
+    n_boot <- 3000
+    pred <- toxval::toxval_predict(
+      model, resolution = 501, n_boot = n_boot, seed = 1
+    )
+    ec50 <- toxval::ecx(
+      model, proportion = 0.5, resolution = 501, n_boot = n_boot,
+      seed = 1, draws = TRUE
+    )
+    decreasing <- which(ec50$direction == "decreasing")
+    se_e <- sqrt(stats::vcov(fit)["e", "e"])
+    normal_interval <- stats::coef(fit)["e"] +
+      c(-1, 1) * stats::qnorm(0.975) * se_e
+    # The sampling and grid error of each limit is about 1% with 3,000
+    # replicates; a spread of the draws 20% too wide or narrow exceeds 3%.
+    testthat::expect_equal(
+      c(ec50$conf.low[decreasing], ec50$conf.high[decreasing]),
+      unname(normal_interval), tolerance = 0.03
+    )
+
+    set.seed(1)
+    coefficients <- stats::coef(fit)
+    z <- matrix(stats::rnorm(n_boot * length(coefficients)),
+                ncol = length(coefficients))
+    e_draws <- sweep(z %*% chol(stats::vcov(fit)), 2, coefficients, `+`)[, "e"]
+    step <- diff(pred$x_vec[1:2])
+    testthat::expect_lt(
+      max(abs(ec50$draws[[decreasing]]$value.draw - e_draws)), step
+    )
+    from_prediction <- toxval::ecx(pred, proportion = 0.5, draws = TRUE)
+    testthat::expect_equal(
+      as.data.frame(from_prediction), as.data.frame(ec50)
+    )
+
+    nsec_fit <- toxval::nsec(
+      model, resolution = 501, n_boot = n_boot, seed = 1
+    )
+    nsec_pred <- toxval::nsec(pred)
+    testthat::expect_equal(as.data.frame(nsec_fit), as.data.frame(nsec_pred))
+    nsec_decreasing <- nsec_fit$direction == "decreasing"
+    testthat::expect_gt(nsec_fit$estimate[nsec_decreasing], 0)
+    testthat::expect_lt(
+      nsec_fit$estimate[nsec_decreasing], ec50$estimate[decreasing]
+    )
+
+    testthat::expect_error(
+      toxval::ecx(model, group_var = "group"), "group_var"
+    )
+    testthat::expect_error(
+      toxval::ecx(model, extrapolate = 15), "extrapolate"
+    )
+    testthat::expect_error(
+      toxval::ecx(model, n_bott = 2), "Unused method arguments"
+    )
+  })
+})
+```

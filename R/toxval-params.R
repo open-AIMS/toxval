@@ -20,12 +20,12 @@
 #'   A population-level `group_var` first mixes the observed levels within
 #'   each population group, then applies the requested `pool` across groups.
 #'   A method other than `"none"` requires fitted groups or observed levels.
-#'   Supported grouped inputs are a `brmsfit`,
-#'   `drc`, `glm` or `bayesnec` fit, a list of `drc` fits, or a [toxval_pred].
-#'   Groups are weighted by their number of
-#'   fitted observations. A prediction object made by [toxval_predict()]
-#'   includes these counts; a custom `toxval_pred` needs named counts in
-#'   `meta$group_counts`. See [ecx()] and [nsec()] for the estimands.
+#'   Built-in grouped inputs include `brmsfit`, `drc`, `glm` and `bayesnec`
+#'   fits, lists of `drc` fits, and [toxval_pred] objects. A new model class
+#'   can also be pooled when its [toxval_predict()] method returns grouped
+#'   keys and named positive fitted observation counts in `meta$group_counts`.
+#'   Groups are weighted by these counts. A custom `toxval_pred` needs the
+#'   same field. See [ecx()] and [nsec()] for the estimands.
 #' @param resolution A whole number giving the number of predictor values to
 #'   evaluate the curve at. Larger values estimate a metric more precisely. For
 #'   a `bayesnec` fit with an inline transformation in `crf()`, these values are

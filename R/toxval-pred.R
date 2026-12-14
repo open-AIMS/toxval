@@ -8,6 +8,7 @@
 #'
 #' `new_toxval_pred()` builds one, and is for developers writing a
 #' `toxval_predict()` method for a new model class.
+#' See `vignette("toxval-predict-method")` for a worked method and tests.
 #'
 #' @section Identifying curves:
 #' Row *i* of `keys` identifies element *i* of `curves`, and of `threshold`,

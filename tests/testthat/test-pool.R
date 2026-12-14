@@ -363,6 +363,32 @@ test_that("pool needs a group variable and observation counts", {
   expect_error(ecx(grouped, pool = "mixture"), "group_counts")
 })
 
+test_that("a new grouped model class can be pooled when it supplies counts", {
+  x <- 0:10
+  pred <- grouped_pool_pred(
+    rbind(10 - x, 11 - x),
+    rbind(12 - x, 13 - x),
+    counts = c(A = 2, B = 3)
+  )
+  pred$meta$source_class <- "toxval_pool_stub"
+  model <- structure(list(prediction = pred), class = "toxval_pool_stub")
+  registerS3method(
+    "toxval_predict",
+    "toxval_pool_stub",
+    function(object, ...) object$prediction,
+    envir = asNamespace("toxval")
+  )
+
+  pooled_ecx <- ecx(model, pool = "mixture")
+  pooled_nsec <- nsec(model, pool = "mixture")
+  expect_equal(pooled_ecx$estimate, ecx(pred, pool = "mixture")$estimate)
+  expect_equal(pooled_nsec$estimate, nsec(pred, pool = "mixture")$estimate)
+
+  model$prediction$meta$group_counts <- NULL
+  expect_error(ecx(model, pool = "mixture"), "group_counts")
+  expect_error(nsec(model, pool = "mixture"), "group_counts")
+})
+
 test_that("grouped brms predictions retain fitted counts for later pooling", {
   pred <- toxval_predict(
     brms_model_2,

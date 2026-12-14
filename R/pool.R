@@ -23,33 +23,12 @@ fitted_group_counts <- function(observed, keys) {
 }
 
 #' Observation counts in the fitted groups, in prediction order
-#' @param object A fit or a prediction object.
-#' @param pred Its prediction object.
+#' @param object A fit or prediction object.
+#' @param pred Its grouped prediction object.
 #' @return Positive counts, one per fitted group.
 #' @noRd
 pool_group_counts <- function(object, pred) {
   groups <- unique(as.character(pred$keys$group))
-  if (
-    !inherits(object, "toxval_pred") &&
-      !inherits(
-        object,
-        c(
-          "brmsfit",
-          "drc",
-          "glm",
-          "bayesnecfit",
-          "bayesmanecfit",
-          "bayesnecgroupfit",
-          "bayesnecjointfit",
-          "bayesnechurdlefit"
-        )
-      ) &&
-      !(is.list(object) && all(vapply(object, inherits, logical(1), "drc")))
-  ) {
-    chk::abort_chk(
-      "`pool` is available for a grouped `brmsfit`, `drc`, `glm` or `bayesnec` fit, or a list of `drc` fits."
-    )
-  }
   counts <- pred$meta$group_counts
   if (is.null(counts)) {
     chk::abort_chk(
