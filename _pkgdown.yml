@@ -32,6 +32,10 @@ articles:
   contents:
   - ecx-definition
   - nsec-definition
+- title: Method development
+  navbar: Method development
+  contents:
+  - toxval-predict-method
 - title: Case studies
   navbar: Case studies
   contents:

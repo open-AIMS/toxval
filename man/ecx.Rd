@@ -60,12 +60,12 @@ observed level of a spanning group-level term defaults to \code{"mixture"}.
 A population-level \code{group_var} first mixes the observed levels within
 each population group, then applies the requested \code{pool} across groups.
 A method other than \code{"none"} requires fitted groups or observed levels.
-Supported grouped inputs are a \code{brmsfit},
-\code{drc}, \code{glm} or \code{bayesnec} fit, a list of \code{drc} fits, or a \link{toxval_pred}.
-Groups are weighted by their number of
-fitted observations. A prediction object made by \code{\link[=toxval_predict]{toxval_predict()}}
-includes these counts; a custom \code{toxval_pred} needs named counts in
-\code{meta$group_counts}. See \code{\link[=ecx]{ecx()}} and \code{\link[=nsec]{nsec()}} for the estimands.}
+Built-in grouped inputs include \code{brmsfit}, \code{drc}, \code{glm} and \code{bayesnec}
+fits, lists of \code{drc} fits, and \link{toxval_pred} objects. A new model class
+can also be pooled when its \code{\link[=toxval_predict]{toxval_predict()}} method returns grouped
+keys and named positive fitted observation counts in \code{meta$group_counts}.
+Groups are weighted by these counts. A custom \code{toxval_pred} needs the
+same field. See \code{\link[=ecx]{ecx()}} and \code{\link[=nsec]{nsec()}} for the estimands.}
 
 \item{resolution}{A whole number giving the number of predictor values to
 evaluate the curve at. Larger values estimate a metric more precisely. For

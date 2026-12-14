@@ -61,6 +61,7 @@ the fitted model.
 \details{
 \code{new_toxval_pred()} builds one, and is for developers writing a
 \code{toxval_predict()} method for a new model class.
+See \code{vignette("toxval-predict-method")} for a worked method and tests.
 }
 \section{Identifying curves}{
 
