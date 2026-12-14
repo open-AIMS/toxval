@@ -1,19 +1,35 @@
 # The backlog run into `predev`
 
-Written 2026-11-27. This file sets which open issues of `open-AIMS/toxval` are
-worked on from that date, in what order, and how each fix is merged into
-`main`. That work is called the run below. The rulings it relies on are T43 to
-T46 in `02_decisions.md`. `01_work_queue.md`, the queue of tiers written before
-the refactor, is kept as a record and no longer sets the order of work.
+Written 2026-11-27 and revised 2026-12-14. This file sets which open issues of
+`open-AIMS/toxval` are worked on, in what order, and how each fix is merged into
+`predev`. That work is called the run below. The rulings it relies on are T43 to
+T46 in `02_decisions.md`, and T47 to T53 there record rulings made during the
+run. `01_work_queue.md`, the queue of tiers written before the refactor, is kept
+as a record and no longer sets the order of work.
 
 ## Summary
 
-The run works on 21 of the 29 issues open on 2026-11-27. #101 is closed,
-because it records a comparison that needed no change in `toxval`, and seven
-issues are left for later. None of the open issues is a phase of the refactor
-set out in [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md): phases 2 to 5 and 7 merged in #59 as toxval
-2.0.0, #97 added the four case studies as pkgdown articles, and only phase 6,
-the CRAN release, remains.
+On 2026-12-14 all 21 issues with which the run began are fixed in `predev`, by
+18 pull requests; the last, #79, merged as #154. Ten issues opened during the
+run were also fixed in `predev`, and five pull requests made changes for which
+no issue was opened. In all, 34 pull requests have been merged into `predev`
+since 2026-11-27.
+
+Six issues opened since 2026-11-23 were still open on 2026-12-14. Four of them
+join the queue: #153 as item 20, because msPAF now waits for it, then #148 as
+item 21, #147 as item 22 and #106 as item 24, after RF accepted its first option
+on 2026-12-14. Item 23, which has no issue, removes three exemptions from the
+local comparison with `bayesnec`, because `bayesnec` has corrected the
+differences they allowed for. #130 awaits RF (2026-12-05) and is not scheduled.
+#121 was resolved by #120 and #128 and was closed on 2026-12-14.
+
+The run ends when items 20 to 24 have merged. `predev` is then ready for RF's
+review as a whole and for its merge into `main`. None of the open issues is a phase of the refactor set out in
+[REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md):
+phases 2 to 5 and 7 merged in #59 as toxval 2.0.0, #97 added the case studies as
+pkgdown articles, and only phase 6, the CRAN release (#45), remains. The three
+statements in `CLAUDE.md` §2 that this file listed for correction on 2026-11-27
+were corrected by #152.
 
 ## Procedure for each item
 
@@ -25,8 +41,14 @@ repository (a git worktree). A second session, which has not seen the
 instructions given to the first, then reviews the changes, and its findings are
 addressed before the pull request opens. The pull request runs from
 `beckyfisher/toxval` into `predev`, and R CMD check and the pkgdown build run on
-it. It is merged once RF has approved it, unless RF waives that approval for the
-item, and the item is then done.
+it. It is merged once those checks and the independent review have passed, and
+the item is then done (RF, 2026-12-05). RF does not approve each pull request
+separately, because she reviews `predev` as a whole before it is merged into
+`main`.
+
+Only one R process runs on the local machine at a time. Two Codex sessions
+therefore never run R checks at once, and an item is implemented while another
+is in CI or under review, not while another runs R.
 
 An issue is closed when the pull request that fixes it merges into `predev`,
 with a comment naming the pull request (RF, 2026-11-27). GitHub closes an issue
@@ -34,94 +56,219 @@ automatically only on a merge into `main`, so this is done by hand. The issues
 of the run are in the milestone "Backlog run into predev". An open issue there
 is still to be done, and a closed one is fixed in `predev` and awaits RF's full
 review of `predev` before `predev` is merged into `main`. The pull request that
-merges `predev` into `main` lists them.
+merges `predev` into `main` lists them, so an issue fixed in `predev` is added to
+the milestone when it is closed if it is not already there.
 
 An item is stopped, with the reason recorded on its issue or pull request, where
 the fix needs a ruling this file does not give, a dependency RF has not
-approved, or a change to `bayesnec`.
+approved, or a change to `bayesnec`. A new issue is filed only with RF's
+go-ahead.
 
 ## Agreement with `bayesnec`
 
 `toxval` on `predev` is compared with `bayesnec` on its own `predev` branch,
-not with its CRAN release (T46). On 2026-11-27 that is `bayesnec` 3.0.0 at
-`f633e89b`. The comparison is required only for a change to a value that
-`ecx()` or `nsec()` returns, as `CLAUDE.md` §2 sets out, and its result is
-recorded on a `bayesnec` issue. Items 16 to 18 match `bayesnec` pull requests
-that have not yet been merged into `bayesnec` `predev`, and they wait until
-those are merged.
+not with its CRAN release (T46). The comparison is required only for a change to
+a value that `ecx()` or `nsec()` returns, as `CLAUDE.md` §2 sets out, and its
+result is recorded on a `bayesnec` issue. On 2026-12-14 `bayesnec` `predev` is
+3.0.0 at `061c7b77`, and CI installs `bayesnec` from that branch.
+
+`bayesnec` #602, #604 and #605, which items 16 to 18 waited for, merged into
+`bayesnec` `predev` on 2026-11-28. Three later changes there concern the
+remaining items:
+
+- `bayesnec` #635 (2026-12-07) makes `bayesnec::nsec()` use the `sig_val`
+  recorded on a fit when the call gives none. Item 22 (#147) makes `toxval`
+  follow it.
+- `bayesnec` #639 (2026-12-08, for `bayesnec` #628) takes the relative ECx of
+  a zero-inflated fit towards the limit of its curve, as `toxval` has done
+  since #145 and #149. `bayesnec` #654 (2026-12-10, for `bayesnec` #651 and
+  #652) uses the plate bounds shared by every level of a pooled estimate.
+  Together they remove the three differences recorded on #124, and item 23
+  removes the exemptions the local comparison grants for them.
+- The comparison made for `bayesnec` #639 found a `toxval` defect, #148, which
+  is item 21.
+
+`bayesnec` #617, still open, would combine joint refits of the same grouped
+data into a model set. `toxval` would then need to accept such a set. An issue
+for that is to be proposed to RF when #617 merges into `bayesnec` `predev`.
 
 ## The queue
 
 The items are done one after another, in the order below, because most of them
-edit `R/ecx.R`, `R/nsec.R`, `R/summarise.R` or `R/toxval-predict.R`. Two run at
-once only where they edit different parts of the code. For example, item 1
-edits the warning in `R/ecx.R` and item 2 a check in `R/nsec.R`. The "After"
-column names the items that must be merged first.
+edit `R/ecx.R`, `R/compute.R`, `R/nsec.R`, `R/summarise.R` or the
+`toxval_predict()` methods. Two are in progress at once only where they edit
+different parts of the code, and then only one of them runs R at a time. The
+"After" column names the items that must be merged first. The "State" column
+gives the pull request that merged each finished item into `predev`.
 
-| Item | Issue | What changes for a user | After |
-|---|---|---|---|
-| 0 | none | `predev` receives #88 and #89, which merged into `phase-2` after `phase-2` had merged into `main`; this file and T43 to T46 are added | |
-| 1 | #93 | `type = "relative"` warns of its change of meaning once per session, not on every call (T43) | |
-| 2 | #72 | `nsec()` accepts a `drc` NEC fit such as `NEC.3()` and finds its NSEC on the curve, as it does for a `bnec()` NEC fit | |
-| 3 | #90 | `ecx(fit, type = c("absolute", "relative"))` returns the rows of both types, computed from one set of realisations | 1 |
-| 4 | #94 | each result gains `censored` and `excluded` columns, and a declining curve under `relative` no longer warns about its increasing direction (T44) | |
-| 5 | #99 | a `bnec()` fit that recorded `x_control` when it was fitted uses that concentration as its default control | |
-| 6 | #100 | `ecx()` and `nsec()` take `extrapolate`, which reads an estimate beyond the tested range without changing the grid inside it, as in `bayesnec` | 5 |
-| 7 | #96 | `pool` combines the groups of a grouped fit into one estimate, by one of three methods | 4 |
-| 8 | #98, #80 | a group-level term such as `(1 \| plate)`, on plates tested across the whole concentration series, is read for each plate against that plate's own control, and the plates are pooled; a group with no data at a shared control concentration warns | 5, 7 |
-| 9 | #91 | a new function gives the ratio and the difference of an ECx between two curves of a grouped fit, as `drc::EDcomp()` does | 4 |
-| 10 | #70 | `ecx()` and `nsec()` accept a `glm()` fit; `MASS` and `mgcv` join Suggests for its tests | |
-| 11 | #71 | the glm case study, which reproduces an NSEC from Noonan et al. (2025), is added as a pkgdown article | 10 |
-| 12 | #95 | `plot()` and `autoplot()` draw a fitted curve with its estimates marked (T45), and the four case studies use them | |
-| 13 | #92 | a set of `drc` fits of different equations to the same data gives a model-averaged ECx and NSEC, as `drc::maED()` gives the ECx | |
-| 14 | #41 | `exceedance()` gives the probability that an estimate exceeds a threshold concentration, as in `bayesnec` | |
-| 15 | #79 | a vignette sets out how another package adds a `toxval_predict()` method | |
-| 16 | #82, #102 | the local comparison test calls `bayesnec::ecx()` with `x_scale = "fitted"` for the estimate on the fitted scale | `bayesnec` #602 |
-| 17 | #103 | `ecnsec.draw`, the effect at an NSEC realisation, is 0 rather than negative where that realisation's control is at or below the reference | `bayesnec` #605 |
-| 18 | #104 | the ECx and NSEC of a `bnec()` fit to `crf(log(x), ...)` are searched for on a grid evenly spaced on the log scale, as in `bayesnec` | `bayesnec` #604 |
-| 19 | #67 | comments and help pages stop citing the refactor documents and decision numbers | all others |
+| Item | Issue | What changes for a user | After | State |
+|---|---|---|---|---|
+| 0 | none | `predev` receives #88 and #89, which merged into `phase-2` after `phase-2` had merged into `main`; this file and T43 to T46 are added | | merged, #105 |
+| 1 | #93 | `type = "relative"` warns of its change of meaning once per session, not on every call (T43) | | merged, #107 |
+| 2 | #72 | `nsec()` accepts a `drc` NEC fit such as `NEC.3()` and finds its NSEC on the curve, as it does for a `bnec()` NEC fit | | merged, #108 |
+| 3 | #90 | `ecx(fit, type = c("absolute", "relative"))` returns the rows of both types, computed from one set of realisations | 1 | merged, #111 |
+| 4 | #94 | each result gains `censored` and `excluded` columns, and a declining curve under `relative` no longer warns about its increasing direction (T44) | | merged, #118 |
+| 5 | #99 | a `bnec()` fit that recorded `x_control` when it was fitted uses that concentration as its default control | | merged, #110 |
+| 6 | #100 | `ecx()` and `nsec()` take `extrapolate`, which allows an estimate beyond the tested range without changing the grid inside it, as in `bayesnec` | 5 | merged, #122 |
+| 7 | #96 | `pool` combines the groups of a grouped fit into one estimate, by one of three methods (T49) | 4 | merged, #123 |
+| 8 | #98, #80 | a group-level term such as `(1 \| plate)`, on plates tested across the whole concentration series, gives each plate its own control, and the plates are pooled; a group with no data at a shared control concentration warns (T53) | 5, 7 | merged, #146 |
+| 9 | #91 | `group_contrast()` gives the ratio and the difference of an ECx between two curves of a grouped fit, as `drc::EDcomp()` does | 4 | merged, #125 |
+| 10 | #70 | `ecx()` and `nsec()` accept a `glm()` fit; `MASS` and `mgcv` join Suggests for its tests | | merged, #113 |
+| 11 | #71 | the glm case study, which reproduces an NSEC from Noonan et al. (2025), is added as a pkgdown article | 10 | merged, #116 |
+| 12 | #95 | `plot()` and `autoplot()` draw a fitted curve with its estimates marked (T45), and the case studies use them | | merged, #127 |
+| 13 | #92 | a set of `drc` fits of different equations to the same data gives a model-averaged ECx and NSEC, as `drc::maED()` gives the ECx | | merged, #114 |
+| 14 | #41 | `exceedance()` gives the probability that an estimate exceeds a threshold concentration, as in `bayesnec` | | merged, #126 |
+| 15 | #79 | a vignette sets out how another package adds a `toxval_predict()` method, for developers and against the current `new_toxval_pred()`; `pool` accepts any class whose prediction supplies `meta$group_counts` | | merged, #154 |
+| 16 | #82, #102 | the local comparison test calls `bayesnec::ecx()` with `x_scale = "fitted"` for the estimate on the fitted scale | `bayesnec` #602 | merged, #120 |
+| 17 | #103 | `ecnsec.draw`, the effect at an NSEC realisation, is 0 where that realisation's NSEC is at the control concentration, and keeps its formula value elsewhere (T47) | `bayesnec` #605 | merged, #119 |
+| 18 | #104 | the ECx and NSEC of a `bnec()` fit to `crf(log(x), ...)` are searched for on a grid evenly spaced on the log scale, as in `bayesnec` (T48) | `bayesnec` #604 | merged, #120 |
+| 19 | #67 | comments and help pages stop citing the refactor documents and decision numbers, and the five plan documents are removed | | merged, #150 |
+| 20 | #153 | a new function gives the effect at concentrations the user supplies, as a proportion of the span named by `type`, for every class `ecx()` accepts and on the same realisations | 15 | in progress |
+| 21 | #148 | `ecx(type = "relative")` gives an estimate, in place of `NA`, for the `ecxlin` equation of a `bnec()` fit with an `ogl()` term | 20 | not started |
+| 22 | #147 | `nsec()` on a `bayesnec` fit uses the `sig_val` recorded when the fit was made, as `bayesnec::nsec()` does; 0.01 stays the default for a fit with no record and for other classes, and a value given in the call overrides both | 15, 21 | not started |
+| 23 | none | nothing in the package; the local comparison of grouped, joint and hurdle `bayesnec` fits applies one tolerance to every setting, including the three it now exempts | | not started |
+| 24 | #106 | the bootstrap of a `drc` NEC fit draws `b` and `e` on the log scale, so that every realisation is an NEC curve with a finite control | 20 | not started |
 
-Item 4 is done before items 7 and 9, because their results include the censored
-share of the realisations, which item 4 adds to the results of `ecx()` and
-`nsec()`.
+## Work added during the run
 
-Under item 8, each group of a grouped fit is given its own grid and control
-concentration, which T41 left to be decided separately. With the default,
-`x_control = "own"`, each group's control is read at that group's lowest
-concentration, so no group is predicted at a control concentration at which it
-was not tested. The warning #80 asks for is still needed where the groups share
-one control concentration, under `x_control = "shared"` or a number, and it is
-therefore part of the same item.
+The issues and pull requests below were not in the queue on 2026-11-27. Each was
+taken up during the run and is merged into `predev`.
 
-One question is to be settled by RF before item 14 starts. The realisations of
-a `drc` fit are bootstrap replicates, not posterior draws, so the share of them
-exceeding a threshold is not a posterior probability. The options for what
-`exceedance()` returns for such a fit are listed on #41.
+| Issue | What changes for a user | Pull request |
+|---|---|---|
+| none | the `bayesnec` case study is refitted with `bayesnec` 3.0.0, whose sampling checks the stored fit failed | #109 |
+| none | this file records that each issue is closed by hand when its fix merges into `predev` | #112 |
+| #115 | `type = "relative"` is accepted for a `drc` Weibull fit, whose asymptote is taken from its `c` and `d` parameters | #117 |
+| none | the local comparison checks that `toxval` and `bayesnec` apply `xform` to the recorded concentration of a `crf(log(x))` fit | #128 |
+| #129 | the vignettes and case studies are written with fewer custom functions, under T50 | #131 |
+| #132 | `plot()` and `autoplot()` draw a key to the estimate marks, and `toxval_plot_colours()` becomes internal (T51) | #133 |
+| #134 | the censoring and exclusion warnings give the share of realisations affected | #135 |
+| #136 | `type = "relative_deviation"` measures the span from the control in both directions, and `nsec()` accepts several types (T52) | #140 |
+| #137 | the glm case study compares its NSEC with the aragonite saturation states projected for 2100 under SSP2-4.5 and SSP3-7.0 | #143 |
+| #138 | `type = "relative"` is accepted for a `bnec()` fit on a log or logit link | #142 |
+| #139 | the `bayesnec` case study compares the two packages on a hormetic fit | #144 |
+| #141 | the asymptote of a zero-inflated `bnec()` fit is the limit of its expected-response curve | #145 |
+| #124 | `toxval_predict()`, `ecx()` and `nsec()` accept `bnec_group()`, `bnec_joint()` and `bnec_hurdle()` fits | #149 |
+| none | the multivariate `brms` case study cites the published Luter et al. (2027) paper | #151 |
+| none | `CLAUDE.md` §2 describes the model classes now supported | #152 |
 
-Under item 19, RF decided on 2026-12-09 that [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md),
-[REFACTOR-claude.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md), [BAYESNEC-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/BAYESNEC-human.md), [BAYESNEC-claude.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/BAYESNEC-claude.md) and
-[PHASE1_DEPENDENCY_UNTANGLE.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/PHASE1_DEPENDENCY_UNTANGLE.md) are removed from the repository, as Ayla Pearson asked on #67 at
-the end of the refactor.
+#124 was fixed in `predev` without being placed in the milestone, and was added
+to it on 2026-12-14.
+
+## Order and scope of the remaining items
+
+Item 15 was held from 2026-12-05 until RF ruled on 2026-12-14 that the vignette
+is written now, for developers of other packages, against the current
+`new_toxval_pred()`, and does not wait for #130. Its independent review found
+that `pool_group_counts()` in `R/pool.R` refused `pool` for any class not named
+in the package, even where the prediction supplies `meta$group_counts`. The fix
+is on the same call path as the vignette's worked example, so it was made and
+tested in the same pull request, #154, which merged on 2026-12-14.
+
+Item 20 is first among the items not yet started because msPAF, which is
+developed against `toxval` `predev`, needs it (RF, 2026-12-14). msPAF calls
+`ecx()` with `proportion`, `type = "absolute"` or `"range"`, `prob_vals`,
+`draws = TRUE` and options such as `x_range` passed through `...`, keeps the
+decreasing rows, and reads the `censored` column and the realisations in
+`draws`. Under msPAF #18 (RF, 2026-12-07) it takes its hazard concentrations for
+every concentration–response class from `ecx()`. The new function gives the
+other direction, from concentration to proportion, which msPAF now computes with
+its own code for `bayesnec` fits only. msPAF's `DESCRIPTION` names
+`open-AIMS/toxval`, which installs `main`, so until `predev` merges into `main` a
+user of msPAF installs `toxval` `predev` by hand to use the function. The item is likely to edit a new R file
+for the exported function; `R/compute.R`, whose `reference_span()` and
+`ecnsec_value()` already compute a span and an effect for each realisation;
+`R/summarise.R` and `R/toxval-tbl.R` for the result; `R/validate.R` and
+`R/toxval-params.R` for its arguments; the reference section of
+`_pkgdown.yml`; `NAMESPACE`, `man/` and a new test file. It also edits the
+`toxval_predict()` methods in `R/toxval-predict.R`,
+`R/toxval-predict-bayesnec.R`, `R/toxval-predict-bayesnec-classes.R` and
+`R/toxval-predict-drc-set.R` if it predicts at the supplied concentrations by a
+new internal route rather than through the grid.
+
+Item 20 shares no function with item 15. Its implementation began on 2026-12-14,
+once item 15 had finished its local R runs, from `predev` at `fb4e00c`. The
+function returns both directions, as `ecx()` and `nsec()` do. RF ruled on
+2026-12-14 that the `direction` argument proposed as item 3 of #130 is decided
+with the rest of #130; if it is accepted, one pull request adds it to `ecx()`,
+`nsec()` and the new function together. One point of content links items 15
+and 20. Item 15's vignette sets out what a `toxval_predict()`
+method must provide. If item 20 asks more of a method, for example a prediction
+at concentrations off the grid, the vignette is updated in item 20's pull
+request, so that a method written from it also supports the new function. The
+function's name is chosen by the implementer and recorded in the pull request,
+as #153 asks. It changes no value that `ecx()` or `nsec()` returns, so no
+comparison with `bayesnec` is needed. Its tests require that the effect at the
+concentration `ecx()` returns for a proportion equals that proportion in each
+realisation.
+
+Items 21, 22 and 24 are done after item 20, because each edits the internals
+item 20 is likely to edit: item 21 the asymptote of a `bnec()` fit in
+`R/toxval-predict-bayesnec.R`, item 22 the same file and `R/nsec.R`, and item 24
+the bootstrap in `R/toxval-predict.R`. Done in that order, each later item
+changes the new function through the code they share, and its tests check the
+new function as well as `ecx()` and `nsec()`.
+
+Item 21 changes `bnec_ogl_kind()` in `R/toxval-predict-bayesnec.R`. On
+`predev` that function strips only leading additions before it looks for
+`ogl`, so it does not recognise `ogl + top - exp(slope) * x`, whose outermost
+operation is a subtraction. The `neclin` equation, whose formula also ends in a
+subtracted term, is checked as well. The result is compared with `bayesnec`
+`predev` on the `bayesnec_ogl_manec` fixture, whose model average takes 29 of
+its 50 draws from `ecxlin`.
+
+Item 22 follows items 15 and 21. It edits `R/toxval-predict-bayesnec.R`, as item
+21 does, and it may add the recorded value to the `meta` of a `toxval_pred`,
+whose fields the vignette of item 15 lists. #147 names `bayesnecfit` and
+`bayesmanecfit` only, because it was filed before #149 added the grouped, joint
+and hurdle classes. `bayesnec` #635 uses the record for those classes as well,
+so item 22 covers all five. `exceedance()` and `group_contrast()`, which compute
+an NSEC through `nsec()`, take the same default. The statements that `sig_val`
+is 0.01 by default, in `?nsec` and in the `nsec-definition` vignette, are
+qualified for a `bayesnec` fit.
+
+Item 23 has no issue. The local comparison of the grouped, joint and hurdle
+classes, `tests/local/test-bayesnec-classes.R`, exempts three settings from its
+tolerance through the argument `known_difference`. These are `pool =
+"mean_curve"` under `x_control = "own"` (`bayesnec` #651), the relative ECx of a
+joint zero-inflated Poisson level (`bayesnec` #628), and the ECx of a group
+level pooled from observed plates (`bayesnec` #652). `bayesnec` `predev` now
+follows the same rule as `toxval` in all three. The item removes the
+exemptions, runs the file against `bayesnec` `predev`, and records the result on
+#124. If a setting still differs, the item is stopped and the difference is
+recorded there. It edits no file of another item and can be done whenever no
+other item is running R.
+
+RF accepted option 1 of #106 on 2026-12-14, and item 24 implements it. It edits
+`drc_log_classes` and `drc_positive_parms()` in `R/toxval-predict.R` and
+changes the NSEC and ECx of every `drc` NEC fit. Those fits appear only in
+`tests/testthat/test-nsec.R`, `tests/testthat/test-toxval-predict.R` and one
+sentence of the `drc` case study, so no article value changes. A `drc` fit needs
+no comparison with `bayesnec`.
 
 ## Issues not in this run
 
-- #40 asks for the grid to be replaced by root-finding. Items 6 and 18 extend
-  the grid, so #40 is left until they have been merged.
+- #130 proposes five new functions and arguments that the review for #129 put
+  forward. RF will consider it herself (2026-12-05), and no part of it is
+  scheduled. Its item 3, a `direction` argument, is decided with the rest of
+  it, not before #153 (RF, 2026-12-14).
+- #121 asked for the local comparison of a `crf(log(x))` fit to compare
+  recorded-scale estimates without `exp()`, and under a matching `xform`. #120
+  made the first change and #128 the second, so it was closed on 2026-12-14 and
+  added to the milestone.
+- #40 asks for the grid to be replaced by root-finding. Items 6 and 18, which
+  it waited for, have merged. It is still left, because root-finding would
+  change every value `ecx()` and `nsec()` return, and `bayesnec`, which uses the
+  same grid, would have to change with it under T42 and T46.
 - For #25 (a model-averaged N(S)EC), #17 (the NOEC) and #63 (further ECx
-  definitions), a definition is to be agreed before code is written.
+  definitions), a definition is to be agreed before code is written. #136 took
+  up the first option of #63 as `type = "relative_deviation"`; its other options
+  (added risk, a standard-deviation span, a `drc` type and `anchor`) remain
+  open.
 - #21 stays open for the model classes that follow glm, such as `gam` and
-  `glmer`.
+  `glmer`; the glm part was done by #113 (#70).
 - #22 asks whether toxval should fit models, which is not planned at this stage
   (RF, 2026-10-19).
 - #45 was written on the assumption that `bayesnec` would import `toxval`,
-  which T35 ruled out. It is to be rescoped as the CRAN release of phase 6.
-
-## Corrections to `CLAUDE.md` for RF
-
-A session does not edit `CLAUDE.md` unless RF asks. Three statements in its
-section 2 are contradicted by merged work:
-
-- it lists `nsec_multi()`, which T37 made defunct;
-- it states that `drc` fits are supported by `nsec()` only, although `ecx()`
-  has accepted them since phase 4 (T27);
-- it describes phase 4 as still to come.
+  which T35 ruled out. It is to be rescoped as the CRAN release of phase 6,
+  which follows the merge of `predev` into `main`.
