@@ -1054,3 +1054,260 @@ test_that("invalid nsec type leaves the relative warning for a valid call", {
   expect_identical(predict_calls, 0L)
   expect_false(warning_state$warned)
 })
+
+test_that("bayesnec fit classes inherit recorded sig_val and accept an override", {
+  skip_if_not_installed("bayesnec")
+  fits <- list(
+    bayesnec_ecx4param,
+    bayesnec_manec_example,
+    bayesnec_group_unequal,
+    bayesnec_joint_shifted,
+    bayesnec_hurdle_log
+  )
+  set_record <- function(fit, value) {
+    if (inherits(fit, "bayesnecgroupfit")) {
+      fit$fits <- lapply(fit$fits, set_record, value = value)
+    } else if (inherits(fit, "bayesnechurdlefit")) {
+      fit$growth <- set_record(fit$growth, value)
+      fit$survival <- set_record(fit$survival, value)
+    } else {
+      record <- attr(fit, "bnec_expand_args")
+      record$sig_val <- value
+      attr(fit, "bnec_expand_args") <- record
+    }
+    fit
+  }
+  for (fit in fits) {
+    recorded <- set_record(fit, 0.05)
+    inherited <- suppressWarnings(nsec(recorded, resolution = 30))
+    explicit <- suppressWarnings(nsec(
+      recorded,
+      sig_val = 0.05,
+      resolution = 30
+    ))
+    override <- suppressWarnings(nsec(
+      recorded,
+      sig_val = 0.02,
+      resolution = 30
+    ))
+    legacy <- suppressWarnings(nsec(set_record(fit, NULL), resolution = 30))
+    from_prediction <- suppressWarnings(nsec(toxval_predict(
+      recorded,
+      resolution = 30
+    )))
+    expect_identical(inherited, explicit)
+    expect_identical(inherited, from_prediction)
+    expect_true(all(inherited$sig_val == 0.05))
+    expect_true(all(override$sig_val == 0.02))
+    expect_true(all(legacy$sig_val == 0.01))
+  }
+})
+
+test_that("separately fitted bayesnec levels use their own recorded sig_val", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_group_unequal
+  values <- c(0.05, 0.1)
+  for (i in seq_along(fit$fits)) {
+    record <- attr(fit$fits[[i]], "bnec_expand_args")
+    record$sig_val <- values[i]
+    attr(fit$fits[[i]], "bnec_expand_args") <- record
+  }
+  result <- suppressWarnings(nsec(fit, resolution = 30, draws = TRUE))
+  expect_identical(unique(result$sig_val), values)
+  for (i in seq_along(values)) {
+    explicit <- suppressWarnings(nsec(
+      fit,
+      sig_val = values[i],
+      resolution = 30,
+      draws = TRUE
+    ))
+    level <- fit$levels[i]
+    selected <- as.character(result$group) == level
+    expect_identical(result$draws[selected], explicit$draws[selected])
+  }
+  expect_error(nsec(fit, pool = "mixture", resolution = 30), "one `sig_val`")
+})
+
+test_that("a third-party toxval_pred without a recorded reference retains 0.01", {
+  skip_if_not_installed("bayesnec")
+  source <- toxval_predict(bayesnec_ecx4param, resolution = 30)
+  source$meta$source_class <- "thirdpartyfit"
+  source$meta$sig_val <- NULL
+  pred <- new_toxval_pred(
+    curves = source$curves,
+    keys = source$keys,
+    x_vec = source$x_vec,
+    control = source$control,
+    asymptote = source$asymptote,
+    meta = source$meta
+  )
+  inherited <- suppressWarnings(nsec(pred))
+  explicit <- suppressWarnings(nsec(pred, sig_val = 0.01))
+  expect_identical(inherited, explicit)
+  expect_true(all(inherited$sig_val == 0.01))
+})
+
+test_that("hurdle component records agree or fall back to 0.01", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_hurdle_log
+  growth <- attr(fit$growth, "bnec_expand_args")
+  survival <- attr(fit$survival, "bnec_expand_args")
+  growth$sig_val <- 0.05
+  survival$sig_val <- 0.1
+  attr(fit$growth, "bnec_expand_args") <- growth
+  attr(fit$survival, "bnec_expand_args") <- survival
+  fallback <- suppressWarnings(nsec(fit, resolution = 30))
+  expect_true(all(fallback$sig_val == 0.01))
+  expect_true(all(
+    suppressWarnings(nsec(fit, sig_val = 0.02, resolution = 30))$sig_val == 0.02
+  ))
+  attr(fit$survival, "bnec_expand_args") <- NULL
+  inherited <- suppressWarnings(nsec(fit, resolution = 30))
+  expect_true(all(inherited$sig_val == 0.05))
+  attr(fit$survival, "bnec_expand_args") <- list()
+  expect_true(all(suppressWarnings(nsec(fit, resolution = 30))$sig_val == 0.01))
+})
+
+test_that("an empty explicit sig_val retains the scalar validation message", {
+  expect_error(
+    nsec(brms_model_3, x_var = "x", sig_val = numeric(0)),
+    "must be a number"
+  )
+})
+
+test_that("plate levels keep their own reference with and without full parts", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_group_plates
+  values <- c(0.05, 0.1)
+  for (i in seq_along(fit$fits)) {
+    record <- attr(fit$fits[[i]], "bnec_expand_args")
+    record$sig_val <- values[i]
+    attr(fit$fits[[i]], "bnec_expand_args") <- record
+  }
+  check <- function(force_full) {
+    if (force_full) {
+      original <- toxval:::assemble_bnec_levels
+      local_mocked_bindings(assemble_bnec_levels = function(
+        object,
+        parts,
+        x_var,
+        family
+      ) {
+        pred <- original(object, parts, x_var, family)
+        n <- pred$meta$n_realisation
+        pred$meta$full_parts <- stats::setNames(
+          toxval:::pack_bnec_parts(parts, n),
+          object$levels
+        )
+        pred
+      })
+    }
+    pred <- suppressWarnings(toxval_predict(fit, resolution = 30))
+    expect_identical(is.null(pred$meta$full_parts), !force_full)
+    expect_identical(unique(pred$meta$sig_val), values)
+    from_fit <- suppressWarnings(nsec(fit, resolution = 30, draws = TRUE))
+    from_pred <- suppressWarnings(nsec(pred, draws = TRUE))
+    expect_identical(from_fit, from_pred)
+    expect_identical(unique(from_fit$sig_val), values)
+    for (i in seq_along(values)) {
+      explicit <- suppressWarnings(nsec(
+        fit,
+        sig_val = values[i],
+        resolution = 30,
+        draws = TRUE
+      ))
+      selected <- as.character(from_fit$group) == fit$levels[i]
+      expect_identical(from_fit$draws[selected], explicit$draws[selected])
+    }
+    ex_fit <- suppressWarnings(exceedance(fit, 1, resolution = 30))
+    ex_pred <- suppressWarnings(exceedance(pred, 1))
+    expect_identical(ex_fit, ex_pred)
+    expect_error(
+      suppressWarnings(group_contrast(
+        fit,
+        fit$levels[1:2],
+        metric = "nsec",
+        resolution = 30
+      )),
+      "recompute a `toxval` result"
+    )
+    contrast_fit <- suppressWarnings(group_contrast(
+      fit,
+      fit$levels[1:2],
+      metric = "nsec",
+      sig_val = 0.05,
+      resolution = 30
+    ))
+    contrast_pred <- suppressWarnings(group_contrast(
+      pred,
+      fit$levels[1:2],
+      metric = "nsec",
+      sig_val = 0.05
+    ))
+    expect_identical(contrast_fit, contrast_pred)
+  }
+  check(FALSE)
+  check(TRUE)
+})
+
+test_that("a bayesnec record above the NSEC range leaves other estimates usable", {
+  skip_if_not_installed("bayesnec")
+  legacy <- bayesnec_ecx4param
+  fit <- legacy
+  record <- attr(fit, "bnec_expand_args")
+  record$sig_val <- 0.6
+  attr(fit, "bnec_expand_args") <- record
+  pred <- toxval_predict(fit, resolution = 30)
+  old_pred <- toxval_predict(legacy, resolution = 30)
+  expect_identical(pred$meta$sig_val, 0.6)
+  expect_identical(pred$curves, old_pred$curves)
+  expect_identical(ecx(fit, resolution = 30), ecx(legacy, resolution = 30))
+  expect_identical(
+    effect_at(fit, 1, resolution = 30),
+    effect_at(legacy, 1, resolution = 30)
+  )
+  expect_error(
+    nsec(fit, resolution = 30),
+    "recorded `sig_val` is 0\\.6; supply an explicit `sig_val` below 0\\.5"
+  )
+  expect_error(
+    nsec(pred),
+    "recorded `sig_val` is 0\\.6; supply an explicit `sig_val` below 0\\.5"
+  )
+  explicit <- nsec(fit, sig_val = 0.05, resolution = 30)
+  expect_identical(explicit, nsec(legacy, sig_val = 0.05, resolution = 30))
+  expect_identical(explicit, nsec(pred, sig_val = 0.05))
+  expect_identical(
+    exceedance(fit, 1, sig_val = 0.05, resolution = 30),
+    exceedance(legacy, 1, sig_val = 0.05, resolution = 30)
+  )
+})
+
+test_that("one high bayesnec group record does not block ECx or an override", {
+  skip_if_not_installed("bayesnec")
+  legacy <- bayesnec_group_unequal
+  fit <- legacy
+  record <- attr(fit$fits[[2]], "bnec_expand_args")
+  record$sig_val <- 0.6
+  attr(fit$fits[[2]], "bnec_expand_args") <- record
+  pred <- suppressWarnings(toxval_predict(fit, resolution = 30))
+  old_pred <- suppressWarnings(toxval_predict(legacy, resolution = 30))
+  expect_identical(pred$meta$sig_val, c(0.01, 0.6))
+  expect_identical(pred$curves, old_pred$curves)
+  expect_identical(
+    suppressWarnings(ecx(fit, resolution = 30)),
+    suppressWarnings(ecx(legacy, resolution = 30))
+  )
+  expect_identical(
+    suppressWarnings(effect_at(fit, 1, resolution = 30)),
+    suppressWarnings(effect_at(legacy, 1, resolution = 30))
+  )
+  expect_error(
+    suppressWarnings(nsec(fit, resolution = 30)),
+    "recorded `sig_val` is 0\\.6; supply an explicit `sig_val` below 0\\.5"
+  )
+  expect_identical(
+    suppressWarnings(nsec(fit, sig_val = 0.05, resolution = 30)),
+    suppressWarnings(nsec(legacy, sig_val = 0.05, resolution = 30))
+  )
+})

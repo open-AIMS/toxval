@@ -40,9 +40,12 @@
 #'
 #' A pooled result cannot be compared because its rows no longer identify
 #' each fitted group. The supported fits are grouped `brmsfit`, `drc`, `glm`,
-#' `bayesnecfit`, `bayesmanecfit`, `bayesnecgroupfit` and `bayesnecjointfit`
+#' `bayesnecfit`, `bayesmanecfit`, `bayesnecgroupfit`, `bayesnecjointfit`
+#' and `bayesnechurdlefit`
 #' objects, and lists of grouped `drc` fits.
 #' A [toxval_pred] made from one of these fits can also be supplied.
+#' Groups with different `sig_val` values cannot be contrasted without one
+#' common value.
 #'
 #' @param object A supported grouped fit, a grouped [toxval_pred], or a
 #'   `toxval` result made with `draws = TRUE` and `pool = "none"`.
@@ -146,6 +149,7 @@ group_contrast <- function(
           "bayesmanecfit",
           "bayesnecgroupfit",
           "bayesnecjointfit",
+          "bayesnechurdlefit",
           "toxval_pred"
         )
       ) &&
@@ -203,6 +207,14 @@ group_contrast <- function(
       paste(available, collapse = ", "),
       "."
     )
+  }
+  if ("sig_val" %in% names(result)) {
+    selected <- result$sig_val[as.character(result$group) %in% groups]
+    if (length(unique(selected)) > 1L) {
+      chk::abort_chk(
+        "The selected groups use different `sig_val` values; supply `sig_val` for a fit, or recompute a `toxval` result with one `sig_val`."
+      )
+    }
   }
   key_cols <- intersect(c("group", "response"), names(result))
   keys <- unique(result[key_cols])

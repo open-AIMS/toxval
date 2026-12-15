@@ -247,10 +247,14 @@ full_bnec_group_rows <- function(rows, pred, pool, metric, arguments) {
       indices[slots[[i]]] <- selected[[i]]
     }
     part <- parts[[i]]
+    part_arguments <- arguments
+    if (metric == "nsec" && length(arguments$sig_val) > 1L) {
+      part_arguments$sig_val <- arguments$sig_val[packed[[i]]$indices]
+    }
     full <- if (metric == "ecx") {
-      do.call(compute_ecx, c(list(pred = part), arguments))
+      do.call(compute_ecx, c(list(pred = part), part_arguments))
     } else {
-      do.call(compute_nsec, c(list(pred = part), arguments))
+      do.call(compute_nsec, c(list(pred = part), part_arguments))
     }
     for (j in seq_len(nrow(full))) {
       row_index <- row_index + 1L
@@ -763,10 +767,16 @@ pool_full_bnec_population_rows <- function(
   }
   inner <- lapply(seq_along(parts), function(i) {
     part <- parts[[i]]
+    part_arguments <- arguments
+    if (metric == "nsec" && length(arguments$sig_val) > 1L) {
+      part_arguments$sig_val <- arguments$sig_val[
+        pred$meta$full_parts[[i]]$indices
+      ]
+    }
     raw <- if (metric == "ecx") {
-      do.call(compute_ecx, c(list(pred = part), arguments))
+      do.call(compute_ecx, c(list(pred = part), part_arguments))
     } else {
-      do.call(compute_nsec, c(list(pred = part), arguments))
+      do.call(compute_nsec, c(list(pred = part), part_arguments))
     }
     if (isTRUE(part$meta$observed_levels)) {
       raw$.curve <- metric_curve_indices(raw, part$keys)
@@ -985,6 +995,16 @@ population_mixture_curves <- function(pred) {
   meta$draw_lengths <- NULL
   meta$full_parts <- NULL
   meta$mixture_seed <- NULL
+  if (!is.null(pred$meta$sig_val)) {
+    curve_values <- rep_len(pred$meta$sig_val, length(pred$curves))
+    meta$sig_val <- unname(vapply(
+      labels,
+      function(label) {
+        unique(curve_values[population == label])[1L]
+      },
+      numeric(1)
+    ))
+  }
   new_toxval_pred(
     curves = lapply(parts, `[[`, "curve"),
     keys = group_keys(labels),
@@ -1223,6 +1243,10 @@ pool_mean_curve <- function(pred, counts) {
   meta$draw_lengths <- NULL
   meta$full_parts <- NULL
   meta$mixture_seed <- NULL
+  if (!is.null(pred$meta$sig_val)) {
+    values <- unique(unname(pred$meta$sig_val))
+    meta$sig_val <- if (length(values) == 1L) values else NULL
+  }
   meta$group_counts <- stats::setNames(sum(counts), label)
   if (is.list(pred$x_vec)) {
     meta$resolution <- length(common_grid)

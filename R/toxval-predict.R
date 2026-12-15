@@ -1255,6 +1255,19 @@ build_meta <- function(
       )
     },
     if (!is.null(group_counts)) list(group_counts = group_counts),
+    if (
+      inherits(
+        object,
+        c(
+          "bayesnecfit",
+          "bayesmanecfit",
+          "bayesnecjointfit",
+          "bayesnechurdlefit"
+        )
+      )
+    ) {
+      list(sig_val = rep(bnec_nsec_sig_val(object), length(curves)))
+    },
     list(...)
   )
 }

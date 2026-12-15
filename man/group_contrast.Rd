@@ -82,9 +82,12 @@ already contains transformed draws, so \code{xform} cannot be supplied again.
 
 A pooled result cannot be compared because its rows no longer identify
 each fitted group. The supported fits are grouped \code{brmsfit}, \code{drc}, \code{glm},
-\code{bayesnecfit}, \code{bayesmanecfit}, \code{bayesnecgroupfit} and \code{bayesnecjointfit}
+\code{bayesnecfit}, \code{bayesmanecfit}, \code{bayesnecgroupfit}, \code{bayesnecjointfit}
+and \code{bayesnechurdlefit}
 objects, and lists of grouped \code{drc} fits.
 A \link{toxval_pred} made from one of these fits can also be supplied.
+Groups with different \code{sig_val} values cannot be contrasted without one
+common value.
 }
 \examples{
 \dontshow{if (requireNamespace("drc", quietly = TRUE)) withAutoprint(\{ # examplesIf}

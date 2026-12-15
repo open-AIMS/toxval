@@ -196,3 +196,93 @@ test_that("a joint level can retain its own observed levels", {
   pooled <- suppressWarnings(ecx(fit, resolution = 20, pool = "none"))
   expect_identical(unique(as.character(pooled$group)), c("a", "b"))
 })
+test_that("recorded reference metadata follows grouped prediction transforms", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_group_plates
+  for (i in seq_along(fit$fits)) {
+    record <- attr(fit$fits[[i]], "bnec_expand_args")
+    record$sig_val <- c(0.05, 0.1)[i]
+    attr(fit$fits[[i]], "bnec_expand_args") <- record
+  }
+  pred <- suppressWarnings(toxval_predict(fit, resolution = 30))
+  expect_identical(
+    toxval:::curve_meta(pred$meta, 2L)$sig_val,
+    pred$meta$sig_val[2L]
+  )
+  expect_identical(
+    pred$meta$sig_val,
+    c(
+      rep(0.05, sum(pred$meta$population_group == fit$levels[1])),
+      rep(0.1, sum(pred$meta$population_group == fit$levels[2]))
+    )
+  )
+  mixture <- toxval:::population_mixture_curves(pred)
+  expect_identical(unname(mixture$meta$sig_val), c(0.05, 0.1))
+  common <- suppressWarnings(toxval:::common_mean_prediction(
+    fit,
+    pred,
+    NULL,
+    NULL,
+    30,
+    FALSE
+  ))
+  expect_identical(common$meta$sig_val, pred$meta$sig_val)
+  population <- toxval:::population_mixture_curves(common)
+  pooled <- toxval:::pool_mean_curve(
+    population,
+    unname(population$meta$group_counts)
+  )
+  expect_null(pooled$meta$sig_val)
+  for (i in seq_along(fit$fits)) {
+    record <- attr(fit$fits[[i]], "bnec_expand_args")
+    record$sig_val <- 0.05
+    attr(fit$fits[[i]], "bnec_expand_args") <- record
+  }
+  equal <- suppressWarnings(toxval_predict(fit, resolution = 30))
+  equal <- suppressWarnings(toxval:::common_mean_prediction(
+    fit,
+    equal,
+    NULL,
+    NULL,
+    30,
+    FALSE
+  ))
+  population <- toxval:::population_mixture_curves(equal)
+  pooled <- toxval:::pool_mean_curve(
+    population,
+    unname(population$meta$group_counts)
+  )
+  expect_identical(pooled$meta$sig_val, 0.05)
+  expect_true(all(suppressWarnings(nsec(pooled))$sig_val == 0.05))
+})
+
+test_that("assembled levels expand one reference per multi-curve part", {
+  fit <- bayesnec_group_plates
+  for (i in seq_along(fit$fits)) {
+    record <- attr(fit$fits[[i]], "bnec_expand_args")
+    record$sig_val <- c(0.05, 0.1)[i]
+    attr(fit$fits[[i]], "bnec_expand_args") <- record
+  }
+  original <- toxval:::assemble_bnec_levels
+  local_mocked_bindings(assemble_bnec_levels = function(
+    object,
+    parts,
+    x_var,
+    family
+  ) {
+    parts <- lapply(parts, function(part) {
+      part$meta$sig_val <- part$meta$sig_val[[1L]]
+      part
+    })
+    original(object, parts, x_var, family)
+  })
+  pred <- suppressWarnings(toxval_predict(fit, resolution = 20))
+  expect_length(pred$meta$sig_val, length(pred$curves))
+  expect_identical(
+    pred$meta$sig_val,
+    c(
+      rep(0.05, sum(pred$meta$population_group == fit$levels[1L])),
+      rep(0.1, sum(pred$meta$population_group == fit$levels[2L]))
+    )
+  )
+})

@@ -73,6 +73,9 @@
 #' A model average records them.
 #'
 #' \describe{
+#'   \item{`sig_val`}{Optional NSEC reference probability, as one value or one
+#'     per curve in `keys` order, each strictly between 0 and 1. [nsec()] uses
+#'     0.01 when it is absent and refuses an inherited value of 0.5 or more.}
 #'   \item{`x_original_range`}{The unextended range of the grid when
 #'     `extrapolate` appended nodes. `type = "range"` takes its response span
 #'     over this range.}
@@ -217,6 +220,16 @@ validate_toxval_pred <- function(x) {
 
   chk_meta(x$meta)
   chk_keys(x$keys, x$meta)
+  if (!is.null(x$meta$sig_val)) {
+    if (!length(x$meta$sig_val) %in% c(1L, nrow(x$keys))) {
+      chk::abort_chk("`meta$sig_val` must give one value per curve.")
+    }
+    invisible(lapply(x$meta$sig_val, function(value) {
+      chk::chk_number(value, x_name = "`meta$sig_val`")
+      chk::chk_gt(value, 0, x_name = "`meta$sig_val`")
+      chk::chk_lt(value, 1, x_name = "`meta$sig_val`")
+    }))
+  }
   if (!is.null(x$meta$group_counts)) {
     chk_group_counts(x$meta$group_counts, x$keys)
   }
@@ -443,7 +456,12 @@ curve_grid <- function(pred, i) {
 #' @noRd
 curve_meta <- function(meta, i) {
   out <- meta
-  for (field in c("x_control", "resolution", "x_original_resolution")) {
+  for (field in c(
+    "x_control",
+    "resolution",
+    "x_original_resolution",
+    "sig_val"
+  )) {
     if (length(meta[[field]]) > 1L) out[[field]] <- meta[[field]][i]
   }
   for (field in c("x_range", "x_original_range")) {

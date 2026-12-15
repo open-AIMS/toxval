@@ -162,7 +162,7 @@ compute_ecx <- function(
 #'
 #' @param pred A `toxval_pred`.
 #' @param sig_val The quantile of the control realisations that sets the
-#'   decreasing reference.
+#'   decreasing reference, as one value or one value per curve in `keys` order.
 #' @param type One or more distinct values from `"absolute"`,
 #'   `"relative_deviation"`, `"relative"` and `"range"`, selecting the
 #'   `ecnsec` definition. `"direct"` is refused: its `ecnsec` would be the
@@ -190,7 +190,10 @@ compute_nsec <- function(
   anchor = "model"
 ) {
   chk::chk_s3_class(pred, "toxval_pred")
-  chk_sig_val(sig_val)
+  if (length(sig_val) != 1L && length(sig_val) != length(pred$curves)) {
+    chk::abort_chk("`sig_val` must give one value per curve.")
+  }
+  invisible(lapply(sig_val, chk_sig_val))
   chk_ecx_types(type, allow_direct = FALSE)
   chk_anchor(anchor)
   for (one_type in type) {
@@ -198,6 +201,7 @@ compute_nsec <- function(
   }
 
   rows <- lapply(seq_along(pred$curves), function(i) {
+    curve_sig_val <- if (length(sig_val) == 1L) sig_val else sig_val[i]
     upper <- response_upper_bound(pred$meta, pred$keys, i)
     grid <- curve_grid(pred, i)
     original_range <- curve_meta(pred$meta, i)$x_original_range
@@ -214,15 +218,15 @@ compute_nsec <- function(
     # the summary, as in `compute_ecx()`
     finite_control <- control[is.finite(control)]
     reference <- c(
-      decreasing = nsec_reference(finite_control, sig_val),
-      increasing = nsec_reference(finite_control, 1 - sig_val)
+      decreasing = nsec_reference(finite_control, curve_sig_val),
+      increasing = nsec_reference(finite_control, 1 - curve_sig_val)
     )
     reference_by_row <- lapply(reference, rep, nrow(curve))
     by_component <- anchor == "component" && !is.null(pred$meta$draw_model)
     if (by_component) {
       reference_by_row <- component_reference(
         control,
-        sig_val,
+        curve_sig_val,
         curve_draw_model(pred$meta, i),
         pred$meta$model_control[[i]]
       )
@@ -265,7 +269,7 @@ compute_nsec <- function(
         keys_by_direction(pred$keys, i),
         dplyr::tibble(
           direction = directions(),
-          sig_val = sig_val,
+          sig_val = curve_sig_val,
           type = one_type,
           anchor = anchor,
           reference = unname(reference[directions()]),
