@@ -22,8 +22,7 @@ compare_class_draws <- function(
   upper = 3,
   lower = -0.1,
   ecx_value = 10,
-  sig_val = 0.01,
-  known_difference = FALSE
+  sig_val = 0.01
 ) {
   common <- list(
     resolution = 30,
@@ -80,19 +79,17 @@ compare_class_draws <- function(
   for (i in seq_along(actual)) {
     a <- actual[[i]]
     b <- as.numeric(expected[[i]])
-    if (!known_difference) {
-      testthat::expect_identical(is.infinite(a), is.infinite(b))
-      testthat::expect_identical(
-        sign(a[is.infinite(a)]),
-        sign(b[is.infinite(b)])
-      )
-    }
+    testthat::expect_identical(is.infinite(a), is.infinite(b))
+    testthat::expect_identical(
+      sign(a[is.infinite(a)]),
+      sign(b[is.infinite(b)])
+    )
     finite <- is.finite(a) & is.finite(b)
     paired <- paired + sum(finite)
     if (any(finite)) {
       difference <- max(abs(a[finite] - b[finite]))
       maximum <- max(maximum, difference)
-      if (!known_difference) testthat::expect_lte(difference, 2e-5)
+      testthat::expect_lte(difference, 2e-5)
     }
   }
   if (paired == 0L) {
@@ -189,9 +186,7 @@ testthat::test_that("observed plate and log fits agree per draw", {
         setting[[1L]],
         setting[[2L]],
         setting[[3L]],
-        upper = 4,
-        known_difference = identical(setting[[1L]], "mean_curve") &&
-          identical(setting[[2L]], "own")
+        upper = 4
       )
     }
   }
@@ -357,7 +352,7 @@ testthat::test_that("factorised hurdle draws agree for each component", {
   )
 })
 
-testthat::test_that("zero-inflated joint levels use toxval's relative asymptote", {
+testthat::test_that("zero-inflated joint levels agree per draw", {
   fit <- load_class_fixture("bayesnec_joint_zip")
   for (pool in c("none", "mixture", "mean_estimate", "mean_curve")) {
     for (control in list("own", "shared")) {
@@ -386,8 +381,7 @@ testthat::test_that("zero-inflated joint levels use toxval's relative asymptote"
         "relative",
         pool,
         control,
-        FALSE,
-        known_difference = TRUE
+        FALSE
       )
     }
   }
@@ -469,10 +463,7 @@ testthat::test_that("nested unequal group levels agree per source draw", {
           pool,
           control,
           FALSE,
-          ecx_value = if (metric == "ecx") 50 else 10,
-          known_difference = metric == "ecx" &&
-            pool != "none" &&
-            identical(control, "own")
+          ecx_value = if (metric == "ecx") 50 else 10
         )
       }
     }
