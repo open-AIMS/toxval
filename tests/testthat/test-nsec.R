@@ -193,16 +193,22 @@ test_that("nsec for drc works for curveid and binomial data", {
   })
 })
 
-test_that("nsec for drc NEC.3 has a median at or above fitted e within one grid step of 1.531", {
+test_that("nsec for drc NEC.3 has a median above fitted e and stable endpoints", {
   skip_if_not_installed("drc")
   fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.3())
   result <- nsec(fit, resolution = 500, n_boot = 1000, seed = 42)
   decreasing <- result[result$direction == "decreasing", ]
   grid_step <- diff(range(bayesnec_nec_data$x)) / (500 - 1)
+  old <- c(1.531440, 1.502684, 1.559162)
+  current <- unlist(
+    decreasing[c("estimate", "conf.low", "conf.high")],
+    use.names = FALSE
+  )
 
   expect_true(is.finite(decreasing$estimate))
   expect_gte(decreasing$estimate, stats::coef(fit)[["e:(Intercept)"]])
-  expect_lte(abs(decreasing$estimate - 1.531), grid_step)
+  expect_lt(max(abs(current - old)), grid_step)
+  expect_equal(current, c(1.531440, 1.502897, 1.559384), tolerance = 1e-3)
 })
 
 test_that("nsec for drc NEC.2 with tied controls is near fitted e", {

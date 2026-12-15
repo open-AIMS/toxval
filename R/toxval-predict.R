@@ -299,12 +299,14 @@ toxval_predict.brmsfit <- function(
 
 #' @describeIn toxval_predict Method for a fit from [drc::drm()].
 #'   Realisations are parametric bootstrap replicates, so results vary between
-#'   calls unless `seed` is supplied. A parameter that must be positive, such
-#'   as `e` in `LL.4()`, is drawn on the log scale. `x_var` is read from the
-#'   fit if not supplied. `group_var` must name the column passed
-#'   as `curveid`. The asymptotes used by `type = "relative"` are the lower and
-#'   upper limits of the fitted function. `W1.*`, `W2.*`, `EXD.*`, `AR.*` and
-#'   `W2x.*` functions without `lowerAs()` or `upperAs()` use their `c` and `d`
+#'   calls unless `seed` is supplied. A parameter the mean function requires
+#'   to be positive, such as `e` in `LL.4()`, and the slope `b` and threshold
+#'   `e` of the NEC equations (`NEC.2()`, `NEC.3()`, `NEC.4()`), are drawn on
+#'   the log scale where their estimate is positive. `x_var` is read from the
+#'   fit if not supplied. `group_var` must name the column passed as `curveid`.
+#'   The asymptotes used by `type = "relative"` are the lower and upper limits
+#'   of the fitted function. `W1.*`, `W2.*`, `EXD.*`, `AR.*` and `W2x.*`
+#'   functions without `lowerAs()` or `upperAs()` use their `c` and `d`
 #'   parameters.
 #' @order 4
 #'
@@ -1994,10 +1996,9 @@ drc_curves <- function(
 #' The coefficients of a `drc` fit to bootstrap on the log scale
 #'
 #' A parameter that the mean function requires to be positive is drawn on the
-#' log scale by `boot_parms()`, so that no replicate falls outside the
-#' parameter space. Such a parameter is sought only in a fit of the classes in
-#' `drc_log_classes`. Every parameter of a fit of any other class is drawn on
-#' the scale of its coefficient.
+#' log scale by `boot_parms()`. For an `NEC` mean function, the slope and
+#' threshold are also drawn on that scale. A non-positive estimate stays on
+#' its coefficient scale. Only classes in `drc_log_classes` are considered.
 #'
 #' @param object A fitted model of class `drc`.
 #'
@@ -2039,9 +2040,9 @@ drc_log_parms <- function(object) {
 #' `braincousens()` (`BC.*`, `bcl*`), `cedergreen()` (`CRS.4*`, `CRS.5*`,
 #' `ml*`), `CRS.6()`, `ucedergreen()` (`UCRS.*`, `uml*`), `lgaussian()` and
 #' `baro5()`, and `log(dose / e1)` and `log(dose / e2)` in `twophase()`. In
-#' `gammadr()` `e` is the shape of a gamma distribution. `drc_positive_parms()`
-#' decides which parameter of a fit of these classes is drawn on the log
-#' scale.
+#' `gammadr()` `e` is the shape of a gamma distribution. The `NEC` functions
+#' require a positive slope and threshold to give an NEC curve. The helper
+#' `drc_positive_parms()` selects the parameters to draw on the log scale.
 #'
 #' @noRd
 drc_log_classes <- c(
@@ -2056,14 +2057,17 @@ drc_log_classes <- c(
   "lgaussian",
   "baro5",
   "two-phase",
-  "gamma"
+  "gamma",
+  "NEC"
 )
 
-#' The parameters a `drc` mean function requires to be positive
+#' The parameters of a `drc` fit selected for log-scale draws
 #'
-#' A parameter is returned when its value in `parm` is positive and the mean
-#' function gives `NaN` at some value of `dose` once that value is negated. The
-#' test is on the mean function rather than on the name of the parameter:
+#' For an `NEC` function, the positive estimated slope `b` and threshold `e`
+#' at full-vector positions one and four are returned. If the fixed positions
+#' cannot be read, no parameter is selected. For other functions, a parameter
+#' is returned when its value is positive and negating it gives `NaN` at some
+#' `dose`. The probe does not rely on parameter names:
 #' `LL2.*` shares the class of `LL.*`, and `LN.*(loge = TRUE)` that of `LN.*`,
 #' but each estimates `log(e)`, which may take either sign.
 #'
@@ -2076,6 +2080,32 @@ drc_log_classes <- c(
 #'
 #' @noRd
 drc_positive_parms <- function(fct, parm, dose) {
+  if (inherits(fct, "NEC")) {
+    # NEC() has no fct$fixed; its mean-function closure records fixed positions.
+    fct_env <- environment(fct$fct)
+    if (
+      !is.environment(fct_env) ||
+        !exists("notFixed", envir = fct_env, inherits = FALSE)
+    ) {
+      return(character())
+    }
+    not_fixed <- get(
+      "notFixed",
+      envir = fct_env,
+      inherits = FALSE
+    )
+    if (
+      !is.logical(not_fixed) ||
+        length(not_fixed) != 4L ||
+        anyNA(not_fixed) ||
+        sum(not_fixed) != length(parm)
+    ) {
+      return(character())
+    }
+    estimated <- which(not_fixed)
+    selected <- which(estimated %in% c(1L, 4L) & parm > 0)
+    return(names(parm)[selected])
+  }
   parm_mat <- matrix(
     parm,
     nrow = length(dose),

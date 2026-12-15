@@ -1146,6 +1146,151 @@ test_that("drc_log_parms finds e in a fit with a fixed or renamed parameter", {
   expect_equal(toxval:::drc_log_parms(fixed_e), character())
 })
 
+test_that("NEC slope and threshold use the log scale and give finite controls", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(
+    rootl ~ conc,
+    data = drc::ryegrass,
+    fct = drc::NEC.4()
+  )
+  log_scale <- toxval:::drc_log_parms(fit)
+  draws <- toxval:::boot_parms(
+    fit,
+    n_boot = 1000,
+    seed = 42,
+    log_scale = log_scale
+  )
+  natural <- toxval:::boot_parms(fit, n_boot = 1000, seed = 42)
+  pred <- toxval_predict(fit, seed = 42)
+
+  expect_equal(log_scale, c("b:(Intercept)", "e:(Intercept)"))
+  expect_true(all(draws[, log_scale] > 0))
+  expect_equal(
+    draws[, c("c:(Intercept)", "d:(Intercept)")],
+    natural[, c("c:(Intercept)", "d:(Intercept)")]
+  )
+  expect_length(pred$curves[[1]][, 1], 1000)
+  expect_true(all(is.finite(pred$curves[[1]][, 1])))
+})
+
+test_that("NEC log-scale selection respects fixed and renamed parameters", {
+  skip_if_not_installed("drc")
+  two_parameter <- drc::drm(
+    y ~ x,
+    data = bayesnec_nec_data,
+    fct = drc::NEC.2()
+  )
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.3())
+  fixed_c <- drc::drm(
+    y ~ x,
+    data = bayesnec_nec_data,
+    fct = drc::NEC.4(fixed = c(NA, 0, NA, NA))
+  )
+  fixed_b <- drc::drm(
+    y ~ x,
+    data = bayesnec_nec_data,
+    fct = drc::NEC.4(fixed = c(1, NA, NA, NA))
+  )
+  fixed_e <- drc::drm(
+    y ~ x,
+    data = bayesnec_nec_data,
+    fct = drc::NEC.4(fixed = c(NA, NA, NA, 2))
+  )
+  renamed <- drc::drm(
+    y ~ x,
+    data = bayesnec_nec_data,
+    fct = drc::NEC.3(names = c("rate", "upper", "threshold"))
+  )
+
+  expect_equal(
+    toxval:::drc_log_parms(two_parameter),
+    c("b:(Intercept)", "e:(Intercept)")
+  )
+  expect_equal(
+    toxval:::drc_log_parms(fixed_c),
+    c("b:(Intercept)", "e:(Intercept)")
+  )
+  expect_equal(toxval:::drc_log_parms(fixed_b), "e:(Intercept)")
+  expect_equal(toxval:::drc_log_parms(fixed_e), "b:(Intercept)")
+  expect_equal(
+    toxval:::drc_log_parms(renamed),
+    c("rate:(Intercept)", "threshold:(Intercept)")
+  )
+  fit$coefficients[["b:(Intercept)"]] <- -abs(fit$coefficients[[
+    "b:(Intercept)"
+  ]])
+  expect_equal(toxval:::drc_log_parms(fit), "e:(Intercept)")
+  fit$coefficients[["e:(Intercept)"]] <- -abs(fit$coefficients[[
+    "e:(Intercept)"
+  ]])
+  expect_equal(toxval:::drc_log_parms(fit), character())
+})
+
+test_that("NEC fits without valid fixed-position metadata use natural-scale draws", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.3())
+  mean_function <- function(dose, parm) {
+    difference <- dose - parm[, 3]
+    parm[, 2] * exp(-parm[, 1] * difference * (difference > 0))
+  }
+  environment(mean_function) <- new.env(parent = baseenv())
+  fit$fct$fct <- mean_function
+
+  expect_equal(toxval:::drc_log_parms(fit), character())
+  pred <- toxval_predict(fit, n_boot = 20, seed = 42)
+  natural <- toxval:::boot_parms(fit, n_boot = 20, seed = 42)
+  expect_equal(
+    pred$curves[[1]],
+    toxval:::drc_eval_curve(fit, pred$x_vec, natural)
+  )
+  expect_no_error(nsec(fit, n_boot = 20, seed = 42))
+
+  for (not_fixed in list(
+    c(TRUE, FALSE, TRUE),
+    c(TRUE, FALSE, FALSE, TRUE)
+  )) {
+    malformed <- mean_function
+    environment(malformed) <- list2env(
+      list(notFixed = not_fixed),
+      parent = baseenv()
+    )
+    fit$fct$fct <- malformed
+    expect_equal(toxval:::drc_log_parms(fit), character())
+  }
+})
+
+test_that("grouped NEC fits and NEC lists use the same log-scale rule", {
+  skip_if_not_installed("drc")
+  grouped_data <- rbind(
+    transform(bayesnec_nec_data, group = "a"),
+    transform(bayesnec_nec_data, y = y * 1.1 + 0.05, group = "b")
+  )
+  grouped <- drc::drm(
+    y ~ x,
+    curveid = group,
+    data = grouped_data,
+    fct = drc::NEC.3()
+  )
+  expect_equal(toxval:::drc_log_parms(grouped), c("b:a", "b:b", "e:a", "e:b"))
+  grouped_pred <- toxval_predict(
+    grouped,
+    group_var = "group",
+    n_boot = 20,
+    seed = 42
+  )
+  expect_true(all(vapply(
+    grouped_pred$curves,
+    function(curve) all(is.finite(curve[, 1])),
+    logical(1)
+  )))
+
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.3())
+  single <- toxval_predict(fit, n_boot = 20, seed = 42)
+  as_list <- toxval_predict(list(NEC = fit), n_boot = 20, seed = 42)
+  expect_identical(as_list$curves, single$curves)
+  expect_true(all(is.finite(as_list$meta$model_control[[1]][[1]])))
+})
+
 test_that("drc_log_parms leaves the draw of a fit outside the set unchanged", {
   skip_if_not_installed("drc")
   # G.4 has no parameter that must be positive; LL2.4 and LN.4(loge = TRUE)
@@ -1223,9 +1368,10 @@ test_that("drc_positive_parms finds the parameters drc requires to be positive",
   expect_equal(positive(drc::twophase()), c("e1", "e2"))
   expect_equal(positive(drc::LL2.4()), character())
   expect_equal(positive(drc::LN.4(loge = TRUE)), character())
-  for (fct in list(drc::G.4(), drc::L.4(), drc::NEC.4())) {
+  for (fct in list(drc::G.4(), drc::L.4())) {
     expect_false(inherits(fct, toxval:::drc_log_classes))
   }
+  expect_true(inherits(drc::NEC.4(), toxval:::drc_log_classes))
 })
 
 test_that("the realisations of a grouped drc fit come from one joint parameter draw", {
