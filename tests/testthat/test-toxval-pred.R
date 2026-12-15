@@ -56,6 +56,48 @@ test_that("new_toxval_pred returns the documented slots for an ungrouped fit", {
   expect_null(result$asymptote)
 })
 
+test_that("recorded reference metadata is optional and valid per curve", {
+  base <- new_toxval_pred(
+    curves = list(pred_curve()),
+    keys = pred_keys(),
+    x_vec = 0:3,
+    meta = pred_meta()
+  )
+  expect_null(base$meta$sig_val)
+  meta <- pred_meta(sig_val = 0.05)
+  expect_s3_class(
+    new_toxval_pred(
+      curves = list(pred_curve()),
+      keys = pred_keys(),
+      x_vec = 0:3,
+      meta = meta
+    ),
+    "toxval_pred"
+  )
+  for (value in c(0.5, 0.6)) {
+    meta$sig_val <- value
+    expect_s3_class(
+      new_toxval_pred(
+        curves = list(pred_curve()),
+        keys = pred_keys(),
+        x_vec = 0:3,
+        meta = meta
+      ),
+      "toxval_pred"
+    )
+  }
+  meta$sig_val <- 1
+  expect_error(
+    new_toxval_pred(
+      curves = list(pred_curve()),
+      keys = pred_keys(),
+      x_vec = 0:3,
+      meta = meta
+    ),
+    "less than 1"
+  )
+})
+
 test_that("new_toxval_pred keeps the keys of a grouped fit", {
   result <- new_toxval_pred(
     curves = list(pred_curve(), pred_curve()),

@@ -59,8 +59,9 @@ and stores them in a `toxval_pred` object.
 For each curve, `nsec()` does three things.
 
 1. It sets one reference response for each direction. The decreasing reference
-   is the `sig_val` quantile of the control realisations (`sig_val` is 0.01 by
-   default), and the increasing reference is the `1 - sig_val` quantile. A
+   is the `sig_val` quantile of the control realisations (`sig_val` defaults to
+   the value recorded on a `bayesnec` fit, or 0.01 otherwise), and the increasing
+   reference is the `1 - sig_val` quantile. A
    control realisation is the predicted response of a realisation at the
    control concentration (by default the lowest concentration in the data,
    where the grid starts).

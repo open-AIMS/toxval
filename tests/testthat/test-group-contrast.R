@@ -537,3 +537,96 @@ test_that("invalid groups, ungrouped fits and pooled results are refused", {
     "run settings differ"
   )
 })
+test_that("group contrast inherits and checks the fitted NSEC reference", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_group_unequal
+  for (i in seq_along(fit$fits)) {
+    record <- attr(fit$fits[[i]], "bnec_expand_args")
+    record$sig_val <- 0.05
+    attr(fit$fits[[i]], "bnec_expand_args") <- record
+  }
+  groups <- fit$levels[1:2]
+  inherited <- suppressWarnings(group_contrast(
+    fit,
+    groups,
+    metric = "nsec",
+    resolution = 30
+  ))
+  explicit <- suppressWarnings(group_contrast(
+    fit,
+    groups,
+    metric = "nsec",
+    sig_val = 0.05,
+    resolution = 30
+  ))
+  source <- suppressWarnings(nsec(fit, resolution = 30, draws = TRUE))
+  from_result <- suppressWarnings(group_contrast(source, groups))
+  from_prediction <- suppressWarnings(group_contrast(
+    toxval_predict(fit, resolution = 30),
+    groups,
+    metric = "nsec"
+  ))
+  expect_identical(inherited, explicit)
+  expect_identical(inherited, from_result)
+  expect_identical(inherited, from_prediction)
+  expect_true(all(inherited$sig_val == 0.05))
+  record <- attr(fit$fits[[2]], "bnec_expand_args")
+  record$sig_val <- 0.1
+  attr(fit$fits[[2]], "bnec_expand_args") <- record
+  expect_error(
+    suppressWarnings(group_contrast(
+      fit,
+      groups,
+      metric = "nsec",
+      resolution = 30
+    )),
+    "recompute a `toxval` result"
+  )
+  mixed_source <- suppressWarnings(nsec(fit, resolution = 30, draws = TRUE))
+  expect_error(
+    group_contrast(mixed_source, groups),
+    "recompute a `toxval` result"
+  )
+})
+
+test_that("a grouped hurdle fit gives an NSEC contrast", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_hurdle_plates
+  for (part in c("growth", "survival")) {
+    record <- attr(fit[[part]], "bnec_expand_args")
+    record$sig_val <- 0.05
+    attr(fit[[part]], "bnec_expand_args") <- record
+  }
+  source <- suppressWarnings(nsec(
+    fit,
+    pool = "none",
+    resolution = 30,
+    draws = TRUE
+  ))
+  groups <- as.character(unique(source$group))[1:2]
+  from_fit <- suppressWarnings(group_contrast(
+    fit,
+    groups,
+    metric = "nsec",
+    resolution = 30
+  ))
+  from_result <- suppressWarnings(group_contrast(source, groups))
+  expect_identical(from_fit, from_result)
+  expect_true(all(from_fit$sig_val == 0.05))
+  ecx_source <- suppressWarnings(ecx(
+    fit,
+    pool = "none",
+    resolution = 30,
+    draws = TRUE
+  ))
+  ecx_fit <- suppressWarnings(group_contrast(
+    fit,
+    groups,
+    metric = "ecx",
+    resolution = 30
+  ))
+  expect_identical(
+    ecx_fit,
+    suppressWarnings(group_contrast(ecx_source, groups))
+  )
+})

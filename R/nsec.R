@@ -112,7 +112,12 @@
 #' @inheritParams toxval_params
 #' @param sig_val A number strictly between 0 and 0.5, the quantile of the
 #'   control realisations that sets the decreasing reference; `1 - sig_val`
-#'   sets the increasing one.
+#'   sets the increasing one. When omitted or `NULL`, the value recorded on a
+#'   `bayesnec` fit or in a [toxval_pred] is used. Each level of a `bnec_group()`
+#'   fit uses its own record. A `bnec_hurdle()` fit uses the value its two
+#'   components agree on, or 0.01 where they disagree. Pooling levels that
+#'   record different values requires an explicit `sig_val`. The default is
+#'   0.01 where no value was recorded and for other classes.
 #' @param type One or more distinct values from `"absolute"`,
 #'   `"relative_deviation"`, `"relative"` and `"range"`, naming the span
 #'   `ecnsec` is a proportion of. Rows follow curve, type and direction order.
@@ -145,7 +150,8 @@
 #'   - `response`: the response of a multivariate fit.
 #'   - `estimate`, `conf.low`, `conf.high`: the NSEC, as the `prob_vals`
 #'     quantiles of the realisations, after `xform`.
-#'   - `sig_val`, `type`, `anchor`: the arguments of the call.
+#'   - `sig_val`: the value used, which may come from the fit and may differ
+#'     between rows; `type` and `anchor`: the arguments of the call.
 #'   - `pool`: the selected method, `"none"` by default except for observed
 #'     levels, which use `"mixture"`.
 #'   - `control`: the predicted response at the control concentration.
@@ -214,7 +220,7 @@
 nsec <- function(
   object,
   ...,
-  sig_val = 0.01,
+  sig_val = NULL,
   type = "absolute",
   anchor = NULL,
   x_var = NULL,
@@ -303,6 +309,10 @@ nsec <- function(
   if (is_missing_value(x_range)) {
     x_range <- NULL
   }
+  sig_val_inherited <- is.null(sig_val)
+  if (!sig_val_inherited) {
+    chk_sig_val(sig_val)
+  }
   warn_later <- defer_relative_warning(object)
   if (!warn_later) {
     warn_relative(type)
@@ -330,12 +340,41 @@ nsec <- function(
     check_nsec_extension_size(pred, object, extrapolate, resolution)
   }
 
+  if (sig_val_inherited) {
+    sig_val <- pred$meta$sig_val
+    if (is.null(sig_val)) {
+      sig_val <- 0.01
+    }
+    for (value in sig_val) {
+      tryCatch(
+        chk_sig_val(value),
+        error = function(e) {
+          chk::abort_chk(
+            "The recorded `sig_val` is ",
+            format(value),
+            "; supply an explicit `sig_val` below 0.5."
+          )
+        }
+      )
+    }
+  }
+
   if (
     pool_missing &&
       isTRUE(pred$meta$observed_levels) &&
       is.null(pred$meta$population_group)
   ) {
     pool <- "mixture"
+  }
+
+  if (sig_val_inherited && length(sig_val) > 1L) {
+    if (length(unique(sig_val)) == 1L) {
+      sig_val <- sig_val[1L]
+    } else if (pool != "none") {
+      chk::abort_chk(
+        "A pooled NSEC needs one `sig_val` across fitted levels; supply `sig_val` explicitly."
+      )
+    }
   }
 
   check_relative_available(pred, type)
@@ -427,4 +466,32 @@ nsec <- function(
     xform = xform,
     draws = draws
   )
+}
+
+#' NSEC reference probability recorded by a bayesnec fit
+#' @param object A bayesnec fit.
+#' @return One reference probability, or 0.01 where none was recorded.
+#' @noRd
+bnec_nsec_sig_val <- function(object) {
+  record <- function(fit) attr(fit, "bnec_expand_args")$sig_val
+  pick <- function(fit) {
+    value <- record(fit)
+    if (is.null(value)) 0.01 else value
+  }
+  if (inherits(object, "bayesnechurdlefit")) {
+    records <- lapply(
+      list(object$growth, object$survival),
+      attr,
+      "bnec_expand_args"
+    )
+    records <- Filter(Negate(is.null), records)
+    values <- unique(lapply(records, `[[`, "sig_val"))
+    return(
+      if (length(values) == 1L && !is.null(values[[1L]])) values[[1L]] else 0.01
+    )
+  }
+  if (inherits(object, c("bayesnecfit", "bayesmanecfit", "bayesnecjointfit"))) {
+    return(pick(object))
+  }
+  0.01
 }

@@ -7,7 +7,7 @@
 nsec(
   object,
   ...,
-  sig_val = 0.01,
+  sig_val = NULL,
   type = "absolute",
   anchor = NULL,
   x_var = NULL,
@@ -37,7 +37,12 @@ nsec(
 
 \item{sig_val}{A number strictly between 0 and 0.5, the quantile of the
 control realisations that sets the decreasing reference; \code{1 - sig_val}
-sets the increasing one.}
+sets the increasing one. When omitted or \code{NULL}, the value recorded on a
+\code{bayesnec} fit or in a \link{toxval_pred} is used. Each level of a \code{bnec_group()}
+fit uses its own record. A \code{bnec_hurdle()} fit uses the value its two
+components agree on, or 0.01 where they disagree. Pooling levels that
+record different values requires an explicit \code{sig_val}. The default is
+0.01 where no value was recorded and for other classes.}
 
 \item{type}{One or more distinct values from \code{"absolute"},
 \code{"relative_deviation"}, \code{"relative"} and \code{"range"}, naming the span
@@ -147,7 +152,8 @@ are pooled. A pooled one-level group retains its level.
 \item \code{response}: the response of a multivariate fit.
 \item \code{estimate}, \code{conf.low}, \code{conf.high}: the NSEC, as the \code{prob_vals}
 quantiles of the realisations, after \code{xform}.
-\item \code{sig_val}, \code{type}, \code{anchor}: the arguments of the call.
+\item \code{sig_val}: the value used, which may come from the fit and may differ
+between rows; \code{type} and \code{anchor}: the arguments of the call.
 \item \code{pool}: the selected method, \code{"none"} by default except for observed
 levels, which use \code{"mixture"}.
 \item \code{control}: the predicted response at the control concentration.

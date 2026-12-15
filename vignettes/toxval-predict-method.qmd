@@ -109,6 +109,10 @@ counts needed for pooling. A grouped method sets `group_var`, a factor `group`
 column in `keys`, and `meta$group_counts` (a positive number of fitted
 observations in each group) for `pool` to work. A method for one ungrouped curve does not
 set them.
+The optional `meta$sig_val` gives one NSEC reference probability, or one per
+curve in `keys` order, each strictly between 0 and 1. `nsec()` uses 0.01 when
+the field is absent and refuses an inherited value of 0.5 or more; supply an
+explicit `sig_val` below 0.5 in that case.
 
 ## Method arguments
 

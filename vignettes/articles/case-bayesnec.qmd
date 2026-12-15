@@ -262,7 +262,8 @@ We took `ecx4param`, whose weight of `r fmt(wi["ecx4param"])` is
 `r single_rank_text` in the set, from the model set as a single fit with
 `bayesnec::pull_out()`. We then requested the
 EC10 and EC50 from `ecx()` and the NSEC from `nsec()`, at their defaults
-(`type = "absolute"` and `sig_val = 0.01`).
+(`type = "absolute"`; `sig_val` takes the value recorded on a `bayesnec` fit,
+or 0.01 where no value was recorded).
 
 ```{r}
 #| label: single

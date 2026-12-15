@@ -131,6 +131,9 @@ The following elements are optional, and are checked when they are present.
 A model average records them.
 
 \describe{
+\item{\code{sig_val}}{Optional NSEC reference probability, as one value or one
+per curve in \code{keys} order, each strictly between 0 and 1. \code{\link[=nsec]{nsec()}} uses
+0.01 when it is absent and refuses an inherited value of 0.5 or more.}
 \item{\code{x_original_range}}{The unextended range of the grid when
 \code{extrapolate} appended nodes. \code{type = "range"} takes its response span
 over this range.}

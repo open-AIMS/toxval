@@ -426,3 +426,24 @@ test_that("exceedance passes pool to the estimator", {
     )
   }
 })
+test_that("exceedance inherits the bayesnec NSEC reference", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_ecx4param
+  record <- attr(fit, "bnec_expand_args")
+  record$sig_val <- 0.05
+  attr(fit, "bnec_expand_args") <- record
+  inherited <- suppressWarnings(exceedance(fit, 1, resolution = 30))
+  explicit <- suppressWarnings(exceedance(
+    fit,
+    1,
+    sig_val = 0.05,
+    resolution = 30
+  ))
+  from_prediction <- suppressWarnings(exceedance(
+    toxval_predict(fit, resolution = 30),
+    1
+  ))
+  expect_identical(inherited, explicit)
+  expect_identical(inherited, from_prediction)
+  expect_true(all(inherited$sig_val == 0.05))
+})

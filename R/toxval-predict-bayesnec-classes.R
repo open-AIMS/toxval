@@ -218,6 +218,12 @@ assemble_bnec_levels <- function(object, parts, x_var, family) {
       NULL
     }
   )
+  meta$sig_val <- unlist(
+    lapply(parts, function(part) {
+      rep_len(part$meta$sig_val, length(part$curves))
+    }),
+    use.names = FALSE
+  )
   if (
     inherits(object, "bayesnecgroupfit") &&
       any(meta$draw_lengths != n)

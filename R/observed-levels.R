@@ -441,6 +441,9 @@ predict_bnec_observed <- function(
   curve_grids <- lapply(parts, `[[`, "x_vec")
   curves <- lapply(parts, function(part) part$curves[[1]])
   meta <- parts[[1]]$meta
+  if (!is.null(meta$sig_val)) {
+    meta$sig_val <- rep(meta$sig_val, length(curves))
+  }
   meta$resolution <- lengths(curve_grids)
   meta$x_range <- lapply(curve_grids, range)
   meta$x_control <- vapply(curve_grids, `[[`, numeric(1), 1L)
