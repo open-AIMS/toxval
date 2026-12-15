@@ -813,6 +813,29 @@ test_that("proportion must be finite", {
   )
 })
 
+test_that("EC10 and EC50 for drc NEC.3 change by less than one grid step", {
+  skip_if_not_installed("drc")
+  fit <- drc::drm(y ~ x, data = bayesnec_nec_data, fct = drc::NEC.3())
+  result <- ecx(fit, proportion = c(0.1, 0.5), seed = 42)
+  decreasing <- result[result$direction == "decreasing", ]
+  grid_step <- diff(range(bayesnec_nec_data$x)) / (500 - 1)
+  old <- rbind(
+    c(1.590343, 1.567348, 1.616369),
+    c(1.965493, 1.939065, 1.996900)
+  )
+  current <- as.matrix(decreasing[c("estimate", "conf.low", "conf.high")])
+
+  expect_lt(max(abs(current - old)), grid_step)
+  expect_equal(
+    unname(current),
+    rbind(
+      c(1.590278, 1.567494, 1.616530),
+      c(1.965286, 1.938305, 1.995021)
+    ),
+    tolerance = 1e-3
+  )
+})
+
 # Comparison to drc::ED() -------------------------------------------------
 
 test_that("ecx direct matches drc::ED absolute", {

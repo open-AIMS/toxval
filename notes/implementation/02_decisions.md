@@ -206,7 +206,8 @@ fourth phase 0 item, the `anchor` default, is T12; #43 is T11.
 
 ## T11 — frequentist realisations come from a parametric bootstrap (#43)
 
-Settled 2026-09-05 (RF); amended 2026-10-30 (RF, #76) for the log-scale draw.
+Settled 2026-09-05 (RF); amended 2026-10-30 (RF, #76) for the log-scale draw;
+amended 2026-12-14 (RF, #106) for the NEC slope and threshold.
 Stated in full in [REFACTOR-claude.md §3.4](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 Realisations are generated the same way for every model class: posterior draws
@@ -245,6 +246,13 @@ evaluates `log(dose / e)` or `log(e)`: `LL.*`, `W1.*`, `W2.*`, `W2x.*`,
 `e2` in `twophase()`. It also includes `e` in `gammadr()`, the shape of a gamma
 distribution, which must be positive for the same reason. `LL2.*` and
 `LN.*(loge = TRUE)` estimate `log(e)` already and are drawn unchanged.
+
+RF chose option 1 on 2026-12-14 (#106): the slope `b` and threshold `e` of
+`NEC.2()`, `NEC.3()` and `NEC.4()` are drawn on the log scale where their
+estimate is positive. An NEC curve requires both to be positive, although the
+mean function itself evaluates either sign. With `NEC.4()` fitted to
+`drc::ryegrass` (`rootl ~ conc`), 405 of 1,000 bootstrap realisations had a
+non-finite control before this rule (`seed = 42`); none did after it.
 
 On `nsec_drc_2` (`LL.3`, eight points) SE(e) is 2.25 against e of 1.58. Drawn
 on the scale of `e`, 24.6% of replicates had `e <= 0` and were excluded
