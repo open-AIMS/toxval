@@ -794,7 +794,12 @@ bnec_ogl_kind <- function(fit) {
     }
     return(NA_character_)
   }
-  while (is.call(rhs) && identical(rhs[[1]], as.name("+"))) {
+  while (
+    is.call(rhs) &&
+      length(rhs) == 3L &&
+      (identical(rhs[[1]], as.name("+")) ||
+        identical(rhs[[1]], as.name("-")))
+  ) {
     rhs <- rhs[[2]]
   }
   if (identical(rhs, as.name("ogl"))) "none" else NA_character_
