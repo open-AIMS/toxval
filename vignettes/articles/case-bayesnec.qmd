@@ -656,9 +656,16 @@ nec_param <- vapply(
   },
   numeric(3)
 )
+# nec_draws and the toxval realisations share the order of draw_model, so they
+# compare realisation by realisation
+at_nec <- draw_model %in% nec_models
+nsec_tv_draws <- pairs[["NSEC, model set"]]$tv
+n_nec_below <- sum(nec_draws[at_nec] < nsec_tv_draws[at_nec])
 stopifnot(
   identical(ametryn_set$success_models, names(ametryn_set$mod_fits)),
-  length(nec_draws) == n_set
+  length(nec_draws) == n_set,
+  all(abs(nec_summary[1:2] - c(m_nsec$estimate, m_nsec$conf.low)) < 0.001),
+  nec_summary[3] < m_nsec$conf.high
 )
 ```
 
@@ -670,7 +677,11 @@ equations it returns the NSEC computed by `bnec()` when the set was fitted.
 toxval does not return the `nec` parameter. Instead, it computes an NSEC from
 the curve for every realisation. The model-set N(S)EC from `bayesnec::nec()` is
 `r est_bn(nec_summary)` µg/L, compared with an NSEC of `r est(m_nsec)` µg/L from
-toxval (@fig-comparison).
+toxval (@fig-comparison). In `r n_nec_below` of the `r sum(at_nec)`
+realisations of `r nec_names`, the `nec` parameter is below the NSEC that toxval
+computes from the same curve, so the upper limit of the N(S)EC is
+`r fmt(m_nsec$conf.high - nec_summary[3])` µg/L lower than that of the NSEC.
+The medians and lower limits differ by less than 0.001 µg/L.
 
 ```{r}
 #| label: fig-comparison
@@ -915,6 +926,7 @@ cat(
   "fitting R:            ", p$r_version, "\n",
   "fitting packages:     ",
   paste(names(p$packages), p$packages, collapse = ", "), "\n",
+  "bayesnec at fitting:  ", p$bayesnec_commit, "\n",
   "rendering R:          ", R.version.string, "\n",
   "rendering bayesnec:   ", as.character(utils::packageVersion("bayesnec")),
   " (", utils::packageDescription("bayesnec")$RemoteSha, ")\n",
@@ -941,6 +953,7 @@ cat(
   "lettuce backend:      ", h$backend, "\n",
   "lettuce fitting R:    ", h$r_version, "\n",
   "lettuce packages:     ", paste(names(h$packages), h$packages, collapse = ", "), "\n",
+  "lettuce bayesnec:     ", h$bayesnec_commit, "\n",
   sep = ""
 )
 ```
