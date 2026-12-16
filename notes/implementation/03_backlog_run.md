@@ -1,6 +1,6 @@
 # The backlog run into `predev`
 
-Written 2026-11-27 and revised 2026-12-14. This file sets which open issues of
+Written 2026-11-27, revised 2026-12-14 and brought up to date 2026-12-15. This file sets which open issues of
 `open-AIMS/toxval` are worked on, in what order, and how each fix is merged into
 `predev`. That work is called the run below. The rulings it relies on are T43 to
 T46 in `02_decisions.md`, and T47 to T53 there record rulings made during the
@@ -12,8 +12,10 @@ as a record and no longer sets the order of work.
 On 2026-12-14 all 21 issues with which the run began are fixed in `predev`, by
 18 pull requests; the last, #79, merged as #154. Eleven issues opened during the
 run were also fixed in `predev`, the last of them #153 as #156, and six pull
-requests made changes for which no issue was opened. In all, 36 pull requests
-have been merged into `predev` since 2026-11-27.
+requests made changes for which no issue was opened. On 2026-12-15 the
+remaining items merged: #148 as #159, #147 as #160, item 23 as #161 and #106 as
+#162, after #157 had recorded the rule for merging them. In all, 41 pull
+requests have been merged into `predev` since 2026-11-27.
 
 Six issues opened since 2026-11-23 were still open on 2026-12-14. Four of them
 join the queue: #153 as item 20, because msPAF now waits for it, then #148 as
@@ -21,10 +23,12 @@ item 21, #147 as item 22 and #106 as item 24, after RF accepted its first option
 on 2026-12-14. Item 23, which has no issue, removes three exemptions from the
 local comparison with `bayesnec`, because `bayesnec` has corrected the
 differences they allowed for. #130 awaits RF (2026-12-05) and is not scheduled.
-#121 was resolved by #120 and #128 and was closed on 2026-12-14.
+#121 was resolved by #120 and #128 and was closed on 2026-12-14. #158, opened
+on 2026-12-14 after this file was revised, concerns the stored `bayesnec` model
+set of the case study and is not scheduled.
 
-The run ends when items 20 to 24 have merged. `predev` is then ready for RF's
-review as a whole and for its merge into `main`. None of the open issues is a phase of the refactor set out in
+Items 20 to 24 had merged by 2026-12-15, which completes the run. `predev` is
+ready for RF's review as a whole and for its merge into `main`. None of the open issues is a phase of the refactor set out in
 [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md):
 phases 2 to 5 and 7 merged in #59 as toxval 2.0.0, #97 added the case studies as
 pkgdown articles, and only phase 6, the CRAN release (#45), remains. The three
@@ -128,10 +132,10 @@ gives the pull request that merged each finished item into `predev`.
 | 18 | #104 | the ECx and NSEC of a `bnec()` fit to `crf(log(x), ...)` are searched for on a grid evenly spaced on the log scale, as in `bayesnec` (T48) | `bayesnec` #604 | merged, #120 |
 | 19 | #67 | comments and help pages stop citing the refactor documents and decision numbers, and the five plan documents are removed | | merged, #150 |
 | 20 | #153 | a new function gives the effect at concentrations the user supplies, as a proportion of the span named by `type`, for every class `ecx()` accepts and on the same realisations | 15 | merged, #156 |
-| 21 | #148 | `ecx(type = "relative")` gives an estimate, in place of `NA`, for the `ecxlin` equation of a `bnec()` fit with an `ogl()` term | 20 | not started |
-| 22 | #147 | `nsec()` on a `bayesnec` fit uses the `sig_val` recorded when the fit was made, as `bayesnec::nsec()` does; 0.01 stays the default for a fit with no record and for other classes, and a value given in the call overrides both | 15, 21 | not started |
-| 23 | none | nothing in the package; the local comparison of grouped, joint and hurdle `bayesnec` fits applies one tolerance to every setting, including the three it now exempts | | not started |
-| 24 | #106 | the bootstrap of a `drc` NEC fit draws `b` and `e` on the log scale, so that every realisation is an NEC curve with a finite control | 20 | not started |
+| 21 | #148 | `ecx(type = "relative")` gives an estimate, in place of `NA`, for the `ecxlin` equation of a `bnec()` fit with an `ogl()` term | 20 | merged, #159 |
+| 22 | #147 | `nsec()` on a `bayesnec` fit uses the `sig_val` recorded when the fit was made, as `bayesnec::nsec()` does; 0.01 stays the default for a fit with no record and for other classes, and a value given in the call overrides both | 15, 21 | merged, #160 |
+| 23 | none | nothing in the package; the local comparison of grouped, joint and hurdle `bayesnec` fits applies one tolerance to every setting, including the three it now exempts | | merged, #161 |
+| 24 | #106 | the bootstrap of a `drc` NEC fit draws `b` and `e` on the log scale, so that every realisation is an NEC curve with a finite control | 20 | merged, #162 |
 
 ## Work added during the run
 
@@ -155,6 +159,7 @@ taken up during the run and is merged into `predev`.
 | #124 | `toxval_predict()`, `ecx()` and `nsec()` accept `bnec_group()`, `bnec_joint()` and `bnec_hurdle()` fits | #149 |
 | none | the multivariate `brms` case study cites the published Luter et al. (2027) paper | #151 |
 | none | `CLAUDE.md` §2 describes the model classes now supported | #152 |
+| none | this file states when a pull request into `predev` waits for RF's review | #157 |
 
 #124 was fixed in `predev` without being placed in the milestone, and was added
 to it on 2026-12-14.
