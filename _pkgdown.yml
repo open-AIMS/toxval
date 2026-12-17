@@ -20,6 +20,7 @@ reference:
   contents:
   - toxval_predict
   - new_toxval_pred
+  - summary.toxval_pred
   - plot.toxval_pred
   - toxval_params
 - title: Data and package

@@ -3,6 +3,7 @@
 S3method(ggplot2::autoplot,toxval_pred)
 S3method(plot,toxval_pred)
 S3method(print,toxval_pred)
+S3method(summary,toxval_pred)
 S3method(tbl_sum,toxval)
 S3method(toxval_predict,bayesmanecfit)
 S3method(toxval_predict,bayesnecfit)
