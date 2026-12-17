@@ -6,9 +6,9 @@
 #' [toxval_predict()] and can be passed to [ecx()] and [nsec()] in place of
 #' the fitted model.
 #'
-#' `new_toxval_pred()` builds one, and is for developers writing a
-#' `toxval_predict()` method for a new model class.
-#' See `vignette("toxval-predict-method")` for a worked method and tests.
+#' Use `new_toxval_pred()` to build a prediction from realisations computed
+#' outside toxval, or when writing a `toxval_predict()` method for a new model
+#' class. See `vignette("toxval-predict-method")` for a worked method and tests.
 #'
 #' @section Identifying curves:
 #' Row *i* of `keys` identifies element *i* of `curves`, and of `threshold`,
@@ -36,33 +36,44 @@
 #' but cannot check that the realisations themselves are aligned.
 #'
 #' @section Metadata:
-#' `meta` must contain the following elements. Additional elements are
-#' permitted; the optional fields below have defined uses.
+#' `new_toxval_pred()` fills the following fields unless `meta` supplies them.
+#' Supplied values must agree with the grid and curves. A partial `meta` accepts
+#' the fields listed here; a complete `meta` may also contain fields defined
+#' by another package.
 #'
 #' \describe{
 #'   \item{`source_class`}{String, the class of the fitted object the
-#'     realisations came from, or `"drc_set"` for a list of `drc` fits.}
-#'   \item{`x_var`}{String, the name of the predictor variable.}
+#'     realisations came from, or `"drc_set"` for a list of `drc` fits.
+#'     Defaults to `"external"` for realisations computed outside toxval.}
+#'   \item{`x_var`}{String, the name of the predictor variable. Defaults to
+#'     `"x"`; supply the recorded predictor name for output and plots.}
 #'   \item{`group_var`}{String naming the grouping variable. Required when
 #'     `keys` has a `group` column, and `NULL` otherwise.}
 #'   \item{`multi_var`}{Character vector of the response names of a
-#'     multivariate fit, including every level of `keys$response`. Required
-#'     when `keys` has a `response` column, and `NULL` otherwise.}
+#'     multivariate fit, including every level of `keys$response`. Inferred
+#'     from `keys$response` when present, and `NULL` otherwise.}
 #'   \item{`resolution`}{Whole number, the number of values in `x_vec`, or
 #'     one whole number per curve for a list of grids.}
 #'   \item{`x_range`}{Numeric of length 2, the range of `x_vec`, or one
 #'     such range per curve.}
-#'   \item{`x_axis`}{`"fitted"` when an inline-transformed `bayesnec` grid
-#'     carries a `fitted_axis` attribute; `"recorded"` otherwise. Optional
-#'     for objects made before this field was introduced.}
+#'   \item{`x_axis`}{Inferred as `"fitted"` when a grid carries a
+#'     `fitted_axis` attribute. For an ordinary grid it is omitted, which has
+#'     the same meaning as `"recorded"`.}
 #'   \item{`x_control`}{The control concentration, or one number per curve.
 #'     Each number must equal the first value of its curve's grid.}
 #'   \item{`family`}{String naming the response distribution, such as the
-#'     `brms` or `glm` family or the `type` of a `drc` fit, or `NULL`. A
-#'     multivariate fit whose responses differ in family gives a character
-#'     vector named by response. Binomial and quasibinomial families are on
-#'     the proportion scale.}
-#'   \item{`realisation`}{Either `"draws"` or `"bootstrap"`.}
+#'     `brms` or `glm` family or the `type` of a `drc` fit. Defaults to `NULL`.
+#'     For a proportion response, supply `"bernoulli"`, `"beta"`,
+#'     `"binomial"`, `"beta_binomial"`, `"zero_inflated_beta"`,
+#'     `"zero_one_inflated_beta"` or `"zero_inflated_binomial"`;
+#'     `"quasibinomial"` also counts when `source_class` is `"glm"`.
+#'     `NULL` or any other value treats the response as unbounded, which
+#'     changes increasing absolute ECx, [effect_at()] and the `ecnsec` column
+#'     of [nsec()].
+#'     A multivariate fit whose responses differ in family gives a character
+#'     vector named by response.}
+#'   \item{`realisation`}{Either `"draws"` (the default) or `"bootstrap"`.
+#'     Supply `"bootstrap"` for bootstrap replicates.}
 #'   \item{`n_realisation`}{Whole number, the number of realisations.}
 #'   \item{`seed`}{Whole number, the seed used to generate bootstrap
 #'     realisations or to choose the realisations of a model average, or
@@ -98,6 +109,8 @@
 #'   \item{`group_counts`}{Optional named non-negative whole-number observation counts for
 #'     grouped predictions passed directly to [ecx()] or [nsec()] with
 #'     `pool` other than `"none"`. Names match the levels of `keys$group`.}
+#'   \item{`trials_var`}{The names of trials columns used to predict a
+#'     binomial `brms` response; recorded for method metadata.}
 #'   \item{`observed_levels`}{Logical flag marking curves of observed levels
 #'     of a spanning group-level term. These levels default to mixture pooling.}
 #'   \item{`population_group`}{Character vector naming the population group
@@ -133,17 +146,24 @@
 #'
 #' @param curves An unnamed list of numeric matrices, one element per row of
 #'   `keys`. Each matrix has one row per realisation and one column per value
-#'   of `x_vec`.
+#'   of `x_vec`. Its first column gives the response at the control
+#'   concentration, the first value of that curve's grid.
 #' @param keys A data frame identifying the curves, one row per element of
-#'   `curves`. See Identifying curves.
+#'   `curves`. Defaults to one ungrouped curve. See Identifying curves.
 #' @param x_vec A numeric vector, or an unnamed list with one vector per row
 #'   of `keys`. Each grid has at least two finite, strictly increasing
-#'   predictor values. For an inline-transformed `bayesnec` predictor, its
+#'   predictor values. The first value must be the control concentration;
+#'   the response there is read from the first column of each curve matrix.
+#'   For an inline-transformed `bayesnec` predictor, its
 #'   `fitted_axis` attribute is a list of increasing fitted-scale coordinates
 #'   (`values`) and an `inverse` mapping them to recorded concentration. The
 #'   inverse is a function for a closed form or a numeric lookup table for
 #'   another monotone transformation. Crossings are interpolated on that axis.
-#' @param meta A named list of metadata. See Metadata.
+#' @param meta A named list of metadata to override the inferred fields.
+#'   For grouped curves supply `group_var`; also supply `source_class`,
+#'   `x_var`, `family`, or `realisation` when their defaults do not describe
+#'   the realisations. Partial lists accept the fields in Metadata; complete
+#'   lists may include fields defined by another package. See Metadata.
 #' @param threshold An unnamed list of numeric vectors of per-realisation
 #'   values of a threshold parameter such as an NEC, one element per row of
 #'   `keys`, or `NULL` where the model has none.
@@ -160,36 +180,67 @@
 #'   `keys`, `x_vec`, `threshold`, `control`, `asymptote` and `meta`.
 #'
 #' @examples
-#' new_toxval_pred(
-#'   curves = list(matrix(c(10, 9, 8, 7, 11, 9, 7, 5), nrow = 2, byrow = TRUE)),
-#'   keys = data.frame(row.names = 1L),
-#'   x_vec = c(0, 1, 2, 3),
-#'   meta = list(
-#'     source_class = "brmsfit",
-#'     x_var = "x",
-#'     group_var = NULL,
-#'     multi_var = NULL,
-#'     resolution = 4,
-#'     x_range = c(0, 3),
-#'     x_control = 0,
-#'     family = "gaussian",
-#'     realisation = "draws",
-#'     n_realisation = 2,
-#'     seed = NULL
-#'   )
-#' )
+#' x <- c(0, 1, 2, 3)
+#' curves <- list(rbind(10 - x, 11 - 2 * x))
+#' pred <- new_toxval_pred(curves, x_vec = x, meta = list(family = "gaussian"))
+#' ecx(pred, proportion = 0.1)
+#' nsec(pred)
 #'
-#' @keywords internal
 #' @export
 new_toxval_pred <- function(
   curves,
-  keys,
+  keys = data.frame(row.names = 1L),
   x_vec,
-  meta,
+  meta = list(),
   threshold = NULL,
   control = NULL,
   asymptote = NULL
 ) {
+  chk::chk_list(meta)
+  if (is.list(x_vec) && !length(x_vec)) {
+    chk::abort_chk("`x_vec` must contain at least one grid.")
+  }
+  complete_meta <- all(meta_required() %in% names(meta))
+  if (!complete_meta) {
+    chk_partial_meta_names(meta)
+    chk_curve_inputs(curves)
+    grids <- if (is.list(x_vec)) x_vec else list(x_vec)
+    invisible(lapply(grids, chk_x_vec))
+    first <- grids[[1]]
+    grid_meta <- pred_grid_meta(curves, x_vec)
+    defaults <- list(
+      source_class = "external",
+      x_var = "x",
+      group_var = NULL,
+      multi_var = if ("response" %in% names(keys)) {
+        unique(as.character(keys$response))
+      } else {
+        NULL
+      },
+      resolution = grid_meta$resolution,
+      x_range = grid_meta$x_range
+    )
+    if (!is.null(attr(first, "fitted_axis"))) {
+      defaults$x_axis <- "fitted"
+    }
+    defaults <- c(
+      defaults,
+      list(
+        x_control = grid_meta$x_control,
+        family = NULL,
+        realisation = "draws",
+        n_realisation = grid_meta$n_realisation,
+        seed = NULL
+      )
+    )
+    defaults[names(meta)] <- meta
+    meta <- defaults
+  } else if (!"x_axis" %in% names(meta)) {
+    first <- if (is.list(x_vec)) x_vec[[1]] else x_vec
+    if (!is.null(attr(first, "fitted_axis"))) {
+      meta$x_axis <- "fitted"
+    }
+  }
   x <- structure(
     list(
       curves = curves,
@@ -204,6 +255,45 @@ new_toxval_pred <- function(
   )
   validate_toxval_pred(x)
   x
+}
+
+#' @noRd
+chk_curve_inputs <- function(curves) {
+  if (is.matrix(curves)) {
+    chk::abort_chk(
+      "`curves` must be a list of matrices; wrap one matrix in `list()`."
+    )
+  }
+  if (is.data.frame(curves)) {
+    chk::abort_chk("`curves` must be a list of matrices, not a data frame.")
+  }
+  chk::chk_list(curves, x_name = "`curves`")
+  if (!length(curves)) {
+    chk::abort_chk("`curves` must contain at least one matrix.")
+  }
+  for (i in seq_along(curves)) {
+    nm <- element_name("curves", i)
+    chk::chk_matrix(curves[[i]], x_name = nm)
+    chk::chk_numeric(curves[[i]], x_name = nm)
+  }
+  invisible(curves)
+}
+
+#' @noRd
+pred_grid_meta <- function(curves, x_vec) {
+  per_curve <- is.list(x_vec)
+  grids <- if (per_curve) x_vec else list(x_vec)
+  first <- grids[[1]]
+  list(
+    resolution = if (per_curve) lengths(grids) else length(first),
+    x_range = if (per_curve) lapply(grids, range) else range(first),
+    x_control = if (per_curve) {
+      vapply(grids, `[[`, numeric(1), 1L)
+    } else {
+      first[1]
+    },
+    n_realisation = nrow(curves[[1]])
+  )
 }
 
 #' Check that a toxval_pred is well formed
@@ -485,6 +575,68 @@ meta_required <- function() {
     "n_realisation",
     "seed"
   )
+}
+
+#' @noRd
+meta_known <- function() {
+  c(
+    meta_required(),
+    "x_axis",
+    "sig_val",
+    "x_original_range",
+    "x_original_resolution",
+    "model_weights",
+    "draw_model",
+    "model_control",
+    "group_counts",
+    "trials_var",
+    "observed_levels",
+    "population_group",
+    "observed_owner",
+    "population_owner",
+    "draw_lengths",
+    "mixture_seed",
+    "full_parts",
+    "component",
+    "relative_unavailable",
+    "mean_curve_lower",
+    "mean_curve_lower_groups"
+  )
+}
+
+#' @noRd
+chk_partial_meta_names <- function(meta) {
+  if (!length(meta)) {
+    return(invisible(meta))
+  }
+  nms <- names(meta)
+  if (is.null(nms) || anyNA(nms) || any(!nzchar(nms))) {
+    chk::abort_chk(
+      "Every field in a partial `meta` must have a non-empty name."
+    )
+  }
+  repeated <- unique(nms[duplicated(nms)])
+  if (length(repeated)) {
+    chk::abort_chk(
+      "Names of a partial `meta` must be unique; `",
+      repeated[1],
+      "` is duplicated."
+    )
+  }
+  known <- meta_known()
+  unknown <- setdiff(nms, known)
+  if (length(unknown)) {
+    field <- unknown[1]
+    distances <- as.integer(utils::adist(field, known))
+    nearest <- known[which.min(distances)]
+    suggestion <- if (min(distances) <= max(2L, nchar(field) %/% 3L)) {
+      paste0(" Did you mean `", nearest, "`?")
+    } else {
+      ""
+    }
+    chk::abort_chk("Unknown field `", field, "` in partial `meta`.", suggestion)
+  }
+  invisible(meta)
 }
 
 #' @noRd

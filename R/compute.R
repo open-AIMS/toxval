@@ -306,6 +306,13 @@ chk_asymptote_supplied <- function(pred, type) {
         "set; at least one fit lacks `fct$lowerAs()` or `fct$upperAs()`."
       )
     }
+    if (identical(pred$meta$source_class, "external")) {
+      chk::abort_chk(
+        "`type` must not be 'relative' when `object` supplies no asymptote; ",
+        "supply `asymptote` to `new_toxval_pred()`, or use `type` ",
+        "'absolute' or 'range'."
+      )
+    }
     chk::abort_chk(
       "`type` must not be 'relative' when `object` supplies no asymptote; ",
       "supply `asymptote` where the `toxval_predict()` method takes it, or ",

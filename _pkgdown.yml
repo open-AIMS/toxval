@@ -19,9 +19,11 @@ reference:
 - title: Predictions and plots
   contents:
   - toxval_predict
-  - new_toxval_pred
   - plot.toxval_pred
   - toxval_params
+- title: Building predictions
+  contents:
+  - new_toxval_pred
 - title: Data and package
   contents:
   - oa_seep_cover

@@ -95,7 +95,11 @@ test_that("effect_at uses each type and handles concentrations outside the grid"
     ],
     tolerance = 0.005
   )
-  expect_true(all(is.na(effect_at(pred, 100)$estimate)))
+  expect_warning(
+    outside <- effect_at(pred, 100),
+    "1 supplied concentration\\(s\\) exceed an evaluated range and return NA"
+  )
+  expect_true(all(is.na(outside$estimate)))
 })
 
 test_that("effect_at aligns grouped and model averaged frequentist draws", {
@@ -539,7 +543,11 @@ test_that("extrapolation limits the evaluated concentrations", {
   )
   expect_true(all(is.na(short$estimate)))
   pred <- toxval_predict(fit, n_boot = 8, seed = 5)
-  expect_true(all(is.na(effect_at(pred, 50)$estimate)))
+  expect_warning(
+    outside_pred <- effect_at(pred, 50),
+    "1 supplied concentration"
+  )
+  expect_true(all(is.na(outside_pred$estimate)))
   skip_if_not_installed("bayesnec")
   expect_warning(
     outside <- effect_at(bayesnec_logx, 4, resolution = 40),

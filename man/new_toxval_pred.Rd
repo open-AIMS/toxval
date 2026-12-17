@@ -7,9 +7,9 @@
 \usage{
 new_toxval_pred(
   curves,
-  keys,
+  keys = data.frame(row.names = 1L),
   x_vec,
-  meta,
+  meta = list(),
   threshold = NULL,
   control = NULL,
   asymptote = NULL
@@ -18,20 +18,27 @@ new_toxval_pred(
 \arguments{
 \item{curves}{An unnamed list of numeric matrices, one element per row of
 \code{keys}. Each matrix has one row per realisation and one column per value
-of \code{x_vec}.}
+of \code{x_vec}. Its first column gives the response at the control
+concentration, the first value of that curve's grid.}
 
 \item{keys}{A data frame identifying the curves, one row per element of
-\code{curves}. See Identifying curves.}
+\code{curves}. Defaults to one ungrouped curve. See Identifying curves.}
 
 \item{x_vec}{A numeric vector, or an unnamed list with one vector per row
 of \code{keys}. Each grid has at least two finite, strictly increasing
-predictor values. For an inline-transformed \code{bayesnec} predictor, its
+predictor values. The first value must be the control concentration;
+the response there is read from the first column of each curve matrix.
+For an inline-transformed \code{bayesnec} predictor, its
 \code{fitted_axis} attribute is a list of increasing fitted-scale coordinates
 (\code{values}) and an \code{inverse} mapping them to recorded concentration. The
 inverse is a function for a closed form or a numeric lookup table for
 another monotone transformation. Crossings are interpolated on that axis.}
 
-\item{meta}{A named list of metadata. See Metadata.}
+\item{meta}{A named list of metadata to override the inferred fields.
+For grouped curves supply \code{group_var}; also supply \code{source_class},
+\code{x_var}, \code{family}, or \code{realisation} when their defaults do not describe
+the realisations. Partial lists accept the fields in Metadata; complete
+lists may include fields defined by another package. See Metadata.}
 
 \item{threshold}{An unnamed list of numeric vectors of per-realisation
 values of a threshold parameter such as an NEC, one element per row of
@@ -59,9 +66,9 @@ one) evaluated over a predictor grid for each curve. It is returned by
 the fitted model.
 }
 \details{
-\code{new_toxval_pred()} builds one, and is for developers writing a
-\code{toxval_predict()} method for a new model class.
-See \code{vignette("toxval-predict-method")} for a worked method and tests.
+Use \code{new_toxval_pred()} to build a prediction from realisations computed
+outside toxval, or when writing a \code{toxval_predict()} method for a new model
+class. See \code{vignette("toxval-predict-method")} for a worked method and tests.
 }
 \section{Identifying curves}{
 
@@ -94,33 +101,44 @@ but cannot check that the realisations themselves are aligned.
 
 \section{Metadata}{
 
-\code{meta} must contain the following elements. Additional elements are
-permitted; the optional fields below have defined uses.
+\code{new_toxval_pred()} fills the following fields unless \code{meta} supplies them.
+Supplied values must agree with the grid and curves. A partial \code{meta} accepts
+the fields listed here; a complete \code{meta} may also contain fields defined
+by another package.
 
 \describe{
 \item{\code{source_class}}{String, the class of the fitted object the
-realisations came from, or \code{"drc_set"} for a list of \code{drc} fits.}
-\item{\code{x_var}}{String, the name of the predictor variable.}
+realisations came from, or \code{"drc_set"} for a list of \code{drc} fits.
+Defaults to \code{"external"} for realisations computed outside toxval.}
+\item{\code{x_var}}{String, the name of the predictor variable. Defaults to
+\code{"x"}; supply the recorded predictor name for output and plots.}
 \item{\code{group_var}}{String naming the grouping variable. Required when
 \code{keys} has a \code{group} column, and \code{NULL} otherwise.}
 \item{\code{multi_var}}{Character vector of the response names of a
-multivariate fit, including every level of \code{keys$response}. Required
-when \code{keys} has a \code{response} column, and \code{NULL} otherwise.}
+multivariate fit, including every level of \code{keys$response}. Inferred
+from \code{keys$response} when present, and \code{NULL} otherwise.}
 \item{\code{resolution}}{Whole number, the number of values in \code{x_vec}, or
 one whole number per curve for a list of grids.}
 \item{\code{x_range}}{Numeric of length 2, the range of \code{x_vec}, or one
 such range per curve.}
-\item{\code{x_axis}}{\code{"fitted"} when an inline-transformed \code{bayesnec} grid
-carries a \code{fitted_axis} attribute; \code{"recorded"} otherwise. Optional
-for objects made before this field was introduced.}
+\item{\code{x_axis}}{Inferred as \code{"fitted"} when a grid carries a
+\code{fitted_axis} attribute. For an ordinary grid it is omitted, which has
+the same meaning as \code{"recorded"}.}
 \item{\code{x_control}}{The control concentration, or one number per curve.
 Each number must equal the first value of its curve's grid.}
 \item{\code{family}}{String naming the response distribution, such as the
-\code{brms} or \code{glm} family or the \code{type} of a \code{drc} fit, or \code{NULL}. A
-multivariate fit whose responses differ in family gives a character
-vector named by response. Binomial and quasibinomial families are on
-the proportion scale.}
-\item{\code{realisation}}{Either \code{"draws"} or \code{"bootstrap"}.}
+\code{brms} or \code{glm} family or the \code{type} of a \code{drc} fit. Defaults to \code{NULL}.
+For a proportion response, supply \code{"bernoulli"}, \code{"beta"},
+\code{"binomial"}, \code{"beta_binomial"}, \code{"zero_inflated_beta"},
+\code{"zero_one_inflated_beta"} or \code{"zero_inflated_binomial"};
+\code{"quasibinomial"} also counts when \code{source_class} is \code{"glm"}.
+\code{NULL} or any other value treats the response as unbounded, which
+changes increasing absolute ECx, \code{\link[=effect_at]{effect_at()}} and the \code{ecnsec} column
+of \code{\link[=nsec]{nsec()}}.
+A multivariate fit whose responses differ in family gives a character
+vector named by response.}
+\item{\code{realisation}}{Either \code{"draws"} (the default) or \code{"bootstrap"}.
+Supply \code{"bootstrap"} for bootstrap replicates.}
 \item{\code{n_realisation}}{Whole number, the number of realisations.}
 \item{\code{seed}}{Whole number, the seed used to generate bootstrap
 realisations or to choose the realisations of a model average, or
@@ -156,6 +174,8 @@ the average, so its length can differ from \code{n_realisation}. It requires
 \item{\code{group_counts}}{Optional named non-negative whole-number observation counts for
 grouped predictions passed directly to \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}} with
 \code{pool} other than \code{"none"}. Names match the levels of \code{keys$group}.}
+\item{\code{trials_var}}{The names of trials columns used to predict a
+binomial \code{brms} response; recorded for method metadata.}
 \item{\code{observed_levels}}{Logical flag marking curves of observed levels
 of a spanning group-level term. These levels default to mixture pooling.}
 \item{\code{population_group}}{Character vector naming the population group
@@ -189,24 +209,10 @@ that pooled curve's lower bound.}
 }
 
 \examples{
-new_toxval_pred(
-  curves = list(matrix(c(10, 9, 8, 7, 11, 9, 7, 5), nrow = 2, byrow = TRUE)),
-  keys = data.frame(row.names = 1L),
-  x_vec = c(0, 1, 2, 3),
-  meta = list(
-    source_class = "brmsfit",
-    x_var = "x",
-    group_var = NULL,
-    multi_var = NULL,
-    resolution = 4,
-    x_range = c(0, 3),
-    x_control = 0,
-    family = "gaussian",
-    realisation = "draws",
-    n_realisation = 2,
-    seed = NULL
-  )
-)
+x <- c(0, 1, 2, 3)
+curves <- list(rbind(10 - x, 11 - 2 * x))
+pred <- new_toxval_pred(curves, x_vec = x, meta = list(family = "gaussian"))
+ecx(pred, proportion = 0.1)
+nsec(pred)
 
 }
-\keyword{internal}
