@@ -26,6 +26,9 @@
   ylim = NULL,
   log = "",
   main = NULL,
+  realisations = integer(),
+  reference_labels = FALSE,
+  control_position = NULL,
   ...
 )
 
@@ -47,6 +50,9 @@
   xlim = NULL,
   xlab = NULL,
   ylab = "Response",
+  realisations = integer(),
+  reference_labels = FALSE,
+  control_position = NULL,
   ...
 )
 }
@@ -110,6 +116,28 @@ change which estimates are drawn.}
 \item{ylim, log, main}{Base graphics axes and title. A single curve has
 no panel title or ggplot facet strip by default.}
 
+\item{realisations}{Row numbers of the curve matrices to draw as light lines
+above the band and below the median. The same rows are drawn in every
+panel. \code{NULL} draws no realisations.}
+
+\item{reference_labels}{Whether to label each drawn NSEC reference with its
+estimate label and response value, such as \code{"NSEC decreasing: 9.50"}.
+Has no effect when no reference is drawn.}
+
+\item{control_position}{A positive position for a zero control and values at
+zero on a log concentration axis. It must be below each positive
+observation, estimate and interval limit. Base \code{plot()} requires
+\code{log = "x"} (or \code{"xy"}); \code{autoplot()} adds a log10 x scale. The position
+receives a tick labelled \code{0}. The curve, band and realisations begin
+after a break spanning at most 16\% of the log distance to the lowest panel
+grid maximum, and at most 75\% of the log distance to the nearest positive
+observation, estimate, interval limit or axis tick. On the visible log
+axis, the nearest positive value or tick must lie at least 8\% of the axis
+width per panel column to the right of the zero tick. This keeps adjacent
+labels apart; automatic decade ticks count only when \code{x_breaks} is absent.
+The prediction grid and
+estimates remain unchanged.}
+
 \item{...}{Further base graphical arguments for \code{plot()}; unused for
 \code{autoplot()}.}
 }
@@ -125,7 +153,7 @@ band are summaries of its realisations at every grid value.
 A solid coloured vertical line is an estimate. Its interval is shaded when
 \code{interval = "band"}; dashed limits show a censored interval or an interval
 drawn with \code{interval = "lines"}. A dotted horizontal line is the NSEC
-reference, and a grey dotted vertical line ends the tested range when the
+reference for a row with an estimate, and a grey dotted vertical line ends the tested range when the
 prediction grid was extended. Colours distinguish metric, direction and,
 when needed, type. EC10 decreasing is blue, EC50 decreasing sky blue,
 NSEC decreasing vermillion, NSEC increasing orange, EC10 increasing
@@ -137,9 +165,27 @@ interval shading, NSEC reference lines or the tested-range limit.
 
 \code{xform} must give finite, increasing coordinates. For a decreasing
 transformation, transform the predictor and fit the model on that scale
-before calling \code{\link[=toxval_predict]{toxval_predict()}}. A base plot with a grid starting at zero
-cannot use \code{log = "x"}; use a ggplot scale such as
-\code{scales::pseudo_log_trans()} on the \code{autoplot()} result instead.
+before calling \code{\link[=toxval_predict]{toxval_predict()}}. For a grid starting at zero, use
+\code{control_position} to show the control on a log concentration axis, or a
+ggplot scale such as \code{scales::pseudo_log_trans()} to show the full grid.
+}
+\examples{
+grid <- c(0, 1, 2, 3)
+curves <- rbind(10 - grid, 11 - grid)
+pred <- new_toxval_pred(
+  curves = list(curves), keys = data.frame(row.names = 1L), x_vec = grid,
+  meta = list(source_class = "example", x_var = "Concentration",
+    group_var = NULL, multi_var = NULL, resolution = length(grid),
+    x_range = range(grid), x_control = 0, family = "gaussian",
+    realisation = "draws", n_realisation = nrow(curves), seed = NULL)
+)
+est <- nsec(pred)
+plot(pred, estimates = est, realisations = 1L, reference_labels = TRUE,
+  control_position = 0.01, log = "x")
+if (requireNamespace("ggplot2", quietly = TRUE)) {
+  ggplot2::autoplot(pred, estimates = est, realisations = 1L,
+    reference_labels = TRUE, control_position = 0.01)
+}
 }
 \seealso{
 \code{\link[=toxval_predict]{toxval_predict()}}, \code{\link[=summary.toxval_pred]{summary.toxval_pred()}}

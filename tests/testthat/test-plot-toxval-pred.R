@@ -51,9 +51,952 @@ record_base_plot <- function(pred, estimates = NULL, ...) {
     result = result,
     plot = grDevices::recordPlot(),
     before = before,
-    after = after
+    after = after,
+    margins = graphics::par(c("mar", "oma", "plt"))
   )
 }
+
+base_plot_calls <- function(recorded) {
+  calls <- as.list(unclass(recorded)[[1L]])
+  names(calls) <- vapply(
+    calls,
+    function(call) call[[2L]][[1L]]$name,
+    character(1)
+  )
+  calls
+}
+
+base_default_calls <- function(recorded, margins = NULL) {
+  calls <- base_plot_calls(recorded)
+  selected <- names(calls) %in%
+    c(
+      "C_axis",
+      "C_plot_window",
+      "C_title",
+      "C_plotXY",
+      "C_polygon",
+      "C_rect",
+      "C_abline",
+      "C_segments",
+      "C_text"
+    )
+  drawing <- lapply(calls[selected], function(call) {
+    args <- as.list(call[[2L]])[-1L]
+    if (call[[2L]][[1L]]$name == "C_plotXY") {
+      args[[1L]][c("xlab", "ylab")] <- NULL
+    }
+    args
+  })
+  list(calls = drawing, margins = margins)
+}
+
+test_that("default plots match the predev drawing fixture", {
+  skip_if_not_installed("ggplot2")
+  fixture <- readRDS(test_path("fixtures", "plot-default-build.rds"))
+  for (kind in c("single", "grouped", "multi")) {
+    pred <- plot_pred(kind)
+    obs <- if (kind == "single") {
+      data.frame(x = c(0, 1), y = c(10, 9))
+    } else if (kind == "grouped") {
+      data.frame(x = c(0, 1), y = c(10, 9), group = c("A", "B"))
+    } else {
+      data.frame(x = c(0, 1), y = c(10, 9), response = c("growth", "survival"))
+    }
+    for (marked in c(FALSE, TRUE)) {
+      key <- paste(kind, marked, sep = "-")
+      est <- if (marked) plot_estimate(pred) else NULL
+      if (identical(as.character(getRversion()), attr(fixture, "R"))) {
+        base <- record_base_plot(pred, estimates = est, data = obs)
+        actual_base <- base_default_calls(base$plot, base$margins)
+        expect_equal(actual_base, fixture$base[[key]])
+      }
+      if (
+        identical(
+          as.character(utils::packageVersion("ggplot2")),
+          attr(fixture, "ggplot2")
+        )
+      ) {
+        p <- ggplot2::autoplot(pred, estimates = est, data = obs)
+        built <- ggplot2::ggplot_build(p)
+        actual <- list(
+          data = built$data,
+          panel = lapply(built$layout$panel_params, function(panel) {
+            list(
+              x_breaks = panel$x$breaks,
+              x_labels = panel$x$get_labels(),
+              y_breaks = panel$y$breaks,
+              y_labels = panel$y$get_labels()
+            )
+          })
+        )
+        expect_equal(actual, fixture$ggplot[[key]])
+      }
+    }
+  }
+})
+
+test_that("the base fixture records margins, titles and plot limits", {
+  fixture <- readRDS(test_path("fixtures", "plot-default-build.rds"))
+  expect_type(attr(fixture, "R"), "character")
+  if (!identical(attr(fixture, "R"), as.character(getRversion()))) {
+    skip("The base fixture was recorded with a different R version.")
+  }
+  base <- fixture$base[["single-FALSE"]]
+  expect_true(all(c("C_plot_window", "C_title") %in% names(base$calls)))
+  expect_named(base$margins, c("mar", "oma", "plt"))
+  pred <- plot_pred()
+  obs <- data.frame(x = c(0, 1), y = c(10, 9))
+  title <- record_base_plot(pred, data = obs, main = "Changed title")
+  limits <- record_base_plot(pred, data = obs, xlim = c(0, 2))
+  expect_false(isTRUE(all.equal(
+    base_default_calls(title$plot, title$margins),
+    base
+  )))
+  expect_false(isTRUE(all.equal(
+    base_default_calls(limits$plot, limits$margins),
+    base
+  )))
+  withr::local_pdf(tempfile(fileext = ".pdf"))
+  grDevices::dev.control(displaylist = "enable")
+  graphics::par(mar = c(6, 5, 4, 2))
+  plot(pred, data = obs)
+  changed_margins <- base_default_calls(
+    grDevices::recordPlot(),
+    graphics::par(c("mar", "oma", "plt"))
+  )
+  expect_false(isTRUE(all.equal(changed_margins, base)))
+})
+
+test_that("explicit new defaults leave plot data and layers unchanged", {
+  skip_if_not_installed("ggplot2")
+  for (kind in c("single", "grouped", "multi")) {
+    pred <- plot_pred(kind)
+    est <- plot_estimate(pred)
+    obs <- if (kind == "single") {
+      data.frame(x = c(0, 1), y = c(10, 9))
+    } else if (kind == "grouped") {
+      data.frame(x = c(0, 1), y = c(10, 9), group = c("A", "B"))
+    } else {
+      data.frame(x = c(0, 1), y = c(10, 9), response = c("growth", "survival"))
+    }
+    plain <- ggplot2::autoplot(pred, estimates = est, data = obs)
+    explicit <- ggplot2::autoplot(
+      pred,
+      estimates = est,
+      data = obs,
+      realisations = integer(),
+      reference_labels = FALSE,
+      control_position = NULL
+    )
+    expect_identical(explicit$data, plain$data)
+    expect_identical(
+      lapply(explicit$layers, `[[`, "data"),
+      lapply(plain$layers, `[[`, "data")
+    )
+    expect_identical(
+      vapply(
+        explicit$layers,
+        function(layer) class(layer$geom)[1],
+        character(1)
+      ),
+      vapply(plain$layers, function(layer) class(layer$geom)[1], character(1))
+    )
+    expect_equal(
+      base_default_calls(record_base_plot(pred, est, data = obs)$plot),
+      base_default_calls(
+        record_base_plot(
+          pred,
+          est,
+          data = obs,
+          realisations = integer(),
+          reference_labels = FALSE,
+          control_position = NULL
+        )$plot
+      )
+    )
+  }
+})
+
+test_that("selected realisations use the same rows in every panel", {
+  skip_if_not_installed("ggplot2")
+  for (kind in c("single", "grouped", "multi")) {
+    pred <- plot_pred(kind)
+    pred$curves[[1]][2, ] <- c(13, 12, 11, 10)
+    p <- ggplot2::autoplot(pred, realisations = c(2L, 1L))
+    draws <- Filter(
+      function(layer) {
+        identical(layer$geom, ggplot2::GeomLine) &&
+          !is.null(layer$mapping$group)
+      },
+      p$layers
+    )
+    expect_length(draws, 1)
+    expect_equal(
+      draws[[1]]$data$realisation,
+      rep(rep(c(2L, 1L), each = 4L), nrow(pred$keys))
+    )
+    expect_equal(draws[[1]]$data$y[1:4], pred$curves[[1]][2, ])
+    expect_setequal(
+      as.character(draws[[1]]$data$panel),
+      as.character(p$data$panel)
+    )
+    expect_identical(draws[[1]]$aes_params$alpha, 0.5)
+    order <- vapply(
+      p$layers,
+      function(layer) class(layer$geom)[1],
+      character(1)
+    )
+    expect_lt(match("GeomRibbon", order), match("GeomLine", order))
+    expect_s3_class(
+      record_base_plot(pred, realisations = 1:2)$plot,
+      "recordedplot"
+    )
+    calls <- names(base_plot_calls(
+      record_base_plot(pred, realisations = 1:2)$plot
+    ))
+    expect_equal(
+      sum(calls == "C_plotXY"),
+      sum(names(base_plot_calls(record_base_plot(pred)$plot)) == "C_plotXY") +
+        2L * nrow(pred$keys)
+    )
+  }
+})
+
+test_that("reference labels follow visible NSEC references", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred("grouped")
+  est <- plot_estimate(pred, pooled = TRUE)
+  p <- ggplot2::autoplot(pred, estimates = est, reference_labels = TRUE)
+  labels <- Filter(
+    function(layer) identical(layer$geom, ggplot2::GeomText),
+    p$layers
+  )
+  expect_length(labels, 2L)
+  expect_equal(
+    unname(vapply(
+      labels,
+      function(layer) layer$aes_params$label,
+      character(1)
+    )),
+    rep("NSEC decreasing: 9.50", 2L)
+  )
+  expect_setequal(
+    vapply(
+      labels,
+      function(layer) as.character(layer$data$panel),
+      character(1)
+    ),
+    c("A", "B")
+  )
+  expect_length(
+    Filter(
+      function(layer) identical(layer$geom, ggplot2::GeomText),
+      ggplot2::autoplot(
+        pred,
+        estimates = est,
+        reference = "none",
+        reference_labels = TRUE
+      )$layers
+    ),
+    0L
+  )
+  expect_length(
+    Filter(
+      function(layer) identical(layer$geom, ggplot2::GeomText),
+      ggplot2::autoplot(pred, reference_labels = TRUE)$layers
+    ),
+    0L
+  )
+  expect_s3_class(
+    record_base_plot(pred, est, reference_labels = TRUE)$plot,
+    "recordedplot"
+  )
+  expect_identical(
+    names(base_plot_calls(record_base_plot(pred)$plot)),
+    names(base_plot_calls(record_base_plot(pred, reference_labels = TRUE)$plot))
+  )
+  expect_identical(
+    names(base_plot_calls(
+      record_base_plot(pred, est, reference = "none")$plot
+    )),
+    names(base_plot_calls(
+      record_base_plot(
+        pred,
+        est,
+        reference = "none",
+        reference_labels = TRUE
+      )$plot
+    ))
+  )
+  expect_equal(
+    ggplot2::ggplot_build(ggplot2::autoplot(
+      pred,
+      reference_labels = TRUE
+    ))$data,
+    ggplot2::ggplot_build(ggplot2::autoplot(pred))$data
+  )
+})
+
+test_that("the zero control is displayed at a labelled position on a log axis", {
+  skip_if_not_installed("ggplot2")
+  for (kind in c("single", "grouped", "multi")) {
+    pred <- plot_pred(kind)
+    obs <- if (kind == "single") {
+      data.frame(x = c(0, 1), y = c(10, 9))
+    } else if (kind == "grouped") {
+      data.frame(x = c(0, 1), y = c(10, 9), group = c("A", "B"))
+    } else {
+      data.frame(x = c(0, 1), y = c(10, 9), response = c("growth", "survival"))
+    }
+    p <- ggplot2::autoplot(pred, data = obs, control_position = 0.5)
+    expect_equal(min(p$data$x), 1)
+    expect_equal(pred$x_vec[1], 0)
+    points <- Filter(
+      function(layer) identical(layer$geom, ggplot2::GeomPoint),
+      p$layers
+    )
+    expect_equal(points[[1]]$data$x, c(0.5, 1))
+    scale <- p$scales$get_scales("x")
+    expect_s3_class(scale$trans, "transform")
+    expect_equal(scale$labels(c(0.5, 1)), c("0", "1"))
+    expect_true(0.5 %in% scale$breaks(c(0.5, 3)))
+    expect_s3_class(
+      record_base_plot(
+        pred,
+        data = obs,
+        control_position = 0.5,
+        log = "x"
+      )$plot,
+      "recordedplot"
+    )
+  }
+  pred <- plot_pred()
+  p <- ggplot2::autoplot(
+    pred,
+    control_position = 0.5,
+    realisations = 1L,
+    x_breaks = c(0, 1, 2, 3)
+  )
+  draws <- Filter(
+    function(layer) {
+      identical(layer$geom, ggplot2::GeomLine) &&
+        !is.null(layer$mapping$group)
+    },
+    p$layers
+  )
+  expect_equal(draws[[1]]$data$x, 1:3)
+  expect_equal(p$scales$get_scales("x")$breaks(c(0.5, 3)), c(0.5, 1, 2, 3))
+})
+
+test_that("new plot arguments reject invalid values", {
+  pred <- plot_pred()
+  bad_rows <- list(0, 3, 1.5, NA_real_, Inf, "1")
+  for (rows in bad_rows) {
+    expect_error(
+      record_base_plot(pred, realisations = rows),
+      "realisations.*whole row numbers"
+    )
+    expect_error(
+      ggplot2::autoplot(pred, realisations = rows),
+      "realisations.*whole row numbers"
+    )
+  }
+  for (value in list(NA, 1, c(TRUE, FALSE))) {
+    expect_error(
+      record_base_plot(pred, reference_labels = value),
+      "reference_labels.*TRUE or FALSE"
+    )
+    expect_error(
+      ggplot2::autoplot(pred, reference_labels = value),
+      "reference_labels.*TRUE or FALSE"
+    )
+  }
+  expect_error(
+    record_base_plot(pred, control_position = 0.5),
+    "logarithmic x axis"
+  )
+  for (value in list(0, -1, NA_real_, Inf, c(0.2, 0.4))) {
+    expect_error(
+      record_base_plot(pred, control_position = value, log = "x"),
+      "finite positive"
+    )
+    expect_error(
+      ggplot2::autoplot(pred, control_position = value),
+      "finite positive"
+    )
+  }
+  for (value in c(3, 4)) {
+    expect_error(
+      record_base_plot(pred, control_position = value, log = "x"),
+      "highest displayed grid"
+    )
+    expect_error(
+      ggplot2::autoplot(pred, control_position = value),
+      "highest displayed grid"
+    )
+  }
+  pred$meta$x_control <- 1
+  pred$x_vec <- 1:4
+  expect_error(
+    record_base_plot(pred, control_position = 0.5, log = "x"),
+    "control at zero"
+  )
+  expect_error(
+    ggplot2::autoplot(pred, control_position = 0.5),
+    "control at zero"
+  )
+})
+
+test_that("log control breaks survive transformation and omit coincident ticks", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  for (position in c(0.005, 0.04, 0.105, 0.3)) {
+    p <- ggplot2::autoplot(
+      pred,
+      control_position = position
+    )
+    built <- ggplot2::ggplot_build(p)
+    expect_length(
+      Filter(
+        function(layer) {
+          identical(layer$geom, ggplot2::GeomText)
+        },
+        p$layers
+      ),
+      1L
+    )
+    axis <- built$layout$panel_params[[1L]]$x
+    labels <- axis$get_labels()
+    expect_equal(sum(labels == "0", na.rm = TRUE), 1L)
+    expect_equal(
+      10^axis$breaks[which(labels == "0")],
+      position,
+      tolerance = 1e-10
+    )
+    active <- axis$breaks[which(
+      is.finite(axis$breaks) &
+        !is.na(labels) &
+        labels != "0"
+    )]
+    expect_true(all(diff(sort(active)) > 1e-8))
+    expect_false(any(
+      10^active > position &
+        10^active <= position * (max(pred$x_vec) / position)^0.08
+    ))
+    expect_length(axis$minor_breaks, 0L)
+  }
+  for (position in c(0.04, 0.105)) {
+    calls <- base_plot_calls(
+      record_base_plot(pred, control_position = position, log = "x")$plot
+    )
+    axis <- calls[[tail(which(names(calls) == "C_axis"), 1L)]][[2L]]
+    expect_equal(sum(axis[[4L]] == "0"), 1L)
+    expect_false(any(
+      axis[[3L]] > position &
+        axis[[3L]] <= position * (max(pred$x_vec) / position)^0.08
+    ))
+    expect_equal(sum(names(calls) == "C_segments"), 3L)
+  }
+})
+
+test_that("a dense zero grid draws after a break without altering the grid", {
+  skip_if_not_installed("ggplot2")
+  grid <- seq(0, 30, length.out = 500)
+  pred <- compute_pred(list(rbind(10 - grid / 10, 11 - grid / 10)), grid)
+  obs <- data.frame(x = c(0, 0.94, 2), y = c(10, 9.8, 9.5))
+  est <- plot_estimate(pred)
+  est$estimate <- 1
+  est$conf.low <- 0.6
+  est$conf.high <- 1.4
+  p <- ggplot2::autoplot(
+    pred,
+    estimates = est,
+    data = obs,
+    control_position = 0.4,
+    realisations = 1:2
+  )
+  gap_end <- 0.4 * (30 / 0.4)^0.08
+  expect_gt(min(p$data$x), gap_end)
+  expect_lt(min(p$data$x), 0.62)
+  expect_equal(pred$x_vec[1:2], grid[1:2])
+  point <- Filter(
+    function(layer) identical(layer$geom, ggplot2::GeomPoint),
+    p$layers
+  )[[1L]]
+  expect_equal(point$data$x[1L], 0.4)
+  expect_silent(ggplot2::ggplot_build(p))
+  calls <- base_plot_calls(
+    record_base_plot(
+      pred,
+      est,
+      data = obs,
+      control_position = 0.4,
+      realisations = 1:2,
+      log = "x"
+    )$plot
+  )
+  expect_equal(sum(names(calls) == "C_segments"), 4L)
+})
+
+test_that("the common break retains a curve in panels with shorter grids", {
+  skip_if_not_installed("ggplot2")
+  first <- 0:3
+  second <- c(0, 0.5, 1, 1.5)
+  pred <- new_toxval_pred(
+    curves = list(
+      rbind(10 - first, 11 - first),
+      rbind(10 - second, 11 - second)
+    ),
+    keys = data.frame(group = factor(c("A", "B"))),
+    x_vec = list(first, second),
+    meta = list(
+      source_class = "example",
+      x_var = "x",
+      group_var = "site",
+      multi_var = NULL,
+      resolution = c(4L, 4L),
+      x_range = list(range(first), range(second)),
+      x_control = c(0, 0),
+      family = "gaussian",
+      realisation = "draws",
+      n_realisation = 2L,
+      seed = NULL
+    )
+  )
+  p <- ggplot2::autoplot(pred, control_position = 0.4)
+  expect_equal(min(p$data$x[p$data$panel == "B"]), 0.5)
+  expect_s3_class(
+    record_base_plot(pred, control_position = 0.4, log = "x")$plot,
+    "recordedplot"
+  )
+})
+
+test_that("positive observations and marks cannot precede the control tick", {
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  cases <- list(
+    list(
+      data = data.frame(x = c(0, 0.2, 1), y = c(10, 9, 8)),
+      estimates = NULL,
+      value = "0.2"
+    ),
+    list(data = NULL, estimates = within(est, estimate <- 0.3), value = "0.3"),
+    list(data = NULL, estimates = within(est, conf.low <- 0.3), value = "0.3")
+  )
+  for (case in cases) {
+    expect_error(
+      ggplot2::autoplot(
+        pred,
+        estimates = case$estimates,
+        data = case$data,
+        control_position = 0.5
+      ),
+      paste0(
+        "lowest positive.*",
+        case$value,
+        ".*0.5|0.5.*lowest positive.*",
+        case$value
+      )
+    )
+    expect_error(
+      record_base_plot(
+        pred,
+        estimates = case$estimates,
+        data = case$data,
+        control_position = 0.5,
+        log = "x"
+      ),
+      paste0("0.5.*lowest positive.*", case$value)
+    )
+  }
+})
+
+test_that("zero estimates and interval limits use the control position", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  est <- plot_estimate(pred)
+  est$estimate <- 0
+  est$conf.low <- 0
+  est$conf.high <- 1.5
+  p <- ggplot2::autoplot(pred, estimates = est, control_position = 0.4)
+  expect_silent(ggplot2::ggplot_build(p))
+  rect <- Filter(
+    function(layer) identical(layer$geom, ggplot2::GeomRect),
+    p$layers
+  )[[1L]]
+  line <- Filter(
+    function(layer) {
+      identical(layer$geom, ggplot2::GeomVline) &&
+        is.null(layer$aes_params$linetype)
+    },
+    p$layers
+  )[[1L]]
+  expect_equal(rect$data$conf.low, 0.4)
+  expect_equal(line$data$estimate, 0.4)
+  expect_equal(est$estimate, 0)
+  calls <- base_plot_calls(
+    record_base_plot(pred, est, control_position = 0.4, log = "x")$plot
+  )
+  expect_true("C_rect" %in% names(calls))
+})
+
+test_that("zero x limits and transformations receive clear control handling", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  p <- ggplot2::autoplot(pred, control_position = 0.4, xlim = c(0, 3))
+  expect_silent(ggplot2::ggplot_build(p))
+  expect_equal(p$coordinates$limits$x, c(0.4, 3))
+  p <- ggplot2::autoplot(pred, control_position = 0.4, xlim = c(NA, 2))
+  expect_silent(ggplot2::ggplot_build(p))
+  expect_equal(p$coordinates$limits$x, c(0.4, 2))
+  expect_s3_class(
+    record_base_plot(
+      pred,
+      control_position = 0.4,
+      xlim = c(0, 3),
+      log = "x"
+    )$plot,
+    "recordedplot"
+  )
+  shifted <- function(x) x + 1
+  expect_error(
+    ggplot2::autoplot(pred, control_position = 0.4, xform = shifted),
+    "xform.*preserve zero"
+  )
+  expect_error(
+    record_base_plot(pred, control_position = 0.4, xform = shifted, log = "x"),
+    "xform.*preserve zero"
+  )
+})
+
+test_that("realisations accept NULL and state the available row count", {
+  pred <- plot_pred()
+  expect_equal(
+    names(base_plot_calls(record_base_plot(pred, realisations = NULL)$plot)),
+    names(base_plot_calls(record_base_plot(pred)$plot))
+  )
+  expect_equal(
+    length(ggplot2::autoplot(pred, realisations = NULL)$layers),
+    length(ggplot2::autoplot(pred)$layers)
+  )
+  expect_error(ggplot2::autoplot(pred, realisations = 3), "1 to 2")
+  expect_error(record_base_plot(pred, realisations = 3), "1 to 2")
+})
+
+test_that("reference text preserves precision and identifies pooled rows", {
+  skip_if_not_installed("ggplot2")
+  expect_equal(
+    plot_reference_label(data.frame(
+      label = "NSEC decreasing",
+      reference = 10.98
+    )),
+    "NSEC decreasing: 11.0"
+  )
+  expect_equal(
+    plot_reference_label(data.frame(
+      label = "NSEC decreasing",
+      reference = 1e-12
+    )),
+    "NSEC decreasing: 1.00e-12"
+  )
+  expect_equal(
+    vapply(c(100, 999.6, 1234.5, 99999), plot_reference_value, character(1)),
+    c("100", "1000", "1230", "1.00e+05")
+  )
+  pred <- plot_pred("grouped")
+  d <- as.data.frame(plot_estimate(pred))[rep(1L, 2L), ]
+  d$group <- c("A", "pooled")
+  d$pool <- c("none", "mixture")
+  d$reference <- c(9.5, 9.8)
+  est <- new_toxval(d, pred$meta)
+  p <- ggplot2::autoplot(pred, estimates = est, reference_labels = TRUE)
+  text <- Filter(
+    function(layer) identical(layer$geom, ggplot2::GeomText),
+    p$layers
+  )
+  labels <- vapply(text, function(layer) layer$aes_params$label, character(1))
+  expect_true("NSEC decreasing: 9.50" %in% labels)
+  expect_true("NSEC decreasing (pooled): 9.80" %in% labels)
+  expect_equal(p$scales$get_scales("colour")$breaks, "NSEC decreasing")
+  calls <- base_plot_calls(
+    record_base_plot(pred, est, reference_labels = TRUE)$plot
+  )
+  text <- vapply(
+    calls[names(calls) == "C_text"],
+    function(call) as.character(as.list(call[[2L]])[[3L]]),
+    character(1)
+  )
+  expect_true("NSEC decreasing (pooled): 9.80" %in% text)
+  expect_true("NSEC decreasing" %in% text)
+  expect_false("NSEC decreasing (pooled)" %in% text)
+  single <- plot_pred()
+  top <- plot_estimate(single)
+  top$reference <- max(single$curves[[1]])
+  withr::local_pdf(tempfile(fileext = ".pdf"))
+  grDevices::dev.control(displaylist = "enable")
+  plot(single, estimates = top, reference_labels = TRUE, legend = "none")
+  expect_gt(graphics::par("usr")[4L], top$reference)
+  calls <- base_plot_calls(grDevices::recordPlot())
+  expect_true("C_text" %in% names(calls))
+})
+
+test_that("the axis break stops before observations and requested ticks", {
+  skip_if_not_installed("ggplot2")
+  grid <- seq(0, 30, length.out = 500)
+  pred <- compute_pred(list(rbind(10 - grid / 10, 11 - grid / 10)), grid)
+  obs <- data.frame(x = c(0, 0.94, 1.88), y = c(10, 9.8, 9.5))
+  ticks <- c(0.94, 1.88, 3.75, 7.5, 15, 30)
+  prepared <- prepare_toxval_plot(
+    pred,
+    NULL,
+    obs,
+    identity,
+    c(0.5, 0.025, 0.975)
+  )
+  expect_error(plot_control_layout(prepared, 0.8, ticks), "0.8.*8%.*0.94")
+  expect_error(
+    ggplot2::autoplot(
+      pred,
+      data = obs,
+      control_position = 0.8,
+      x_breaks = ticks
+    ),
+    "0.8.*8%.*0.94"
+  )
+  expect_error(
+    record_base_plot(
+      pred,
+      data = obs,
+      control_position = 0.8,
+      x_breaks = ticks,
+      log = "x"
+    ),
+    "0.8.*8%.*0.94"
+  )
+  control <- plot_control_layout(prepared, 0.4, ticks)
+  expect_lt(control$gap_end, 0.94)
+  p <- ggplot2::autoplot(
+    pred,
+    data = obs,
+    control_position = 0.4,
+    x_breaks = ticks
+  )
+  axis <- ggplot2::ggplot_build(p)$layout$panel_params[[1L]]$x
+  expect_true("0.94" %in% axis$get_labels())
+  calls <- base_plot_calls(
+    record_base_plot(
+      pred,
+      data = obs,
+      control_position = 0.4,
+      x_breaks = ticks,
+      log = "x"
+    )$plot
+  )
+  axis <- calls[[tail(which(names(calls) == "C_axis"), 1L)]][[2L]]
+  expect_true(0.94 %in% axis[[3L]])
+  close_obs <- data.frame(x = c(0, 0.45), y = c(10, 9))
+  expect_error(
+    ggplot2::autoplot(plot_pred(), data = close_obs, control_position = 0.4),
+    "0.4.*0.45"
+  )
+  expect_error(
+    record_base_plot(
+      plot_pred(),
+      data = close_obs,
+      control_position = 0.4,
+      log = "x"
+    ),
+    "0.4.*0.45"
+  )
+  est <- plot_estimate(plot_pred())
+  est$estimate <- 0.45
+  expect_error(
+    ggplot2::autoplot(plot_pred(), estimates = est, control_position = 0.4),
+    "0.4.*0.45"
+  )
+})
+
+test_that("control scale training leaves free response ranges independent", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred("multi")
+  pred$curves[[1L]] <- pred$curves[[1L]] + 90
+  pred$curves[[2L]] <- pred$curves[[2L]] / 20
+  p <- ggplot2::autoplot(pred, control_position = 0.4)
+  built <- ggplot2::ggplot_build(p)
+  ranges <- lapply(built$layout$panel_params, function(panel) panel$y.range)
+  expect_gt(min(ranges[[1L]]), 90)
+  expect_lt(max(ranges[[2L]]), 2)
+  blank <- Filter(
+    function(layer) identical(layer$geom, ggplot2::GeomBlank),
+    p$layers
+  )
+  expect_length(blank, 1L)
+  expect_false("y" %in% names(blank[[1L]]$data))
+})
+
+test_that("the break stays within base limits and spans each shared axis", {
+  pred <- plot_pred()
+  for (limits in list(c(0.6, 3), c(0.45, 3))) {
+    calls <- base_plot_calls(
+      record_base_plot(
+        pred,
+        control_position = 0.4,
+        xlim = limits,
+        log = "x"
+      )$plot
+    )
+    expect_equal(sum(names(calls) == "C_segments"), 0L)
+  }
+  calls <- base_plot_calls(
+    record_base_plot(
+      pred,
+      control_position = 0.4,
+      xlim = c(0.4, 3),
+      log = "x"
+    )$plot
+  )
+  expect_equal(sum(names(calls) == "C_segments"), 3L)
+  for (call in calls[names(calls) == "C_segments"]) {
+    expect_identical(as.list(call[[2L]])$xpd, TRUE)
+  }
+  short <- plot_pred("grouped")
+  short$curves[[2L]] <- short$curves[[2L]][, 1:4]
+  short$x_vec <- list(0:3, c(0, 0.5, 1, 1.5))
+  prepared <- prepare_toxval_plot(
+    short,
+    NULL,
+    NULL,
+    identity,
+    c(0.5, 0.025, 0.975)
+  )
+  control <- plot_control_layout(prepared, 0.3)
+  expect_gt(log(control$gap_end / 0.3) / log(1.5 / 0.3), 0.15)
+  expect_error(plot_control_layout(prepared, 0.9), "0.9.*1.00|0.9.*1")
+})
+
+test_that("explicit ticks replace automatic ticks in break validation", {
+  pred <- plot_pred()
+  obs <- data.frame(x = c(0, 2), y = c(10, 8))
+  ticks <- c(0, 2, 3)
+  p <- ggplot2::autoplot(
+    pred,
+    data = obs,
+    control_position = 0.9,
+    x_breaks = ticks
+  )
+  axis <- ggplot2::ggplot_build(p)$layout$panel_params[[1L]]$x
+  expect_true(all(c("0", "2", "3") %in% axis$get_labels()))
+  calls <- base_plot_calls(
+    record_base_plot(
+      pred,
+      data = obs,
+      control_position = 0.9,
+      x_breaks = ticks,
+      log = "x"
+    )$plot
+  )
+  axis <- calls[[tail(which(names(calls) == "C_axis"), 1L)]][[2L]]
+  expect_true(all(c(0.9, 2, 3) %in% axis[[3L]]))
+  below <- c(0, 0.3, 2, 3)
+  expect_error(
+    ggplot2::autoplot(
+      pred,
+      data = obs,
+      control_position = 0.5,
+      x_breaks = below
+    ),
+    "0.5.*0.3"
+  )
+  expect_error(
+    record_base_plot(
+      pred,
+      data = obs,
+      control_position = 0.5,
+      x_breaks = below,
+      log = "x"
+    ),
+    "0.5.*0.3"
+  )
+})
+
+test_that("ggplot omits break marks when x limits cut the break", {
+  pred <- plot_pred()
+  obs <- data.frame(x = c(0, 1, 2), y = c(10, 9, 8))
+  full <- ggplot2::autoplot(pred, data = obs, control_position = 0.4)
+  cut <- ggplot2::autoplot(
+    pred,
+    data = obs,
+    control_position = 0.4,
+    xlim = c(0.45, 3)
+  )
+  beyond <- ggplot2::autoplot(
+    pred,
+    data = obs,
+    control_position = 0.4,
+    xlim = c(0.6, 3)
+  )
+  for (p in list(cut, beyond)) {
+    expect_false(any(vapply(
+      p$layers,
+      function(layer) {
+        identical(layer$geom, ggplot2::GeomSegment)
+      },
+      logical(1)
+    )))
+    expect_false(any(vapply(
+      p$layers,
+      function(layer) {
+        identical(layer$geom, ggplot2::GeomText)
+      },
+      logical(1)
+    )))
+    expect_silent(ggplot2::ggplot_build(p))
+  }
+  expect_equal(
+    sum(vapply(
+      full$layers,
+      function(layer) {
+        identical(layer$geom, ggplot2::GeomSegment)
+      },
+      logical(1)
+    )),
+    2L
+  )
+})
+
+test_that("control errors use short values and ggplot draws the left axis", {
+  pred <- plot_pred()
+  obs <- data.frame(x = 0.636913971518996, y = 9)
+  expect_error(
+    ggplot2::autoplot(pred, data = obs, control_position = 0.7),
+    "0.637"
+  )
+  expect_error(
+    record_base_plot(pred, data = obs, control_position = 0.7, log = "x"),
+    "0.637"
+  )
+  p <- ggplot2::autoplot(pred, control_position = 0.4)
+  segments <- Filter(
+    function(layer) identical(layer$geom, ggplot2::GeomSegment),
+    p$layers
+  )
+  expect_length(segments, 2L)
+  expect_equal(segments[[1L]]$data$x, 0.4)
+  expect_gt(segments[[1L]]$data$xend, 0.4)
+  without_left <- p
+  without_left$layers <- p$layers[
+    -which(vapply(
+      p$layers,
+      function(layer) identical(layer$geom, ggplot2::GeomSegment),
+      logical(1)
+    ))[1L]
+  ]
+  expect_equal(
+    ggplot2::ggplot_build(p)$layout$panel_params[[1L]]$x.range,
+    ggplot2::ggplot_build(without_left)$layout$panel_params[[1L]]$x.range
+  )
+  expect_silent(ggplot2::ggplot_build(p))
+})
 
 test_that("plots refuse effect proportions and exceedance probabilities as concentrations", {
   pred <- plot_pred()
