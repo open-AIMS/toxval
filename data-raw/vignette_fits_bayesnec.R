@@ -131,6 +131,10 @@ package_versions <- vapply(
   function(p) as.character(utils::packageVersion(p)),
   character(1)
 )
+bayesnec_commit <- utils::packageDescription("bayesnec")$RemoteSha
+if (is.null(bayesnec_commit)) {
+  bayesnec_commit <- NA_character_
+}
 
 provenance <- list(
   seed = seed,
@@ -138,6 +142,7 @@ provenance <- list(
   fit_seconds = fit_seconds,
   r_version = R.version.string,
   packages = package_versions,
+  bayesnec_commit = bayesnec_commit,
   backend = "rstan",
   toxval_commit = toxval_commit,
   data = "bayesnec::herbicide, herbicide == \"ametryn\"",
@@ -220,6 +225,7 @@ hormesis_provenance <- list(
   fit_seconds = hormesis_seconds,
   r_version = R.version.string,
   packages = package_versions,
+  bayesnec_commit = bayesnec_commit,
   backend = "rstan",
   toxval_commit = toxval_commit,
   data = "bayesnec/extdata/hormesis_lettuce_1993.csv",
