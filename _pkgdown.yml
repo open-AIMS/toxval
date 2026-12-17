@@ -10,6 +10,7 @@ reference:
   contents:
   - ecx
   - effect_at
+  - nec
   - nsec
   - nsec_multi
 - title: Comparing estimates

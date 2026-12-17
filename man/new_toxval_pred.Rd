@@ -34,8 +34,12 @@ another monotone transformation. Crossings are interpolated on that axis.}
 \item{meta}{A named list of metadata. See Metadata.}
 
 \item{threshold}{An unnamed list of numeric vectors of per-realisation
-values of a threshold parameter such as an NEC, one element per row of
-\code{keys}, or \code{NULL} where the model has none.}
+values of the \code{nec} parameter of a threshold \code{brmsfit} or \code{bayesnecfit},
+or the \code{e} parameter of a \code{drc} NEC fit. Each element aligns with one
+curve in \code{keys} order, and each value aligns with the same numbered draw
+or bootstrap replicate in that curve. \code{NULL} means the fit has no
+threshold parameter. The parameter is not necessarily a no-effect
+concentration; \code{\link[=nec]{nec()}} checks each realisation against its curve.}
 
 \item{control}{An unnamed list of numeric vectors, one per row of \code{keys},
 giving the control response for each realisation. When supplied, \code{\link[=ecx]{ecx()}}
