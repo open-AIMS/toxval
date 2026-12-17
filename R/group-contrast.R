@@ -2,9 +2,9 @@
 #'
 #' `group_contrast()` compares an ECx or NSEC between two groups whose
 #' realisations are aligned within one fit. It takes a grouped fit and the
-#' arguments of [ecx()] or [nsec()], or a `toxval` result made with
-#' `draws = TRUE`. The first group is the numerator of the ratio and the
-#' first term of the difference.
+#' arguments of [ecx()] or [nsec()], including `direction`, or a `toxval`
+#' result made with `draws = TRUE`. The first group is the numerator of the
+#' ratio and the first term of the difference.
 #'
 #' @details
 #' Each ratio and difference is calculated from values at the same posterior
@@ -53,7 +53,7 @@
 #' @param metric `"ecx"` (the default) or `"nsec"` for a fit. For a `toxval`
 #'   result, the metric is read from its rows.
 #' @param ... Named arguments passed to [ecx()] or [nsec()] for a fit,
-#'   including `group_var`. `draws` and `pool` are set internally.
+#'   including `group_var` and `direction`. `draws` and `pool` are set internally.
 #' @param prob_vals The central, lower and upper quantile probabilities.
 #' @param xform A monotone function applied to each group realisation before
 #'   comparison. Supply this with a fit, not with a `toxval` result.

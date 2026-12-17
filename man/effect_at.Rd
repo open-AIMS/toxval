@@ -9,6 +9,7 @@ effect_at(
   x,
   ...,
   type = "absolute",
+  direction = c("decreasing", "increasing"),
   x_var = NULL,
   group_var = NULL,
   pool = "none",
@@ -33,6 +34,11 @@ recorded predictor scale. Values may be unsorted or repeated.}
 
 \item{type}{One or more distinct values from \code{"absolute"},
 \code{"relative_deviation"}, \code{"relative"} and \code{"range"}.}
+
+\item{direction}{One or both of \code{"decreasing"} and \code{"increasing"}.
+Both are returned by default. A single value returns only that
+direction's rows. Rows are ordered decreasing then increasing, regardless
+of the order supplied.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the
@@ -81,7 +87,8 @@ to summarise the realisations by, in that order.}
 }
 \value{
 A \code{toxval} tibble with rows ordered by curve, type,
-concentration in the supplied order, then direction. Its columns are:
+concentration in the supplied order, then requested direction. Its
+columns are:
 \itemize{
 \item \code{metric}: \code{"effect_at"}.
 \item \code{direction}: \code{"decreasing"} or \code{"increasing"}.
@@ -153,6 +160,7 @@ as \code{\link[=ecx]{ecx()}}. A mean curve averages responses before calculating
 \donttest{
 fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
 effect_at(fit, x = c(1, 5, 10), seed = 42)
+effect_at(fit, x = 5, direction = "decreasing", seed = 42)
 }
 \dontshow{\}) # examplesIf}
 }

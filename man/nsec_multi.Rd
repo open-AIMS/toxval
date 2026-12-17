@@ -19,15 +19,14 @@ responses from the fit.
 \section{Converting to \code{nsec()}}{
 
 \code{multi_var} and \code{trials_var} are not needed: the responses and any trials
-column are read from the fit. \code{type} becomes a filter on the \code{direction}
-column, and \code{posterior = TRUE} becomes \code{draws = TRUE}.
+column are read from the fit. For \code{type = "decreasing"}, supply
+\code{direction = "decreasing"}; \code{posterior = TRUE} becomes \code{draws = TRUE}.
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{# nsec_multi(fit, x_var = "dose", multi_var = "sp")
 nsec(fit, x_var = "dose")
 
 # nsec_multi(fit, x_var = "dose", multi_var = "sp", type = "decreasing")
-nsec(fit, x_var = "dose") |>
-  dplyr::filter(direction == "decreasing")
+nsec(fit, x_var = "dose", direction = "decreasing")
 
 # nsec_multi(fit, x_var = "dose", multi_var = "sp", type = "lower",
 #   criterion = 0.8)

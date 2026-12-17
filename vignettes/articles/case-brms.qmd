@@ -323,7 +323,7 @@ columns <- tibble::tibble(
     pct(nsec_s_dec$excluded), "500"
   ),
   Meaning = c(
-    "The estimate and the direction of the change. Both directions are always returned.",
+    "The estimate and the direction of the change. Both directions are returned by default.",
     "The median and 95 per cent interval of the NSEC realisations, after `xform`.",
     "The quantile of the control realisations that sets the decreasing reference; 1 - `sig_val` sets the increasing one.",
     paste0("The median predicted response at the control concentration (", round(conc[1], 2), ")."),

@@ -1,4 +1,163 @@
 # brms --------------------------------------------------------------------
+test_that("ecx direction keeps default rows and their draws across fit classes", {
+  skip_if_not_installed("bayesnec")
+  drc_fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  glm_fit <- stats::glm(
+    rootl ~ conc,
+    data = drc::ryegrass,
+    family = gaussian()
+  )
+  cases <- list(
+    list(object = brms_model_1, x_var = "x"),
+    list(object = drc_fit, n_boot = 4, seed = 42),
+    list(object = list(LL = drc_fit), n_boot = 4, seed = 42),
+    list(object = glm_fit, x_var = "conc", n_boot = 4, seed = 42),
+    list(object = bnec_model_1),
+    list(object = bayesnec_group_unequal, pool = "mixture"),
+    list(object = bayesnec_joint_shifted),
+    list(object = bayesnec_hurdle_log)
+  )
+  for (i in seq_along(cases)) {
+    args <- c(cases[[i]], list(resolution = 12, draws = TRUE))
+    full <- suppressWarnings(do.call(ecx, args))
+    one <- c("decreasing", "increasing")[(i - 1L) %% 2L + 1L]
+    selected <- suppressWarnings(do.call(
+      ecx,
+      c(args, list(direction = one))
+    ))
+    expect_identical(selected, full[full$direction == one, , drop = FALSE])
+  }
+})
+
+test_that("ecx returns the same default rows for either pair order", {
+  pred <- compute_pred(list(rbind(10 - 0:4, 11 - 0:4)), 0:4)
+  full <- ecx(pred, draws = TRUE)
+  expect_identical(
+    ecx(pred, direction = c("decreasing", "increasing"), draws = TRUE),
+    full
+  )
+  expect_identical(
+    ecx(pred, direction = c("increasing", "decreasing"), draws = TRUE),
+    full
+  )
+  for (one in c("decreasing", "increasing")) {
+    expect_identical(
+      ecx(pred, direction = one, draws = TRUE),
+      full[full$direction == one, , drop = FALSE]
+    )
+  }
+})
+
+test_that("ecx direction warns only for returned rows", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- TRUE
+  fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  args <- list(
+    object = fit,
+    type = "relative",
+    proportion = 0.1,
+    x_range = c(0, 1),
+    n_boot = 30,
+    seed = 42
+  )
+  warnings <- character()
+  withCallingHandlers(
+    do.call(ecx, c(args, list(direction = "decreasing"))),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_false(any(grepl("`excluded` column", warnings, fixed = TRUE)))
+  warnings <- character()
+  withCallingHandlers(
+    do.call(ecx, c(args, list(direction = "increasing"))),
+    warning = function(w) {
+      warnings <<- c(warnings, conditionMessage(w))
+      invokeRestart("muffleWarning")
+    }
+  )
+  expect_true(any(grepl("`excluded` column", warnings, fixed = TRUE)))
+  expect_false(any(grepl("`censored` column", warnings, fixed = TRUE)))
+
+  x_vec <- 0:10
+  pred <- compute_pred(list(censored_ecx_curves(x_vec)), x_vec)
+  expect_warning(
+    ecx(pred, type = "direct", reference = 5, direction = "decreasing"),
+    "`censored` column"
+  )
+})
+
+test_that("ecx direction rejects invalid selections", {
+  pred <- compute_pred(list(rbind(10 - 0:4, 11 - 0:4)), 0:4)
+  for (value in list(
+    "sideways",
+    c("decreasing", "decreasing"),
+    NA_character_,
+    character()
+  )) {
+    expect_error(
+      ecx(pred, direction = value),
+      "`direction`.*'decreasing'.*'increasing'"
+    )
+  }
+})
+
+test_that("exceedance and group contrast accept one direction", {
+  pred <- compute_pred(list(rbind(10 - 0:4, 11 - 0:4)), 0:4)
+  full_exceedance <- suppressWarnings(exceedance(pred, 1, estimate = "ecx"))
+  selected <- suppressWarnings(exceedance(
+    pred,
+    1,
+    estimate = "ecx",
+    direction = "decreasing"
+  ))
+  expect_identical(
+    selected,
+    full_exceedance[full_exceedance$direction == "decreasing", , drop = FALSE]
+  )
+  full_nsec <- suppressWarnings(exceedance(pred, 1, estimate = "nsec"))
+  selected_nsec <- suppressWarnings(exceedance(
+    pred,
+    1,
+    estimate = "nsec",
+    direction = "increasing"
+  ))
+  expect_identical(
+    selected_nsec,
+    full_nsec[full_nsec$direction == "increasing", , drop = FALSE]
+  )
+
+  fit <- drc::drm(
+    DryMatter ~ Dose,
+    curveid = Herbicide,
+    data = drc::S.alba,
+    fct = drc::LL.4()
+  )
+  result <- suppressWarnings(ecx(
+    fit,
+    group_var = "Herbicide",
+    direction = "decreasing",
+    n_boot = 12,
+    seed = 42,
+    draws = TRUE
+  ))
+  groups <- unique(as.character(result$group))[1:2]
+  contrast <- group_contrast(result, groups = groups)
+  expect_true(all(contrast$direction == "decreasing"))
+  fit_contrast <- suppressWarnings(group_contrast(
+    fit,
+    groups = groups,
+    group_var = "Herbicide",
+    direction = "decreasing",
+    n_boot = 12,
+    seed = 42
+  ))
+  expect_identical(fit_contrast, contrast)
+})
+
 test_that("outputs ecx value", {
   output <- suppressWarnings(ecx(brms_model_1, x_var = "x", resolution = 1000))
   settings <- pillar::tbl_sum(output)[["Settings"]]

@@ -67,6 +67,11 @@ the data range also warns.}
 \item{draws}{A flag. If \code{TRUE}, a \code{draws} list column holds the
 per-realisation values of each row.}
 
+\item{direction}{One or both of \code{"decreasing"} and \code{"increasing"}.
+Both are returned by default. A single value returns only that
+direction's rows. Rows are ordered decreasing then increasing, regardless
+of the order supplied.}
+
 \item{prob_vals}{A numeric vector of the central, lower and upper quantiles
 to summarise the realisations by, in that order.}
 
@@ -79,7 +84,8 @@ decreasing.}
 error. Use \code{draws}.}
 
 \item{hormesis_def, horme}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Both
-directions are now always estimated, so these are ignored.}
+directions are estimated by default; use \code{direction} to select one.
+These arguments are ignored.}
 
 \item{by_group}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Supplying \code{group_var}
 gives one estimate per level.}

@@ -66,14 +66,15 @@ For each curve, `nsec()` does three things.
    control concentration (by default the lowest concentration in the data,
    where the grid starts).
 2. For each realisation, it finds the first concentration at which that
-   realisation crosses the reference in each direction, using linear
-   interpolation between grid points.
+   realisation crosses the reference in the requested direction or directions,
+   using linear interpolation between grid points.
 3. It summarises the crossings by the quantiles in `prob_vals` (by default the
    median and the 2.5 and 97.5 per cent quantiles).
 
-Both directions are sought on each call and returned as one row per direction,
-identified by the `direction` column, and a direction in which no realisation
-crosses is returned with `NA` estimates.
+By default, both directions are sought and returned as one row per direction,
+identified by the `direction` column. The `direction` argument selects one or
+both; a requested direction in which no realisation crosses is returned with
+`NA` estimates.
 
 The reference is a quantile of the control realisations, so it is defined only
 across realisations, and all realisations of a curve are measured against the

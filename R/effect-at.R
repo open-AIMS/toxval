@@ -65,7 +65,8 @@
 #'   `n_boot` and `seed` for frequentist fits.
 #'
 #' @return A `toxval` tibble with rows ordered by curve, type,
-#'   concentration in the supplied order, then direction. Its columns are:
+#'   concentration in the supplied order, then requested direction. Its
+#'   columns are:
 #'
 #'   - `metric`: `"effect_at"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
@@ -93,6 +94,7 @@
 #' \donttest{
 #' fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
 #' effect_at(fit, x = c(1, 5, 10), seed = 42)
+#' effect_at(fit, x = 5, direction = "decreasing", seed = 42)
 #' }
 #' @export
 effect_at <- function(
@@ -100,6 +102,7 @@ effect_at <- function(
   x,
   ...,
   type = "absolute",
+  direction = c("decreasing", "increasing"),
   x_var = NULL,
   group_var = NULL,
   pool = "none",
@@ -110,6 +113,7 @@ effect_at <- function(
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975)
 ) {
+  direction <- chk_direction(direction)
   supplied <- c(
     x_var = !missing(x_var),
     group_var = !missing(group_var),
@@ -297,7 +301,7 @@ effect_at <- function(
   state <- new.env(parent = emptyenv())
   state$interpolated <- FALSE
   state$no_overlap <- FALSE
-  rows <- effect_raw_rows(pred, exact, x, type, state)
+  rows <- effect_raw_rows(pred, exact, x, type, direction, state)
   rows$pool <- pool
   if (pool == "mixture" || !is.null(pred$meta$population_group)) {
     rows <- effect_pool_rows(rows, pred, pool, state)
@@ -399,7 +403,7 @@ effect_sources <- function(pred, exact) {
 
 #' Build effect vectors once per curve and type
 #' @noRd
-effect_raw_rows <- function(pred, exact, x, type, state) {
+effect_raw_rows <- function(pred, exact, x, type, direction, state) {
   sources <- effect_sources(pred, exact)
   rows <- lapply(seq_along(sources), function(source_index) {
     source <- sources[[source_index]]
@@ -434,7 +438,8 @@ effect_raw_rows <- function(pred, exact, x, type, state) {
       if (one_type == "relative") {
         warn_models_without_asymptote(
           asymptote,
-          curve_draw_model(p$meta, i)
+          curve_draw_model(p$meta, i),
+          direction
         )
       }
       span_curve <- if (one_type == "range") range_curve else curve
@@ -455,10 +460,10 @@ effect_raw_rows <- function(pred, exact, x, type, state) {
       by_x <- lapply(seq_along(x), function(j) {
         at <- x[j]
         response <- responses[[j]]
-        by_direction <- lapply(directions(), function(direction) {
-          denominator <- span[[direction]]
+        by_direction <- lapply(direction, function(one_direction) {
+          denominator <- span[[one_direction]]
           denominator[!is.finite(denominator)] <- NA_real_
-          value <- if (direction == "decreasing") {
+          value <- if (one_direction == "decreasing") {
             (control - response) / denominator
           } else {
             (response - control) / denominator
@@ -468,9 +473,9 @@ effect_raw_rows <- function(pred, exact, x, type, state) {
           # `ecx()` censors a zero span only under "range"; elsewhere it
           # excludes the realisation.
           zero_span <- one_type == "range" &
-            is.finite(extent[[direction]]) &
-            abs(extent[[direction]]) <= tolerance &
-            no_change[[direction]] &
+            is.finite(extent[[one_direction]]) &
+            abs(extent[[one_direction]]) <= tolerance &
+            no_change[[one_direction]] &
             is.finite(control) &
             is.finite(response) &
             at <= original_upper
@@ -479,7 +484,7 @@ effect_raw_rows <- function(pred, exact, x, type, state) {
           dplyr::bind_cols(
             source$key,
             tibble::tibble(
-              direction = direction,
+              direction = one_direction,
               type = one_type,
               x = at,
               .x_index = j,
@@ -487,7 +492,7 @@ effect_raw_rows <- function(pred, exact, x, type, state) {
               .lower = min(grid),
               .upper = max(grid),
               control = list(control),
-              asymptote = list(asymptote[[direction]]),
+              asymptote = list(asymptote[[one_direction]]),
               draws = list(value),
               censored_draw = list(zero_span)
             )
