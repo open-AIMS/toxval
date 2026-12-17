@@ -58,6 +58,11 @@ them (class `bayesmanecfit`). The example is the ametryn series of
 equations. The single fit is one equation taken from this set (`ecx4param`).
 We also fitted `nechorme` to lettuce shoot biomass distributed with `bayesnec`
 to compare the packages on a hormetic curve.
+For a model set, `nec()` gives the model-averaged N(S)EC. For each realisation,
+we use the selected equation's threshold parameter where its curve stays at
+its own control up to that parameter. Otherwise we use that curve's NSEC,
+measured against the same control. Where an equation has no threshold, we use
+its NSEC.
 Because `bayesnec` computes the ECx and the NSEC itself, we also compare the
 estimates with those returned by its own `ecx()`, `nsec()` and `nec()`, and
 identify the settings under which the two packages give the same values. The
@@ -174,7 +179,7 @@ that include a `nec` parameter (`r nec_names`) have a combined weight of
 of concentrations in the data. For a `bayesmanecfit` the realisations are the
 draws that `bayesnec` keeps from each equation in proportion to its weight, and
 these are also the draws used by the estimates and plots of `bayesnec`. We make
-the prediction once and pass it to both `ecx()` and `nsec()`, so that the
+the prediction once and pass it to `ecx()`, `nsec()` and `nec()`, so that the
 curves are not evaluated again for each call.
 
 ```{r}
@@ -568,8 +573,8 @@ model set, take the NSEC reference of each equation from identical control
 draws.
 
 The table below gives the summaries a user of each package would see: the
-model-averaged EC10, EC50 and NSEC of the set, and the NSEC and relative EC10
-of `ecx4param`, from `bayesnec::ecx()` and `bayesnec::nsec()` and from toxval,
+model-averaged EC10, EC50, NSEC and N(S)EC of the set, and the NSEC and relative EC10
+of `ecx4param`, from the corresponding functions in `bayesnec` and toxval,
 each at its defaults. For the relative EC10, `bayesnec::ecx(type = "relative")`
 measures the decline to the same fitted asymptote as toxval.
 
@@ -587,6 +592,10 @@ rows <- list(
   `NSEC, model set` = list(
     bn = bayesnec::nsec(ametryn_set),
     tv = m_nsec
+  ),
+  `N(S)EC, model set` = list(
+    bn = suppressMessages(bayesnec::nec(ametryn_set)),
+    tv = nec(pred_set)
   ),
   `NSEC, ecx4param` = list(
     bn = bayesnec::nsec(ametryn_single),
@@ -629,6 +638,15 @@ stopifnot(
 )
 ```
 
+The model-set N(S)EC uses the threshold parameter for
+`r sum(pred_set$meta$draw_model %in% nec_models)` of the `r n_set`
+realisations (`nec_share` =
+`r fmt(rows[["N(S)EC, model set"]]$tv$nec_share, digits = 2)`). These
+realisations come from `r nec_names`; the others use their component NSECs.
+Replacing those threshold realisations' NSECs with their parameters lowers the
+upper interval limit from `r fmt(m_nsec$conf.high)` µg/L for the model-set NSEC
+to `r fmt(rows[["N(S)EC, model set"]]$tv$conf.high)` µg/L for the N(S)EC.
+
 The medians and intervals from `bayesnec` agree with those from toxval, as
 expected from the realisation-by-realisation comparison. In this `ecx4param`
 fit, both packages assign `r length(at_control)` realisations to the control
@@ -639,80 +657,90 @@ realisation with a later decreasing crossing takes that crossing instead.
 ```{r}
 #| label: nec-values
 #| include: false
-# the N(S)EC realisations nec() mixes, stacked in the order of names(mod_fits),
-# which is the order of `draw_model`
-nec_summary <- suppressMessages(as.numeric(bayesnec::nec(ametryn_set)))
-nec_draws <- suppressMessages(as.numeric(
+# Both packages select the stored draw index in model order.
+nec_summary <- as.numeric(rows[["N(S)EC, model set"]]$bn)
+tox_nec <- nec(pred_set, draws = TRUE)
+nec_draws <- as.numeric(suppressMessages(
   bayesnec::nec(ametryn_set, posterior = TRUE)
 ))
 draw_model <- pred_set$meta$draw_model
-# the nec parameter of each equation that has one, as bayesnec::nec() returns it
-# for that equation pulled out of the set, ordered as Q50, Q2.5, Q97.5
-nec_param <- vapply(
-  nec_models,
-  function(m) {
-    one <- suppressMessages(bayesnec::pull_out(ametryn_set, model = m))
-    suppressMessages(as.numeric(bayesnec::nec(one)))
-  },
-  numeric(3)
-)
-# nec_draws and the toxval realisations share the order of draw_model, so they
-# compare realisation by realisation
 at_nec <- draw_model %in% nec_models
-nsec_tv_draws <- pairs[["NSEC, model set"]]$tv
-n_nec_below <- sum(nec_draws[at_nec] < nsec_tv_draws[at_nec])
+tox_draws <- tox_nec$draws[[1]]$value.draw
+draw_difference <- abs(tox_draws - nec_draws)
+draw_difference[is.infinite(tox_draws) & is.infinite(nec_draws)] <- 0
+largest_nec_difference <- max(draw_difference, na.rm = TRUE)
+summary_difference <- abs(c(
+  tox_nec$estimate, tox_nec$conf.low, tox_nec$conf.high
+) - nec_summary)
+stored_resolution <- bayesnec:::stored_resolution(ametryn_set)
+stored_nec <- nec(
+  toxval_predict(ametryn_set, resolution = stored_resolution), draws = TRUE
+)
+stored_difference <- max(abs(
+  stored_nec$draws[[1]]$value.draw - nec_draws
+))
 stopifnot(
   identical(ametryn_set$success_models, names(ametryn_set$mod_fits)),
   length(nec_draws) == n_set,
-  all(abs(nec_summary[1:2] - c(m_nsec$estimate, m_nsec$conf.low)) < 0.001),
-  nec_summary[3] < m_nsec$conf.high
+  identical(draw_model, rep(names(ametryn_set$w_draw_index),
+                            lengths(ametryn_set$w_draw_index))),
+  sum(at_nec) == sum(!is.na(pred_set$threshold[[1]])),
+  tox_nec$nec_share * n_set == sum(at_nec),
+  largest_nec_difference < 0.001,
+  max(summary_difference) < 0.001,
+  stored_difference < .Machine$double.eps
 )
 ```
 
-`bayesnec` also exports `nec()`, which returns a different quantity, the
-N(S)EC. For the realisations of the equations that include a `nec` parameter
-(`r nec_names`), it returns that parameter (medians of
-`r paste(fmt(nec_param[1, ]), collapse = " and ")` µg/L), and for the other
-equations it returns the NSEC computed by `bnec()` when the set was fitted.
-toxval does not return the `nec` parameter. Instead, it computes an NSEC from
-the curve for every realisation. The model-set N(S)EC from `bayesnec::nec()` is
-`r est_bn(nec_summary)` µg/L, compared with an NSEC of `r est(m_nsec)` µg/L from
-toxval (@fig-comparison). In `r n_nec_below` of the `r sum(at_nec)`
-realisations of `r nec_names`, the `nec` parameter is below the NSEC that toxval
-computes from the same curve, so the upper limit of the N(S)EC is
-`r fmt(m_nsec$conf.high - nec_summary[3])` µg/L lower than that of the NSEC.
-The medians and lower limits differ by less than 0.001 µg/L.
+For the ametryn model set, we also compared the N(S)EC from `nec()` with
+`bayesnec::nec()` at their defaults, using the same selected posterior draws
+from each equation (`r sum(at_nec)` of `r n_set` from `r nec_names`). toxval gave
+`r est(tox_nec)` µg/L and `bayesnec` gave `r est_bn(nec_summary)` µg/L
+(Figure [-@fig-comparison]C). The largest difference between matched
+realisations was `r fmt(largest_nec_difference, digits = 1, format = "e")`
+µg/L, and the largest difference between their three summary values was
+`r fmt(max(summary_difference), digits = 1, format = "e")` µg/L. The
+smooth-equation NSECs in the stored `bayesnec` posterior were evaluated on a
+grid of `r stored_resolution` points, whereas toxval defaults to
+`r pred_set$meta$resolution`. At the stored resolution, the matched N(S)EC
+realisations agree to numerical precision (maximum difference
+`r fmt(stored_difference, digits = 1, format = "e")` µg/L).
 
 ```{r}
 #| label: fig-comparison
 #| echo: false
-#| fig-cap: "Four of the five rows of the table, all but the relative EC10, each on the curve it is computed from: the model-averaged curve for the first three panels and `ecx4param` for the last. Grey points: the ametryn series. Black line and grey band: the posterior median and 95 per cent credible band. Solid vertical lines mark each median and dashed lines of the same colour its 95 per cent credible interval: toxval in the colour of the estimate (dark blue EC10, light blue EC50, vermillion NSEC), which is also `bayesnec`; and, for the model-set NSEC, the N(S)EC from `bayesnec::nec()` (green). Concentration is on a log scale, over a range chosen for each panel."
+#| fig-cap: "Four of the six rows of the table, all but the model-set NSEC and relative EC10. Panels A–C use the model-averaged curve and panel D uses `ecx4param`. Grey points show the ametryn series; the black line and grey band show the posterior median and 95 per cent credible band. Solid vertical lines mark estimate medians and dashed lines mark their 95 per cent credible intervals. Panel C compares the N(S)EC from toxval (purple) and `bayesnec` (green); the estimates nearly coincide. Concentration is on a log scale, over a range chosen for each panel."
 #| fig-height: 7.5
 layout(matrix(c(1, 2, 3, 4, 5, 5), 3, byrow = TRUE), heights = c(1, 1, 0.3))
 op <- par(mar = c(4, 4, 2, 0.5), cex = 0.8)
 panels <- list(
   list(row = "EC10, model set", pred = pred_set, xlim = c(0.1, 1)),
   list(row = "EC50, model set", pred = pred_set, xlim = c(0.5, 3)),
-  list(row = "NSEC, model set", pred = pred_set, xlim = c(0.1, 1)),
+  list(row = "N(S)EC, model set", pred = pred_set, xlim = c(0.1, 1)),
   list(row = "NSEC, ecx4param", pred = pred_single, xlim = c(0.1, 1))
 )
-for (p in panels) {
+for (i in seq_along(panels)) {
+  p <- panels[[i]]
   tv <- rows[[p$row]]$tv
-  plot(p$pred, estimates = tv, data = plot_data, interval = "lines",
+  plot(p$pred, estimates = if (p$row == "N(S)EC, model set") NULL else tv,
+       data = plot_data, interval = "lines",
        reference = "none", legend = "none", log = "x", xlim = p$xlim,
        xlab = "Concentration (µg/L)",
-       ylab = "Maximum effective quantum yield", ylim = c(0, 0.75), main = p$row)
-  if (p$row == "NSEC, model set") {
-    abline(v = nec_summary[2:3], col = "#009E73", lty = 2)
-    abline(v = nec_summary[1], col = "#009E73", lwd = 2)
+       ylab = "Maximum effective quantum yield", ylim = c(0, 0.75),
+       main = paste0(LETTERS[i], ". ", p$row))
+  if (p$row == "N(S)EC, model set") {
+    abline(v = c(tv$conf.low, tv$conf.high), col = "#CC79A7", lty = 2, lwd = 3)
+    abline(v = tv$estimate, col = "#CC79A7", lwd = 4)
+    abline(v = nec_summary[2:3], col = "#009E73", lty = 2, lwd = 1.5)
+    abline(v = nec_summary[1], col = "#009E73", lwd = 1.5)
   }
 }
 par(mar = c(0, 0, 0, 0))
 plot.new()
 legend("center", c("EC10, toxval", "EC50, toxval", "NSEC, toxval",
-                   "N(S)EC, bayesnec::nec()", "95 per cent interval"),
-       col = c("#0072B2", "#56B4E9", "#D55E00", "#009E73", "black"),
-       lty = c(1, 1, 1, 1, 2), lwd = 2, ncol = 2, bty = "n", cex = 0.8)
+                   "N(S)EC, toxval", "N(S)EC, bayesnec", "95 per cent interval"),
+       col = c("#0072B2", "#56B4E9", "#D55E00", "#CC79A7", "#009E73", "black"),
+       lty = c(1, 1, 1, 1, 1, 2), lwd = 2, ncol = 2, bty = "n", cex = 0.8)
 par(op)
 ```
 

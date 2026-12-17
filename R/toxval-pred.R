@@ -167,7 +167,10 @@
 #'   lists may include fields defined by another package. See Metadata.
 #' @param threshold An unnamed list of numeric vectors of per-realisation
 #'   values of the `nec` parameter of a threshold `brmsfit` or `bayesnecfit`,
-#'   or the `e` parameter of a `drc` NEC fit. Each element aligns with one
+#'   or the `e` parameter of a `drc` NEC fit. In a model set, `NA` marks a
+#'   realisation from an equation without a threshold; `NaN` marks a `drc` NEC
+#'   parameter whose position could not be identified, which [nec()] refuses.
+#'   Each element aligns with one
 #'   curve in `keys` order, and each value aligns with the same numbered draw
 #'   or bootstrap replicate in that curve. `NULL` means the fit has no
 #'   threshold parameter. The parameter is not necessarily a no-effect
@@ -1282,7 +1285,18 @@ print.toxval_pred <- function(x, ...) {
   cat("  curves:       ", print_curves(x$keys, meta), "\n", sep = "")
   cat(
     "  threshold:    ",
-    if (is.null(x$threshold)) "none" else "present",
+    if (
+      is.null(x$threshold) ||
+        all(vapply(
+          x$threshold,
+          function(value) all(is.na(value) & !is.nan(value)),
+          logical(1)
+        ))
+    ) {
+      "none"
+    } else {
+      "present"
+    },
     "\n",
     sep = ""
   )

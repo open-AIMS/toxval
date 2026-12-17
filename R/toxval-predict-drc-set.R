@@ -8,6 +8,8 @@
 #'   allocated realisations remains in `meta$model_weights`.
 #'   `meta$draw_model` identifies the source of each realisation. A single
 #'   seeded RNG stream gives reproducible independent draws across fits.
+#'   An NEC fit whose threshold parameter cannot be identified has `NaN` in
+#'   its aligned threshold entries; [nec()] refuses that set.
 #'   `nsec()` defaults to `anchor = "model"` for this input; explicit
 #'   `anchor = "component"` uses `n_boot` bootstrap controls from each fit.
 #'   `type = "relative"` requires an asymptote from every fit. Functions
@@ -203,6 +205,24 @@ toxval_predict.list <- function(
   curves <- lapply(seq_len(nrow(keys)), function(i) {
     do.call(rbind, lapply(components, function(x) x$curves[[i]]))
   })
+  threshold <- lapply(seq_len(nrow(keys)), function(i) {
+    unlist(
+      lapply(seq_along(components), function(j) {
+        component <- components[[j]]
+        if (is.null(component$threshold[[i]])) {
+          missing <- if (inherits(object[[drawn_names[[j]]]]$fct, "NEC")) {
+            NaN
+          } else {
+            NA_real_
+          }
+          rep(missing, nrow(component$curves[[i]]))
+        } else {
+          component$threshold[[i]]
+        }
+      }),
+      use.names = FALSE
+    )
+  })
   asymptote <- if (has_asymptote) {
     lapply(seq_len(nrow(keys)), function(i) {
       lapply(directions(), function(direction) {
@@ -242,6 +262,7 @@ toxval_predict.list <- function(
     curves = curves,
     keys = keys,
     x_vec = unmark_prediction_grid(x_vec),
+    threshold = threshold,
     asymptote = asymptote,
     meta = meta
   )
