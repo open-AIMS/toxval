@@ -145,12 +145,12 @@ gives the pull request that merged each finished item into `predev`.
 | 22 | #147 | `nsec()` on a `bayesnec` fit uses the `sig_val` recorded when the fit was made, as `bayesnec::nsec()` does; 0.01 stays the default for a fit with no record and for other classes, and a value given in the call overrides both | 15, 21 | merged, #160 |
 | 23 | none | nothing in the package; the local comparison of grouped, joint and hurdle `bayesnec` fits applies one tolerance to every setting, including the three it now exempts | | merged, #161 |
 | 24 | #106 | the bootstrap of a `drc` NEC fit draws `b` and `e` on the log scale, so that every realisation is an NEC curve with a finite control | 20 | merged, #162 |
-| 25 | #130 | `ecx()`, `nsec()` and `effect_at()` take `direction = "decreasing"` or `"increasing"` to return one direction; the default returns both, as before | | in progress |
-| 26 | #25 | `nec()` gives the NEC of a single `brms`, `drc` NEC or `bayesnec` threshold fit, and `toxval_predict()` fills the threshold slot of the prediction | | in progress |
-| 27 | #130 | `summary()` of a prediction gives quantiles of its curves at each concentration, one row per concentration and curve | | |
-| 28 | #130 | `plot()` and `autoplot()` of a prediction can draw chosen realisations, a zero control at a chosen position on a log axis, and labels on the NSEC references | | |
-| 29 | #130 | `new_toxval_pred()` works out the fields that follow from the grid and the curves, and becomes a function for users | | |
-| 30 | #25 | `nec()` on a `bayesnec` model set or a set of `drc` fits gives the model-averaged N(S)EC, under `anchor = "component"` only; the `bayesnec` case study compares the two N(S)ECs | 26 | |
+| 25 | #130 | `ecx()`, `nsec()` and `effect_at()` take `direction = "decreasing"` or `"increasing"` to return one direction; the default returns both, as before | | #167, waits for RF |
+| 26 | #25 | `nec()` gives the NEC of a single `brms`, `drc` NEC or `bayesnec` threshold fit, and `toxval_predict()` fills the threshold slot of the prediction | | #168, waits for RF |
+| 27 | #130 | `summary()` of a prediction gives quantiles of its curves at each concentration, one row per concentration and curve | | #166, waits for RF |
+| 28 | #130 | `plot()` and `autoplot()` of a prediction can draw chosen realisations, a zero control at a chosen position on a log axis, and labels on the NSEC references | | #170, waits for RF |
+| 29 | #130 | `new_toxval_pred()` works out the fields that follow from the grid and the curves, and becomes a function for users | | #169, waits for RF |
+| 30 | #25 | `nec()` on a `bayesnec` model set or a set of `drc` fits gives the model-averaged N(S)EC, under `anchor = "component"` only; the `bayesnec` case study compares the two N(S)ECs | 26 | ready, opens when #168 merges |
 | 31 | #130 | the vignettes and case studies use items 25 and 27 to 29 in place of their own helpers | 25, 27–29 | |
 
 ## Work added during the run
