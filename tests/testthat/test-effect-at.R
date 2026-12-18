@@ -13,7 +13,14 @@ test_that("effect_at direction keeps default rows and their draws across fit cla
     list(object = glm_fit, x = 5, x_var = "conc", n_boot = 4, seed = 42),
     list(object = bnec_model_1, x = 1),
     list(object = bayesnec_group_unequal, x = 1, pool = "mixture"),
-    list(object = bayesnec_hurdle_log, x = 1)
+    list(object = bayesnec_hurdle_log, x = 1),
+    list(
+      object = brms_observed_plate,
+      x = 1,
+      x_var = "x",
+      group_var = "treatment"
+    ),
+    list(object = bayesnec_group_plates, x = 1, pool = "mixture")
   )
   for (i in seq_along(cases)) {
     args <- c(cases[[i]], list(resolution = 12, draws = TRUE))

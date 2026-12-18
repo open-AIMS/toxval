@@ -50,8 +50,9 @@ supplied. \code{"direct"} must be supplied alone. See Details.}
 
 \item{direction}{One or both of \code{"decreasing"} and \code{"increasing"}.
 Both are returned by default. A single value returns only that
-direction's rows. Rows are ordered decreasing then increasing, regardless
-of the order supplied.}
+direction's rows, which equal the matching rows of the default, since
+both directions are estimated in every call. Rows are ordered decreasing
+then increasing, regardless of the order supplied.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the
@@ -124,7 +125,7 @@ decreasing.}
 error. Use \code{draws}.}
 
 \item{hormesis_def, horme}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Both
-directions are estimated by default; use \code{direction} to select one.
+directions are returned by default; use \code{direction} to select one.
 These arguments are ignored.}
 
 \item{by_group}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Supplying \code{group_var}
@@ -208,8 +209,9 @@ onto their overlap.
 It estimates the ECx of the average curve. Each method uses the original
 grid for a \code{"range"} span and searches to \code{extrapolate} when supplied.
 
-Each realisation is searched for the requested direction or directions.
-A direction in which no realisation crosses is returned with \code{NA} estimates.
+Each realisation is searched for both a decreasing and an increasing
+crossing. Each direction named in \code{direction} is a row of the result, and a
+direction in which no realisation crosses is returned with \code{NA} estimates.
 
 \code{type} names what \code{proportion} is taken of, from the control, the predicted
 response at the control concentration, by default the control recorded at

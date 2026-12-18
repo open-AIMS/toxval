@@ -40,8 +40,9 @@
 #' It estimates the ECx of the average curve. Each method uses the original
 #' grid for a `"range"` span and searches to `extrapolate` when supplied.
 #'
-#' Each realisation is searched for the requested direction or directions.
-#' A direction in which no realisation crosses is returned with `NA` estimates.
+#' Each realisation is searched for both a decreasing and an increasing
+#' crossing. Each direction named in `direction` is a row of the result, and a
+#' direction in which no realisation crosses is returned with `NA` estimates.
 #'
 #' `type` names what `proportion` is taken of, from the control, the predicted
 #' response at the control concentration, by default the control recorded at
@@ -281,14 +282,14 @@ ecx <- function(
     lifecycle::deprecate_warn(
       "2.0.0",
       "ecx(hormesis_def)",
-      details = "Both directions are estimated by default; use `direction` to select one. The argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(horme)) {
     lifecycle::deprecate_warn(
       "2.0.0",
       "ecx(horme)",
-      details = "Both directions are estimated by default; use `direction` to select one. The argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(by_group)) {
@@ -433,6 +434,10 @@ ecx <- function(
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)
   }
   rows <- mark_mean_curve_lower(rows, pred, xform)
+  # Remove the other direction after `full_bnec_group_rows()`, which matches
+  # rows by position, and before the summary, whose warnings must concern only
+  # the returned rows.
+  rows <- rows[rows$direction %in% direction, ]
   summarise_metric(
     rows,
     pred,

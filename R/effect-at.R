@@ -322,6 +322,9 @@ effect_at <- function(
       call. = FALSE
     )
   }
+  # Remove the other direction before the summary, whose warnings must concern
+  # only the returned rows.
+  rows <- rows[rows$direction %in% direction, ]
   effect_summarise_rows(rows, pred, prob_vals, draws)
 }
 
@@ -402,6 +405,9 @@ effect_sources <- function(pred, exact) {
 }
 
 #' Build effect vectors once per curve and type
+#'
+#' Rows are built for both directions; `direction` limits only the asymptote
+#' warning.
 #' @noRd
 effect_raw_rows <- function(pred, exact, x, type, direction, state) {
   sources <- effect_sources(pred, exact)
@@ -460,10 +466,10 @@ effect_raw_rows <- function(pred, exact, x, type, direction, state) {
       by_x <- lapply(seq_along(x), function(j) {
         at <- x[j]
         response <- responses[[j]]
-        by_direction <- lapply(direction, function(one_direction) {
-          denominator <- span[[one_direction]]
+        by_direction <- lapply(directions(), function(direction) {
+          denominator <- span[[direction]]
           denominator[!is.finite(denominator)] <- NA_real_
-          value <- if (one_direction == "decreasing") {
+          value <- if (direction == "decreasing") {
             (control - response) / denominator
           } else {
             (response - control) / denominator
@@ -473,9 +479,9 @@ effect_raw_rows <- function(pred, exact, x, type, direction, state) {
           # `ecx()` censors a zero span only under "range"; elsewhere it
           # excludes the realisation.
           zero_span <- one_type == "range" &
-            is.finite(extent[[one_direction]]) &
-            abs(extent[[one_direction]]) <= tolerance &
-            no_change[[one_direction]] &
+            is.finite(extent[[direction]]) &
+            abs(extent[[direction]]) <= tolerance &
+            no_change[[direction]] &
             is.finite(control) &
             is.finite(response) &
             at <= original_upper
@@ -484,7 +490,7 @@ effect_raw_rows <- function(pred, exact, x, type, direction, state) {
           dplyr::bind_cols(
             source$key,
             tibble::tibble(
-              direction = one_direction,
+              direction = direction,
               type = one_type,
               x = at,
               .x_index = j,
@@ -492,7 +498,7 @@ effect_raw_rows <- function(pred, exact, x, type, direction, state) {
               .lower = min(grid),
               .upper = max(grid),
               control = list(control),
-              asymptote = list(asymptote[[one_direction]]),
+              asymptote = list(asymptote[[direction]]),
               draws = list(value),
               censored_draw = list(zero_span)
             )

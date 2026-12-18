@@ -2,7 +2,8 @@
 #'
 #' For each realisation the reference is built from that realisation's own
 #' control, the predicted response at the first value of `x_vec`. Each
-#' direction is sought against its own reference.
+#' direction is sought against its own reference, and every curve is searched
+#' for both a decreasing and an increasing crossing.
 #'
 #' | `type` | decreasing | increasing |
 #' |---|---|---|
@@ -28,7 +29,8 @@
 #'   `"relative_deviation"`, `"relative"`, `"range"` and `"direct"`.
 #'   `"direct"` must be supplied alone.
 #' @param reference The response value under `direct`, and `NULL` otherwise.
-#' @param direction The directions to calculate, in result order.
+#' @param direction The directions whose undefined asymptotes warn under
+#'   `relative`. Rows are returned for both directions.
 #'
 #' @return A tibble with one row per curve, type, proportion and direction: the
 #'   columns of `keys`, `direction`, `proportion` (`NA` under `direct`), `type`,
@@ -119,25 +121,25 @@ compute_ecx <- function(
           asymptote,
           control = control
         )
-        draws <- lapply(direction, function(one_direction) {
+        draws <- lapply(directions(), function(direction) {
           crossings_by_row(
             curve,
             grid,
-            references[[one_direction]],
-            one_direction
+            references[[direction]],
+            direction
           )
         })
 
         dplyr::bind_cols(
-          keys_by_direction(pred$keys, i, direction),
+          keys_by_direction(pred$keys, i),
           dplyr::tibble(
-            direction = direction,
+            direction = directions(),
             proportion = p,
             type = one_type,
-            control = rep(list(control), length(direction)),
-            reference = unname(references[direction]),
-            asymptote = unname(asymptote[direction]),
-            no_span = unname(no_span[direction]),
+            control = list(control, control),
+            reference = unname(references[directions()]),
+            asymptote = unname(asymptote[directions()]),
+            no_span = unname(no_span[directions()]),
             draws = unname(draws)
           )
         )
@@ -175,7 +177,8 @@ compute_ecx <- function(
 #'   quantile of its own control: over every draw of its fit, from
 #'   `meta$model_control`, or over its realisations in the average where that
 #'   is absent. Without `meta$draw_model` the two coincide.
-#' @param direction The directions to calculate, in result order.
+#' @param direction The directions whose undefined asymptotes warn under
+#'   `relative`. Rows are returned for both directions.
 #'
 #' @return A tibble with one row per curve, type and direction: the columns of
 #'   `keys`, `direction`, `sig_val`, `type`, `anchor`, `reference` (a list
@@ -235,23 +238,19 @@ compute_nsec <- function(
         pred$meta$model_control[[i]]
       )
     }
-    draws <- lapply(direction, function(one_direction) {
+    draws <- lapply(directions(), function(direction) {
       crossings_by_row(
         curve,
         grid,
-        reference_by_row[[one_direction]],
-        one_direction
+        reference_by_row[[direction]],
+        direction
       )
     })
-    first_change_away <- lapply(direction, function(one_direction) {
-      first_change_away_by_row(curve, one_direction)
+    first_change_away <- lapply(directions(), function(direction) {
+      first_change_away_by_row(curve, direction)
     })
-    on_no_effect_side <- lapply(direction, function(one_direction) {
-      on_no_effect_side_by_row(
-        curve,
-        reference_by_row[[one_direction]],
-        one_direction
-      )
+    on_no_effect_side <- lapply(directions(), function(direction) {
+      on_no_effect_side_by_row(curve, reference_by_row[[direction]], direction)
     })
     if (by_component) {
       reference <- reference_by_row
@@ -275,19 +274,19 @@ compute_nsec <- function(
         control = control
       )
       dplyr::bind_cols(
-        keys_by_direction(pred$keys, i, direction),
+        keys_by_direction(pred$keys, i),
         dplyr::tibble(
-          direction = direction,
+          direction = directions(),
           sig_val = curve_sig_val,
           type = one_type,
           anchor = anchor,
-          reference = unname(reference[direction]),
-          control = rep(list(control), length(direction)),
-          asymptote = unname(asymptote[direction]),
+          reference = unname(reference[directions()]),
+          control = list(control, control),
+          asymptote = unname(asymptote[directions()]),
           first_change_away = first_change_away,
           on_no_effect_side = on_no_effect_side,
           draws = unname(draws),
-          ecnsec = unname(ecnsec[direction])
+          ecnsec = unname(ecnsec[directions()])
         )
       )
     })
@@ -361,7 +360,7 @@ defer_relative_warning <- function(object) {
 #' Their realisations have no span under `relative` and are excluded, so the
 #' other models are averaged. A direction in which no model has an asymptote
 #' has `excluded = 1` in the summary; whether it warns depends on the other
-#' direction.
+#' returned direction.
 #'
 #' @param asymptote The asymptotes of the curve, from `curve_asymptote()`.
 #' @param draw_model The model of each realisation, or `NULL`.
@@ -482,11 +481,10 @@ chk_direction <- function(direction) {
 }
 
 #' The row of `keys` for curve `i`, once per direction
-#' @param direction The directions to replicate the key for.
 #'
 #' @noRd
-keys_by_direction <- function(keys, i, direction = directions()) {
-  rows <- rep(i, length(direction))
+keys_by_direction <- function(keys, i) {
+  rows <- rep(i, length(directions()))
   dplyr::slice(dplyr::as_tibble(keys), rows)
 }
 

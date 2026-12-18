@@ -69,8 +69,9 @@ component references across realisations, as \code{control} does.}
 
 \item{direction}{One or both of \code{"decreasing"} and \code{"increasing"}.
 Both are returned by default. A single value returns only that
-direction's rows. Rows are ordered decreasing then increasing, regardless
-of the order supplied.}
+direction's rows, which equal the matching rows of the default, since
+both directions are estimated in every call. Rows are ordered decreasing
+then increasing, regardless of the order supplied.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the
@@ -140,7 +141,7 @@ decreasing.}
 error. Use \code{draws}.}
 
 \item{hormesis_def, horme}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Both
-directions are estimated by default; use \code{direction} to select one.
+directions are returned by default; use \code{direction} to select one.
 These arguments are ignored.}
 
 \item{by_group}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Supplying \code{group_var}
@@ -252,8 +253,9 @@ present, and otherwise the lowest concentration in the data; see
 \code{\link[=toxval_predict]{toxval_predict()}}),
 and for the increasing direction the \code{1 - sig_val} quantile. The NSEC is
 found for each realisation against that reference, and the realisations are
-summarised by \code{prob_vals}. Only the requested directions are searched.
-A direction in which no realisation crosses is returned with \code{NA} estimates.
+summarised by \code{prob_vals}. Both directions are searched, and \code{direction}
+selects the rows returned. A direction in which no realisation crosses is
+returned with \code{NA} estimates.
 
 By construction, about \code{sig_val} of the realisations have a control already
 past the reference. These are placed at the control concentration, unless

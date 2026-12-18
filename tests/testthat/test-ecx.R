@@ -15,7 +15,9 @@ test_that("ecx direction keeps default rows and their draws across fit classes",
     list(object = bnec_model_1),
     list(object = bayesnec_group_unequal, pool = "mixture"),
     list(object = bayesnec_joint_shifted),
-    list(object = bayesnec_hurdle_log)
+    list(object = bayesnec_hurdle_log),
+    list(object = brms_observed_plate, x_var = "x", group_var = "treatment"),
+    list(object = bayesnec_group_plates, pool = "mixture")
   )
   for (i in seq_along(cases)) {
     args <- c(cases[[i]], list(resolution = 12, draws = TRUE))
@@ -88,6 +90,38 @@ test_that("ecx direction warns only for returned rows", {
     ecx(pred, type = "direct", reference = 5, direction = "decreasing"),
     "`censored` column"
   )
+  expect_no_warning(
+    ecx(pred, type = "direct", reference = 5, direction = "increasing")
+  )
+})
+
+test_that("ecx direction omits asymptote warnings for a left-out row", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- TRUE
+  pred <- compute_pred(
+    list(rbind(c(10, 9, 8), c(11, 10, 9))),
+    0:2,
+    asymptote = list(list(
+      decreasing = c(0, NA_real_),
+      increasing = c(20, 20)
+    ))
+  )
+  pred$meta$draw_model <- c("a", "b")
+  warnings_for <- function(direction) {
+    warnings <- character()
+    withCallingHandlers(
+      ecx(pred, type = "relative", direction = direction),
+      warning = function(w) {
+        warnings <<- c(warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    warnings
+  }
+  expect_false(any(grepl("asymptote", warnings_for("increasing"))))
+  expect_true(any(grepl("decreasing asymptote", warnings_for("decreasing"))))
 })
 
 test_that("ecx direction rejects invalid selections", {

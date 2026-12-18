@@ -37,8 +37,9 @@ recorded predictor scale. Values may be unsorted or repeated.}
 
 \item{direction}{One or both of \code{"decreasing"} and \code{"increasing"}.
 Both are returned by default. A single value returns only that
-direction's rows. Rows are ordered decreasing then increasing, regardless
-of the order supplied.}
+direction's rows, which equal the matching rows of the default, since
+both directions are estimated in every call. Rows are ordered decreasing
+then increasing, regardless of the order supplied.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the

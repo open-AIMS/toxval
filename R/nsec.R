@@ -52,8 +52,9 @@
 #' [toxval_predict()]),
 #' and for the increasing direction the `1 - sig_val` quantile. The NSEC is
 #' found for each realisation against that reference, and the realisations are
-#' summarised by `prob_vals`. Only the requested directions are searched.
-#' A direction in which no realisation crosses is returned with `NA` estimates.
+#' summarised by `prob_vals`. Both directions are searched, and `direction`
+#' selects the rows returned. A direction in which no realisation crosses is
+#' returned with `NA` estimates.
 #'
 #' By construction, about `sig_val` of the realisations have a control already
 #' past the reference. These are placed at the control concentration, unless
@@ -270,14 +271,14 @@ nsec <- function(
     lifecycle::deprecate_warn(
       "2.0.0",
       "nsec(hormesis_def)",
-      details = "Both directions are estimated by default; use `direction` to select one. The argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(horme)) {
     lifecycle::deprecate_warn(
       "2.0.0",
       "nsec(horme)",
-      details = "Both directions are estimated by default; use `direction` to select one. The argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(curveid)) {
@@ -478,6 +479,10 @@ nsec <- function(
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)
   }
   rows <- mark_mean_curve_lower(rows, pred, xform)
+  # Remove the other direction after `full_bnec_group_rows()`, which matches
+  # rows by position, and before the summary, whose warnings must concern only
+  # the returned rows.
+  rows <- rows[rows$direction %in% direction, ]
   summarise_metric(
     rows,
     pred,
