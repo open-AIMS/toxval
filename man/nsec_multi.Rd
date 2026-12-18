@@ -19,7 +19,7 @@ responses from the fit.
 \section{Converting to \code{nsec()}}{
 
 \code{multi_var} and \code{trials_var} are not needed: the responses and any trials
-column are read from the fit. For \code{type = "decreasing"}, supply
+column are taken from the fit. For \code{type = "decreasing"}, supply
 \code{direction = "decreasing"}; \code{posterior = TRUE} becomes \code{draws = TRUE}.
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{# nsec_multi(fit, x_var = "dose", multi_var = "sp")

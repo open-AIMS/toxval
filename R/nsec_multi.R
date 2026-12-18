@@ -9,7 +9,7 @@
 #'
 #' @section Converting to `nsec()`:
 #' `multi_var` and `trials_var` are not needed: the responses and any trials
-#' column are read from the fit. For `type = "decreasing"`, supply
+#' column are taken from the fit. For `type = "decreasing"`, supply
 #' `direction = "decreasing"`; `posterior = TRUE` becomes `draws = TRUE`.
 #'
 #' ```r
@@ -44,6 +44,6 @@ nsec_multi <- function(...) {
     "2.0.0",
     "nsec_multi()",
     "nsec()",
-    details = "The responses of a multivariate fit are read from the fit; use `direction` in `nsec()` to select rows."
+    details = "The responses of a multivariate fit are taken from the fit; use `direction` in `nsec()` to select rows."
   )
 }
