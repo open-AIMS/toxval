@@ -56,7 +56,7 @@
 #'     one whole number per curve for a list of grids.}
 #'   \item{`x_range`}{Numeric of length 2, the range of `x_vec`, or one
 #'     such range per curve.}
-#'   \item{`x_axis`}{Inferred as `"fitted"` when a grid carries a
+#'   \item{`x_axis`}{Inferred as `"fitted"` for a grid with a
 #'     `fitted_axis` attribute. For an ordinary grid it is omitted, which has
 #'     the same meaning as `"recorded"`.}
 #'   \item{`x_control`}{The control concentration, or one number per curve.
@@ -153,7 +153,7 @@
 #' @param x_vec A numeric vector, or an unnamed list with one vector per row
 #'   of `keys`. Each grid has at least two finite, strictly increasing
 #'   predictor values. The first value must be the control concentration;
-#'   the response there is read from the first column of each curve matrix.
+#'   the response there is taken from the first column of each curve matrix.
 #'   For an inline-transformed `bayesnec` predictor, its
 #'   `fitted_axis` attribute is a list of increasing fitted-scale coordinates
 #'   (`values`) and an `inverse` mapping them to recorded concentration. The

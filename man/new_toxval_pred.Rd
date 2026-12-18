@@ -27,7 +27,7 @@ concentration, the first value of that curve's grid.}
 \item{x_vec}{A numeric vector, or an unnamed list with one vector per row
 of \code{keys}. Each grid has at least two finite, strictly increasing
 predictor values. The first value must be the control concentration;
-the response there is read from the first column of each curve matrix.
+the response there is taken from the first column of each curve matrix.
 For an inline-transformed \code{bayesnec} predictor, its
 \code{fitted_axis} attribute is a list of increasing fitted-scale coordinates
 (\code{values}) and an \code{inverse} mapping them to recorded concentration. The
@@ -121,7 +121,7 @@ from \code{keys$response} when present, and \code{NULL} otherwise.}
 one whole number per curve for a list of grids.}
 \item{\code{x_range}}{Numeric of length 2, the range of \code{x_vec}, or one
 such range per curve.}
-\item{\code{x_axis}}{Inferred as \code{"fitted"} when a grid carries a
+\item{\code{x_axis}}{Inferred as \code{"fitted"} for a grid with a
 \code{fitted_axis} attribute. For an ordinary grid it is omitted, which has
 the same meaning as \code{"recorded"}.}
 \item{\code{x_control}}{The control concentration, or one number per curve.
