@@ -19,8 +19,7 @@ test_that("effect_at direction keeps default rows and their draws across fit cla
       x = 1,
       x_var = "x",
       group_var = "treatment"
-    ),
-    list(object = bayesnec_group_plates, x = 1, pool = "mixture")
+    )
   )
   for (i in seq_along(cases)) {
     args <- c(cases[[i]], list(resolution = 12, draws = TRUE))

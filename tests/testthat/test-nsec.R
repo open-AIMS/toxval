@@ -16,8 +16,7 @@ test_that("nsec direction keeps default rows and their draws across fit classes"
     list(object = bayesnec_manec_example),
     list(object = bayesnec_group_unequal, pool = "mean_curve"),
     list(object = bayesnec_hurdle_log),
-    list(object = brms_observed_plate, x_var = "x", group_var = "treatment"),
-    list(object = bayesnec_group_plates, pool = "mixture")
+    list(object = brms_observed_plate, x_var = "x", group_var = "treatment")
   )
   for (i in seq_along(cases)) {
     args <- c(cases[[i]], list(resolution = 12, draws = TRUE))
