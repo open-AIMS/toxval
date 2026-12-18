@@ -142,5 +142,5 @@ cannot use \code{log = "x"}; use a ggplot scale such as
 \code{scales::pseudo_log_trans()} on the \code{autoplot()} result instead.
 }
 \seealso{
-\code{\link[=toxval_predict]{toxval_predict()}}
+\code{\link[=toxval_predict]{toxval_predict()}}, \code{\link[=summary.toxval_pred]{summary.toxval_pred()}}
 }

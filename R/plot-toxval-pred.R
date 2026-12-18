@@ -68,7 +68,7 @@
 #' @param ... Further base graphical arguments for `plot()`; unused for
 #'   `autoplot()`.
 #' @return `plot()` returns `x` invisibly. `autoplot()` returns a ggplot object.
-#' @seealso [toxval_predict()]
+#' @seealso [toxval_predict()], [summary.toxval_pred()]
 #' @export
 plot.toxval_pred <- function(
   x,
@@ -815,13 +815,7 @@ prepare_toxval_plot <- function(
   }
   panel <- factor(panel_labels, levels = panel_labels)
   curves <- lapply(seq_along(x$curves), function(i) {
-    q <- apply(
-      x$curves[[i]],
-      2,
-      stats::quantile,
-      probs = prob_vals,
-      na.rm = TRUE
-    )
+    q <- curve_quantiles(x$curves[[i]], prob_vals)
     data.frame(
       x = xx[[i]],
       median = q[1, ],
