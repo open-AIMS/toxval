@@ -130,8 +130,9 @@ levels are not pooled.
 
 A result with only threshold realisations has \code{metric = "nec"}; one with
 only NSEC realisations has \code{metric = "nsec"}; a mixture has
-\code{metric = "n(s)ec"}. \code{nec_share} reports the proportion using the parameter.
-Model sets and grouped, joint or hurdle \code{bayesnec} fits are not supported.
+\code{metric = "n(s)ec"}. \code{nec_share} is the proportion of realisations estimated
+from the parameter. Model sets and grouped, joint or hurdle \code{bayesnec} fits
+are not supported.
 }
 \examples{
 \dontshow{if (requireNamespace("drc", quietly = TRUE)) withAutoprint(\{ # examplesIf}

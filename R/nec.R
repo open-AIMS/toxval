@@ -17,8 +17,9 @@
 #'
 #' A result with only threshold realisations has `metric = "nec"`; one with
 #' only NSEC realisations has `metric = "nsec"`; a mixture has
-#' `metric = "n(s)ec"`. `nec_share` reports the proportion using the parameter.
-#' Model sets and grouped, joint or hurdle `bayesnec` fits are not supported.
+#' `metric = "n(s)ec"`. `nec_share` is the proportion of realisations estimated
+#' from the parameter. Model sets and grouped, joint or hurdle `bayesnec` fits
+#' are not supported.
 #'
 #' @inheritParams toxval_params
 #' @param object A single `brmsfit`, `drc` NEC fit, `bayesnecfit`, or a
