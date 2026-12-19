@@ -200,7 +200,11 @@ test_that("effect_at uses each type and handles concentrations outside the grid"
     ],
     tolerance = 0.005
   )
-  expect_true(all(is.na(effect_at(pred, 100)$estimate)))
+  expect_warning(
+    outside <- effect_at(pred, 100),
+    "1 supplied concentration\\(s\\) exceed an evaluated range and return NA"
+  )
+  expect_true(all(is.na(outside$estimate)))
 })
 
 test_that("effect_at aligns grouped and model averaged frequentist draws", {
@@ -644,7 +648,11 @@ test_that("extrapolation limits the evaluated concentrations", {
   )
   expect_true(all(is.na(short$estimate)))
   pred <- toxval_predict(fit, n_boot = 8, seed = 5)
-  expect_true(all(is.na(effect_at(pred, 50)$estimate)))
+  expect_warning(
+    outside_pred <- effect_at(pred, 50),
+    "1 supplied concentration"
+  )
+  expect_true(all(is.na(outside_pred$estimate)))
   skip_if_not_installed("bayesnec")
   expect_warning(
     outside <- effect_at(bayesnec_logx, 4, resolution = 40),
@@ -712,4 +720,19 @@ test_that("mean_curve pooling evaluates x when the group grids differ", {
   )
   # The ECx is read on the pooled grid, so the round trip holds to its spacing.
   expect_lt(max(abs(effect - 0.5)), 5e-3)
+})
+
+test_that("effect_at counts each concentration beyond any grid once", {
+  pred <- new_toxval_pred(
+    list(rbind(4:2, 5:3), rbind(5:2, 6:3)),
+    keys = data.frame(group = factor(c("A", "B"))),
+    x_vec = list(0:2, 0:3),
+    meta = list(group_var = "site")
+  )
+  expect_warning(
+    result <- effect_at(pred, c(2, 3, 4), direction = "decreasing"),
+    "2 supplied concentration"
+  )
+  expect_equal(sum(is.na(result$estimate[result$x == 3])), 1L)
+  expect_true(all(is.na(result$estimate[result$x == 4])))
 })

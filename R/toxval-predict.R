@@ -1232,24 +1232,21 @@ build_meta <- function(
   per_curve <- is.list(x_vec)
   grids <- if (per_curve) x_vec else list(x_vec)
   first <- grids[[1]]
+  grid_meta <- pred_grid_meta(curves, x_vec)
   original_ranges <- lapply(grids, attr, "original_range")
   required <- list(
     source_class = class(object)[1],
     x_var = x_var,
     group_var = group_var,
     multi_var = multi_var,
-    resolution = if (per_curve) lengths(grids) else length(first),
-    x_range = if (per_curve) lapply(grids, range) else range(first),
+    resolution = grid_meta$resolution,
+    x_range = grid_meta$x_range,
     x_axis = if (is.null(attr(first, "fitted_axis"))) "recorded" else "fitted",
     # predict_grid() starts the grid at the control concentration
-    x_control = if (per_curve) {
-      vapply(grids, `[[`, numeric(1), 1L)
-    } else {
-      first[1]
-    },
+    x_control = grid_meta$x_control,
     family = family,
     realisation = realisation,
-    n_realisation = nrow(curves[[1]]),
+    n_realisation = grid_meta$n_realisation,
     seed = seed
   )
   original_range <- if (per_curve) original_ranges else original_ranges[[1]]

@@ -150,7 +150,11 @@ tbl_sum.toxval <- function(x, ...) {
         paste0(" | extrapolate ", format(settings$extrapolate))
       },
       " | ",
-      format_realisations(settings$n_realisation, settings$realisation)
+      format_realisations(
+        settings$n_realisation,
+        settings$realisation,
+        settings$source_class
+      )
     )
   )
 }
@@ -201,11 +205,15 @@ vec_cast.toxval.toxval <- function(x, to, ...) {
 }
 
 #' @noRd
-format_realisations <- function(n, realisation) {
-  label <- switch(
-    realisation,
-    draws = c("posterior draw", "posterior draws"),
-    bootstrap = c("bootstrap realisation", "bootstrap realisations")
-  )
+format_realisations <- function(n, realisation, source_class) {
+  label <- if (identical(source_class, "external") && realisation == "draws") {
+    c("realisation", "realisations")
+  } else {
+    switch(
+      realisation,
+      draws = c("posterior draw", "posterior draws"),
+      bootstrap = c("bootstrap realisation", "bootstrap realisations")
+    )
+  }
   paste(n, if (n == 1) label[1] else label[2])
 }

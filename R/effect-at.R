@@ -12,11 +12,11 @@
 #' that does not add `x` to its grid, the response is interpolated on that
 #' grid instead. One warning per call names the class and grid resolution.
 #' A supplied [toxval_pred] has no fitted model and is interpolated on its grid
-#' without a warning.
+#' without an interpolation warning.
 #'
 #' A concentration below a curve's control returns `NA`. With
 #' `extrapolate = FALSE`, one above its evaluated range returns `NA`;
-#' a fitted-model call warns once with the number of such concentrations.
+#' one warning per call gives the number of such concentrations.
 #' A numeric `extrapolate` extends the evaluated range as in [ecx()];
 #' `TRUE` extends it to the largest supplied concentration when needed.
 #' A supplied [toxval_pred] returns `NA` beyond its stored grid.
@@ -197,24 +197,19 @@ effect_at <- function(
       with_effect_at_x(unique(x), predict_once(extrapolate))
     })
     effect_check_alignment(pred, exact)
-    above <- vapply(
-      x,
-      function(at) {
-        any(vapply(
-          seq_along(pred$curves),
-          function(i) at > max(curve_grid(pred, i)),
-          logical(1)
-        ))
-      },
-      logical(1)
+  }
+  upper_limits <- if (is.list(pred$x_vec)) {
+    vapply(pred$x_vec, max, numeric(1))
+  } else {
+    max(pred$x_vec)
+  }
+  above <- x > min(upper_limits)
+  if (any(above)) {
+    warning(
+      sum(above),
+      " supplied concentration(s) exceed an evaluated range and return NA.",
+      call. = FALSE
     )
-    if (any(above)) {
-      warning(
-        sum(above),
-        " supplied concentration(s) exceed an evaluated range and return NA.",
-        call. = FALSE
-      )
-    }
   }
 
   if (

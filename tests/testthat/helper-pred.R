@@ -8,27 +8,22 @@ compute_pred <- function(
   multi_var = NULL,
   family = "gaussian",
   source_class = "brmsfit",
-  x_control = min(x_vec),
   asymptote = NULL
 ) {
+  meta <- list(
+    source_class = source_class,
+    group_var = group_var,
+    family = family
+  )
+  if (!is.null(multi_var)) {
+    meta$multi_var <- multi_var
+  }
   new_toxval_pred(
     curves = curves,
     keys = keys,
     x_vec = x_vec,
     asymptote = asymptote,
-    meta = list(
-      source_class = source_class,
-      x_var = "x",
-      group_var = group_var,
-      multi_var = multi_var,
-      resolution = length(x_vec),
-      x_range = range(x_vec),
-      x_control = x_control,
-      family = family,
-      realisation = "draws",
-      n_realisation = nrow(curves[[1]]),
-      seed = NULL
-    )
+    meta = meta
   )
 }
 

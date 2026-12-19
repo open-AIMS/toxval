@@ -68,15 +68,16 @@ which `new_toxval_pred()` cannot check beyond the dimensions.
 ## Prediction metadata
 
 The `meta` slot records how the prediction was made. `new_toxval_pred()`
-requires all eleven fields below by name, including fields whose value is
-`NULL`; its checks also require the grid settings to agree with `x_vec`.
+infers fields from the curves, grid and response keys; a method can supply
+all eleven fields below. Its checks require the grid settings to agree with
+`x_vec`.
 
 | Field | Recorded value | Relation to an estimate |
 |---|---|---|
 | `source_class` | First class of the fitted object | `"drc"`, `"drc_set"` and `"glm"` change how `family` is read. |
 | `x_var` | Name of the concentration variable | Identifies the predictor in output and plots. |
 | `group_var` | Name of the grouping variable, or `NULL` | Required for grouped `keys` and grouping or pooling. |
-| `multi_var` | Response names, or `NULL` | Required for multivariate `keys`. |
+| `multi_var` | Response names, or `NULL` | Inferred from multivariate `keys`. |
 | `resolution` | Number of grid values per curve | Must match `x_vec`; a coarser grid may alter interpolated crossings. |
 | `x_range` | Range of each grid | Must match `x_vec`; the search and censoring use the grid. |
 | `x_control` | Control concentration for each curve | Must equal the first grid value; this locates the control and the lower search limit. |

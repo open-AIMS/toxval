@@ -126,11 +126,11 @@ depend on grid interpolation. For a method supplied by another package
 that does not add \code{x} to its grid, the response is interpolated on that
 grid instead. One warning per call names the class and grid resolution.
 A supplied \link{toxval_pred} has no fitted model and is interpolated on its grid
-without a warning.
+without an interpolation warning.
 
 A concentration below a curve's control returns \code{NA}. With
 \code{extrapolate = FALSE}, one above its evaluated range returns \code{NA};
-a fitted-model call warns once with the number of such concentrations.
+one warning per call gives the number of such concentrations.
 A numeric \code{extrapolate} extends the evaluated range as in \code{\link[=ecx]{ecx()}};
 \code{TRUE} extends it to the largest supplied concentration when needed.
 A supplied \link{toxval_pred} returns \code{NA} beyond its stored grid.

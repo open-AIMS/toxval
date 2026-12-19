@@ -35,6 +35,297 @@ pred_curve <- function(nrow = 2, ncol = 4) {
   matrix(as.double(seq_len(nrow * ncol)), nrow = nrow)
 }
 
+test_that("new_toxval_pred infers metadata for an external curve", {
+  curves <- list(pred_curve())
+  pred <- new_toxval_pred(curves, x_vec = 0:3)
+
+  expect_identical(pred$keys, pred_keys())
+  expect_identical(
+    pred$meta,
+    list(
+      source_class = "external",
+      x_var = "x",
+      group_var = NULL,
+      multi_var = NULL,
+      resolution = 4L,
+      x_range = c(0L, 3L),
+      x_control = 0L,
+      family = NULL,
+      realisation = "draws",
+      n_realisation = 2L,
+      seed = NULL
+    )
+  )
+})
+
+test_that("a partial meta overrides only named fields", {
+  pred <- new_toxval_pred(
+    list(pred_curve()),
+    x_vec = 0:3,
+    meta = list(source_class = "simulated", family = "gaussian", seed = 42L)
+  )
+
+  expect_identical(pred$meta$source_class, "simulated")
+  expect_identical(pred$meta$family, "gaussian")
+  expect_identical(pred$meta$seed, 42L)
+  expect_identical(pred$meta$resolution, 4L)
+  expect_identical(pred$meta$n_realisation, 2L)
+  expect_identical(pred$meta$realisation, "draws")
+})
+
+test_that("response names are inferred and grouped keys need group_var", {
+  keys <- pred_keys(response = factor(c("growth", "survival")))
+  pred <- new_toxval_pred(
+    list(pred_curve(), pred_curve()),
+    keys = keys,
+    x_vec = 0:3
+  )
+  expect_identical(pred$meta$multi_var, c("growth", "survival"))
+
+  grouped <- pred_keys(group = factor(c("A", "B")))
+  expect_error(
+    new_toxval_pred(list(pred_curve(), pred_curve()), grouped, 0:3),
+    "`meta\\$group_var` must be supplied"
+  )
+  pred <- new_toxval_pred(
+    list(pred_curve(), pred_curve()),
+    grouped,
+    0:3,
+    meta = list(group_var = "site")
+  )
+  expect_identical(pred$meta$group_var, "site")
+})
+
+test_that("a named family keeps response names inferred from keys", {
+  keys <- pred_keys(response = factor(c("growth", "survival")))
+  family <- c(growth = "gaussian", survival = "binomial")
+  pred <- new_toxval_pred(
+    list(pred_curve(), pred_curve()),
+    keys,
+    0:3,
+    meta = list(family = family)
+  )
+  expect_identical(pred$meta$multi_var, c("growth", "survival"))
+  expect_identical(pred$meta$family, family)
+})
+
+test_that("malformed curves and empty grids give input errors", {
+  matrix <- pred_curve()
+  expect_error(
+    new_toxval_pred(matrix, x_vec = 0:3),
+    "`curves` must be a list of matrices; wrap one matrix in `list\\(\\)`"
+  )
+  expect_error(
+    new_toxval_pred(list(matrix[1, ]), x_vec = 0:3),
+    "`curves\\[\\[1\\]\\]` must be a matrix"
+  )
+  expect_error(
+    new_toxval_pred(matrix[1, ], x_vec = 0:3),
+    "`curves` must be a list"
+  )
+  expect_error(
+    new_toxval_pred(as.data.frame(matrix), x_vec = 0:3),
+    "`curves` must be a list of matrices, not a data frame"
+  )
+  expect_error(
+    new_toxval_pred(list(), x_vec = 0:3),
+    "`curves` must contain at least one matrix"
+  )
+  expect_error(
+    new_toxval_pred(list(matrix), x_vec = list()),
+    "`x_vec` must contain at least one grid"
+  )
+  expect_error(
+    new_toxval_pred(list(matrix), x_vec = numeric()),
+    "`x_vec` must have at least 2 values"
+  )
+})
+
+test_that("partial metadata refuses unknown and ambiguous names", {
+  make_pred <- function(meta) {
+    new_toxval_pred(list(pred_curve()), x_vec = 0:3, meta = meta)
+  }
+  expect_error(
+    make_pred(list(realization = "bootstrap")),
+    "Did you mean `realisation`"
+  )
+  expect_error(make_pred(list(familly = "binomial")), "Did you mean `family`")
+  expect_error(make_pred(setNames(list("gaussian"), "")), "non-empty name")
+  expect_error(
+    make_pred(list(family = "gaussian", family = "beta")),
+    "`family` is duplicated"
+  )
+  expect_identical(make_pred(list(sig_val = 0.05))$meta$sig_val, 0.05)
+})
+
+test_that("list grids and a fitted axis infer their settings", {
+  grids <- list(0:3, c(1, 2, 4, 8, 16))
+  pred <- new_toxval_pred(
+    list(pred_curve(), pred_curve(ncol = 5)),
+    pred_keys(group = factor(c("A", "B"))),
+    grids,
+    meta = list(group_var = "site")
+  )
+  expect_identical(pred$meta$resolution, c(4L, 5L))
+  expect_identical(pred$meta$x_range, list(c(0L, 3L), c(1, 16)))
+  expect_identical(pred$meta$x_control, c(0, 1))
+
+  grid <- c(0, 1, 2, 3)
+  attr(grid, "fitted_axis") <- list(values = grid, inverse = identity)
+  fitted <- new_toxval_pred(list(pred_curve()), x_vec = grid)
+  expect_identical(fitted$meta$x_axis, "fitted")
+})
+
+test_that("a fitted axis is inferred with otherwise complete metadata", {
+  grid <- c(0, 1, 2, 3)
+  attr(grid, "fitted_axis") <- list(values = grid, inverse = identity)
+  pred <- new_toxval_pred(list(pred_curve()), pred_keys(), grid, pred_meta())
+  expect_identical(pred$meta$x_axis, "fitted")
+})
+
+test_that("inconsistent supplied metadata is refused", {
+  make_pred <- function(meta) {
+    new_toxval_pred(list(pred_curve()), x_vec = 0:3, meta = meta)
+  }
+  expect_error(make_pred(list(resolution = 5L)), "number of values in `x_vec`")
+  expect_error(make_pred(list(x_range = c(0, 4))), "range of `x_vec`")
+  expect_error(
+    make_pred(list(x_control = 1)),
+    "must start at `meta\\$x_control`"
+  )
+  expect_error(make_pred(list(n_realisation = 3L)), "must have 3 rows")
+  expect_error(make_pred(list(x_axis = "fitted")), "requires the `fitted_axis`")
+})
+
+test_that("fully specified metadata keeps the existing object exactly", {
+  curves <- list(pred_curve())
+  keys <- pred_keys()
+  grid <- c(0, 1, 2, 3)
+  meta <- pred_meta(x_axis = "recorded")
+  actual <- new_toxval_pred(curves, keys, grid, meta)
+  expected <- structure(
+    list(
+      curves = curves,
+      keys = keys,
+      x_vec = grid,
+      threshold = NULL,
+      control = NULL,
+      asymptote = NULL,
+      meta = meta
+    ),
+    class = "toxval_pred"
+  )
+  expect_identical(actual, expected)
+})
+
+test_that("complete metadata still validates multivariate response names", {
+  keys <- pred_keys(response = factor("growth"))
+  expect_error(
+    new_toxval_pred(list(pred_curve()), keys, 0:3, pred_meta()),
+    "`meta\\$multi_var` must be supplied"
+  )
+})
+
+test_that("compute_pred builds the same object with inferred fields", {
+  curves <- list(pred_curve())
+  grid <- c(0, 1, 2, 3)
+  expected <- new_toxval_pred(
+    curves,
+    pred_keys(),
+    grid,
+    pred_meta(resolution = length(grid), n_realisation = nrow(curves[[1]]))
+  )
+  expect_identical(compute_pred(curves, grid), expected)
+})
+
+test_that("prediction methods preserve complete metadata and infer grid fields", {
+  skip_if_not_installed("drc")
+  data <- data.frame(x = 1:6, y = c(10, 9, 8, 6, 6, 4))
+  glm_fit <- stats::glm(y ~ x, data = data)
+  predictions <- list(
+    brms = toxval_predict(brms_model_1, x_var = "x", resolution = 5),
+    drc = toxval_predict(nsec_drc_1, resolution = 5, n_boot = 5, seed = 42),
+    drc_set = toxval_predict(
+      list(LL = nsec_drc_1),
+      resolution = 5,
+      n_boot = 5,
+      seed = 42
+    ),
+    glm = toxval_predict(
+      glm_fit,
+      x_var = "x",
+      resolution = 5,
+      n_boot = 5,
+      seed = 42
+    )
+  )
+  if (requireNamespace("bayesnec", quietly = TRUE)) {
+    predictions <- c(
+      predictions,
+      list(
+        bnecfit = toxval_predict(bnec_model_1, resolution = 5),
+        bayesnecfit = toxval_predict(bayesnec_nec4param, resolution = 5),
+        bayesmanecfit = toxval_predict(bayesnec_manec_example, resolution = 5),
+        bayesnecgroupfit = toxval_predict(
+          bayesnec_group_unequal,
+          resolution = 5
+        ),
+        bayesnecjointfit = toxval_predict(
+          bayesnec_joint_shifted,
+          resolution = 5
+        ),
+        bayesnechurdlefit = toxval_predict(bayesnec_hurdle_log, resolution = 5)
+      )
+    )
+  }
+  for (pred in predictions) {
+    expect_identical(pred, do.call(new_toxval_pred, unclass(pred)))
+    fields <- c("resolution", "x_range", "x_control", "n_realisation")
+    partial <- pred$meta[setdiff(names(pred$meta), fields)]
+    rebuilt <- new_toxval_pred(
+      curves = pred$curves,
+      keys = pred$keys,
+      x_vec = pred$x_vec,
+      meta = partial,
+      threshold = pred$threshold,
+      control = pred$control,
+      asymptote = pred$asymptote
+    )
+    expect_identical(rebuilt$meta[fields], pred$meta[fields])
+  }
+})
+
+test_that("estimators accept an external prediction with inferred metadata", {
+  grid <- 0:4
+  pred <- new_toxval_pred(
+    list(rbind(10 - grid, 11 - 2 * grid)),
+    x_vec = grid,
+    meta = list(family = "gaussian")
+  )
+  ec <- ecx(pred, proportion = 0.1, draws = TRUE)
+  expect_s3_class(ec, "toxval")
+  expect_equal(ec$draws[[1]]$value.draw, c(1, 0.55))
+  expect_equal(ec$estimate[1], 0.775)
+  expect_s3_class(nsec(pred), "toxval")
+})
+
+test_that("external draw headers describe realisations", {
+  pred <- new_toxval_pred(list(pred_curve()), x_vec = 0:3)
+  result <- ecx(pred)
+  expect_identical(
+    pillar::tbl_sum(result)[["Settings"]],
+    "resolution 4 | 2 realisations"
+  )
+})
+
+test_that("relative effects name the constructor asymptote argument", {
+  pred <- new_toxval_pred(list(pred_curve()), x_vec = 0:3)
+  expect_error(
+    suppressWarnings(ecx(pred, type = "relative")),
+    "supply `asymptote` to `new_toxval_pred\\(\\)`"
+  )
+})
+
 test_that("new_toxval_pred returns the documented slots for an ungrouped fit", {
   result <- new_toxval_pred(
     curves = list(pred_curve()),
@@ -423,16 +714,14 @@ test_that("new_toxval_pred accepts NA and Inf in a curve", {
   expect_identical(result$curves[[1]][1, 2], NA_real_)
 })
 
-test_that("new_toxval_pred errors when a required meta element is absent", {
-  expect_error(
-    new_toxval_pred(
-      curves = list(pred_curve()),
-      keys = pred_keys(),
-      x_vec = c(0, 1, 2, 3),
-      meta = pred_meta()[-4]
-    ),
-    regexp = "Names of `meta` must include 'multi_var'"
+test_that("new_toxval_pred infers a missing multi_var for univariate keys", {
+  pred <- new_toxval_pred(
+    curves = list(pred_curve()),
+    keys = pred_keys(),
+    x_vec = c(0, 1, 2, 3),
+    meta = pred_meta()[-4]
   )
+  expect_null(pred$meta$multi_var)
 })
 
 test_that("new_toxval_pred errors on an unknown realisation source", {
@@ -459,18 +748,16 @@ test_that("new_toxval_pred errors when x_range is reversed", {
   )
 })
 
-test_that("new_toxval_pred errors when x_control is absent", {
+test_that("new_toxval_pred infers x_control when absent", {
   meta <- pred_meta()
   meta$x_control <- NULL
-  expect_error(
-    new_toxval_pred(
-      curves = list(pred_curve()),
-      keys = pred_keys(),
-      x_vec = c(0, 1, 2, 3),
-      meta = meta
-    ),
-    regexp = "Names of `meta` must include 'x_control'"
+  pred <- new_toxval_pred(
+    curves = list(pred_curve()),
+    keys = pred_keys(),
+    x_vec = c(0, 1, 2, 3),
+    meta = meta
   )
+  expect_identical(pred$meta$x_control, 0)
 })
 
 test_that("new_toxval_pred errors when x_control is not finite", {
@@ -764,13 +1051,13 @@ test_that("new_toxval_pred errors when a grouped fit has no group_var", {
   )
 })
 
-test_that("new_toxval_pred errors when a multivariate fit has no multi_var", {
+test_that("new_toxval_pred errors when multi_var is explicitly NULL", {
   expect_error(
     new_toxval_pred(
       curves = list(pred_curve()),
       keys = pred_keys(response = factor("growth")),
       x_vec = c(0, 1, 2, 3),
-      meta = pred_meta()
+      meta = list(multi_var = NULL)
     ),
     regexp = "`meta\\$multi_var` must be supplied when `keys` has a 'response' column"
   )
@@ -1294,4 +1581,28 @@ test_that("print.toxval_pred returns its input invisibly", {
   )
 
   expect_output(expect_invisible(print(result)))
+})
+
+test_that("grid dimensions and list names are checked before inference", {
+  make_pred <- function(x) new_toxval_pred(list(pred_curve()), x_vec = x)
+  expect_error(make_pred(matrix(0:3, 2)), "numeric vector")
+  expect_error(make_pred(list(matrix(0:3, 2))), "numeric vector")
+  expect_error(make_pred(list(site = 0:3)), "must be unnamed")
+  expect_error(make_pred(data.frame(x = 0:3)), "must be unnamed")
+  grid <- c(control = 0, low = 1, medium = 2, high = 3)
+  expect_equal(make_pred(list(grid))$meta$x_control, 0)
+})
+
+test_that("each response has an unambiguous family", {
+  expect_error(
+    new_toxval_pred(
+      list(pred_curve(), pred_curve()),
+      keys = pred_keys(response = factor(c("growth", "survival"))),
+      x_vec = 0:3,
+      meta = list(
+        family = c(growth = "gaussian", growth = "beta", survival = "binomial")
+      )
+    ),
+    "[Nn]ames of `meta\\$family`"
+  )
 })
