@@ -57,6 +57,11 @@
 #'   the data range also warns.
 #' @param draws A flag. If `TRUE`, a `draws` list column holds the
 #'   per-realisation values of each row.
+#' @param direction One or both of `"decreasing"` and `"increasing"`.
+#'   Both are returned by default. A single value returns only that
+#'   direction's rows, which equal the matching rows of the default, since
+#'   both directions are estimated in every call. Rows are ordered decreasing
+#'   then increasing, regardless of the order supplied.
 #' @param prob_vals A numeric vector of the central, lower and upper quantiles
 #'   to summarise the realisations by, in that order.
 #' @param xform A function applied to the per-realisation concentrations before
@@ -66,7 +71,8 @@
 #' @param posterior `r lifecycle::badge("defunct")` Supplying it is an
 #'   error. Use `draws`.
 #' @param hormesis_def,horme `r lifecycle::badge("deprecated")` Both
-#'   directions are now always estimated, so these are ignored.
+#'   directions are returned by default; use `direction` to select one.
+#'   These arguments are ignored.
 #' @param by_group `r lifecycle::badge("deprecated")` Supplying `group_var`
 #'   gives one estimate per level.
 #'

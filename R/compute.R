@@ -2,7 +2,7 @@
 #'
 #' For each realisation the reference is built from that realisation's own
 #' control, the predicted response at the first value of `x_vec`. Each
-#' direction is sought against its own reference, so every curve is searched
+#' direction is sought against its own reference, and every curve is searched
 #' for both a decreasing and an increasing crossing.
 #'
 #' | `type` | decreasing | increasing |
@@ -29,6 +29,8 @@
 #'   `"relative_deviation"`, `"relative"`, `"range"` and `"direct"`.
 #'   `"direct"` must be supplied alone.
 #' @param reference The response value under `direct`, and `NULL` otherwise.
+#' @param direction The directions whose undefined asymptotes warn under
+#'   `relative`. Rows are returned for both directions.
 #'
 #' @return A tibble with one row per curve, type, proportion and direction: the
 #'   columns of `keys`, `direction`, `proportion` (`NA` under `direct`), `type`,
@@ -41,7 +43,8 @@ compute_ecx <- function(
   pred,
   proportion = 0.1,
   type = "absolute",
-  reference = NULL
+  reference = NULL,
+  direction = directions()
 ) {
   chk::chk_s3_class(pred, "toxval_pred")
   chk_ecx_types(type)
@@ -96,7 +99,8 @@ compute_ecx <- function(
       if (one_type == "relative") {
         warn_models_without_asymptote(
           asymptote,
-          curve_draw_model(pred$meta, i)
+          curve_draw_model(pred$meta, i),
+          direction
         )
       }
       no_span <- if (one_type == "range") {
@@ -173,6 +177,8 @@ compute_ecx <- function(
 #'   quantile of its own control: over every draw of its fit, from
 #'   `meta$model_control`, or over its realisations in the average where that
 #'   is absent. Without `meta$draw_model` the two coincide.
+#' @param direction The directions whose undefined asymptotes warn under
+#'   `relative`. Rows are returned for both directions.
 #'
 #' @return A tibble with one row per curve, type and direction: the columns of
 #'   `keys`, `direction`, `sig_val`, `type`, `anchor`, `reference` (a list
@@ -187,7 +193,8 @@ compute_nsec <- function(
   pred,
   sig_val = 0.01,
   type = "absolute",
-  anchor = "model"
+  anchor = "model",
+  direction = directions()
 ) {
   chk::chk_s3_class(pred, "toxval_pred")
   if (length(sig_val) != 1L && length(sig_val) != length(pred$curves)) {
@@ -254,7 +261,8 @@ compute_nsec <- function(
       if (one_type == "relative") {
         warn_models_without_asymptote(
           asymptote,
-          curve_draw_model(pred$meta, i)
+          curve_draw_model(pred$meta, i),
+          direction
         )
       }
       ecnsec <- ecnsec_value(
@@ -352,23 +360,28 @@ defer_relative_warning <- function(object) {
 #' Their realisations have no span under `relative` and are excluded, so the
 #' other models are averaged. A direction in which no model has an asymptote
 #' has `excluded = 1` in the summary; whether it warns depends on the other
-#' direction.
+#' returned direction.
 #'
 #' @param asymptote The asymptotes of the curve, from `curve_asymptote()`.
 #' @param draw_model The model of each realisation, or `NULL`.
+#' @param direction The directions whose missing asymptotes can warn.
 #'
 #' @noRd
-warn_models_without_asymptote <- function(asymptote, draw_model) {
+warn_models_without_asymptote <- function(
+  asymptote,
+  draw_model,
+  direction = directions()
+) {
   if (is.null(draw_model)) {
     return(invisible())
   }
-  for (direction in directions()) {
-    undefined <- tapply(is.na(asymptote[[direction]]), draw_model, all)
+  for (one_direction in direction) {
+    undefined <- tapply(is.na(asymptote[[one_direction]]), draw_model, all)
     dropped <- names(undefined)[undefined]
     if (length(dropped) > 0 && length(dropped) < length(undefined)) {
       warning(
         "Under `type = \"relative\"` the ",
-        direction,
+        one_direction,
         " asymptote is undefined for ",
         chk::cc(dropped, conj = " and "),
         ", so ",
@@ -445,6 +458,26 @@ component_reference <- function(
 #' @noRd
 directions <- function() {
   c("decreasing", "increasing")
+}
+
+#' Check the requested estimate directions
+#' @param direction One or both accepted directions.
+#' @return The supplied directions in the package's row order.
+#' @noRd
+chk_direction <- function(direction) {
+  accepted <- directions()
+  if (
+    !is.character(direction) ||
+      !length(direction) ||
+      anyNA(direction) ||
+      anyDuplicated(direction) ||
+      any(!direction %in% accepted)
+  ) {
+    chk::abort_chk(
+      "`direction` must contain distinct values from 'decreasing' and 'increasing'."
+    )
+  }
+  accepted[accepted %in% direction]
 }
 
 #' The row of `keys` for curve `i`, once per direction

@@ -87,11 +87,12 @@ through the decreasing reference, and the increasing ECx is the first at which
 it passes upward through the increasing reference. `ecx()` returns the median
 of these values over the realisations, with a 95 per cent interval by default.
 
-Both directions are sought on each call and returned as rows identified by the
-`direction` column (for each curve and proportion, one row for the first
-decreasing crossing and one for the first increasing crossing), and there is no
-argument for choosing a direction. A direction in which no realisation crosses
-is returned with `NA` estimates, because the crossing was sought and not found.
+Both directions are sought on each call. By default both are returned as rows
+identified by the `direction` column (for each curve and proportion, one row
+for the first decreasing crossing and one for the first increasing crossing),
+and the `direction` argument returns one of them alone. A direction in which no
+realisation crosses is returned with `NA` estimates, because the crossing was
+sought and not found.
 
 The examples below use curves defined by formulas with chosen parameter
 values, so that each ECx has an exact value. `ecx()` computes on a

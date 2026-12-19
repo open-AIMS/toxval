@@ -65,7 +65,8 @@
 #'   `n_boot` and `seed` for frequentist fits.
 #'
 #' @return A `toxval` tibble with rows ordered by curve, type,
-#'   concentration in the supplied order, then direction. Its columns are:
+#'   concentration in the supplied order, then requested direction. Its
+#'   columns are:
 #'
 #'   - `metric`: `"effect_at"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
@@ -93,6 +94,7 @@
 #' \donttest{
 #' fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
 #' effect_at(fit, x = c(1, 5, 10), seed = 42)
+#' effect_at(fit, x = 5, direction = "decreasing", seed = 42)
 #' }
 #' @export
 effect_at <- function(
@@ -100,6 +102,7 @@ effect_at <- function(
   x,
   ...,
   type = "absolute",
+  direction = c("decreasing", "increasing"),
   x_var = NULL,
   group_var = NULL,
   pool = "none",
@@ -110,6 +113,7 @@ effect_at <- function(
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975)
 ) {
+  direction <- chk_direction(direction)
   supplied <- c(
     x_var = !missing(x_var),
     group_var = !missing(group_var),
@@ -297,7 +301,7 @@ effect_at <- function(
   state <- new.env(parent = emptyenv())
   state$interpolated <- FALSE
   state$no_overlap <- FALSE
-  rows <- effect_raw_rows(pred, exact, x, type, state)
+  rows <- effect_raw_rows(pred, exact, x, type, direction, state)
   rows$pool <- pool
   if (pool == "mixture" || !is.null(pred$meta$population_group)) {
     rows <- effect_pool_rows(rows, pred, pool, state)
@@ -318,6 +322,9 @@ effect_at <- function(
       call. = FALSE
     )
   }
+  # Remove the other direction before the summary, whose warnings must concern
+  # only the returned rows.
+  rows <- rows[rows$direction %in% direction, ]
   effect_summarise_rows(rows, pred, prob_vals, draws)
 }
 
@@ -398,8 +405,11 @@ effect_sources <- function(pred, exact) {
 }
 
 #' Build effect vectors once per curve and type
+#'
+#' Rows are built for both directions; `direction` limits only the asymptote
+#' warning.
 #' @noRd
-effect_raw_rows <- function(pred, exact, x, type, state) {
+effect_raw_rows <- function(pred, exact, x, type, direction, state) {
   sources <- effect_sources(pred, exact)
   rows <- lapply(seq_along(sources), function(source_index) {
     source <- sources[[source_index]]
@@ -434,7 +444,8 @@ effect_raw_rows <- function(pred, exact, x, type, state) {
       if (one_type == "relative") {
         warn_models_without_asymptote(
           asymptote,
-          curve_draw_model(p$meta, i)
+          curve_draw_model(p$meta, i),
+          direction
         )
       }
       span_curve <- if (one_type == "range") range_curve else curve

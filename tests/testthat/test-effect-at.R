@@ -1,3 +1,108 @@
+test_that("effect_at direction keeps default rows and their draws across fit classes", {
+  skip_if_not_installed("bayesnec")
+  drc_fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  glm_fit <- stats::glm(
+    rootl ~ conc,
+    data = drc::ryegrass,
+    family = gaussian()
+  )
+  cases <- list(
+    list(object = brms_model_1, x = 0.9, x_var = "x"),
+    list(object = drc_fit, x = 5, n_boot = 4, seed = 42),
+    list(object = list(LL = drc_fit), x = 5, n_boot = 4, seed = 42),
+    list(object = glm_fit, x = 5, x_var = "conc", n_boot = 4, seed = 42),
+    list(object = bnec_model_1, x = 1),
+    list(object = bayesnec_group_unequal, x = 1, pool = "mixture"),
+    list(object = bayesnec_hurdle_log, x = 1),
+    list(
+      object = brms_observed_plate,
+      x = 1,
+      x_var = "x",
+      group_var = "treatment"
+    )
+  )
+  for (i in seq_along(cases)) {
+    args <- c(cases[[i]], list(resolution = 12, draws = TRUE))
+    full <- suppressWarnings(do.call(effect_at, args))
+    one <- c("decreasing", "increasing")[(i - 1L) %% 2L + 1L]
+    selected <- suppressWarnings(do.call(
+      effect_at,
+      c(args, list(direction = one))
+    ))
+    expect_identical(selected, full[full$direction == one, , drop = FALSE])
+  }
+})
+
+test_that("effect_at returns the same default rows for either pair order", {
+  pred <- compute_pred(list(rbind(10 - 0:4, 11 - 0:4)), 0:4)
+  full <- effect_at(pred, x = 2, draws = TRUE)
+  expect_identical(
+    effect_at(
+      pred,
+      x = 2,
+      direction = c("decreasing", "increasing"),
+      draws = TRUE
+    ),
+    full
+  )
+  expect_identical(
+    effect_at(
+      pred,
+      x = 2,
+      direction = c("increasing", "decreasing"),
+      draws = TRUE
+    ),
+    full
+  )
+  for (one in c("decreasing", "increasing")) {
+    expect_identical(
+      effect_at(pred, x = 2, direction = one, draws = TRUE),
+      full[full$direction == one, , drop = FALSE]
+    )
+  }
+})
+
+test_that("effect_at direction rejects invalid selections", {
+  pred <- compute_pred(list(rbind(10 - 0:4, 11 - 0:4)), 0:4)
+  for (value in list(
+    "sideways",
+    c("decreasing", "decreasing"),
+    NA_character_,
+    character()
+  )) {
+    expect_error(
+      effect_at(pred, x = 2, direction = value),
+      "`direction`.*'decreasing'.*'increasing'"
+    )
+  }
+})
+
+test_that("effect_at direction omits asymptote warnings for a left-out row", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- TRUE
+  pred <- compute_pred(
+    list(rbind(c(10, 9, 8), c(11, 10, 9))),
+    0:2,
+    asymptote = list(list(
+      decreasing = c(0, NA_real_),
+      increasing = c(20, 20)
+    ))
+  )
+  pred$meta$draw_model <- c("a", "b")
+  expect_no_warning(effect_at(
+    pred,
+    1,
+    type = "relative",
+    direction = "increasing"
+  ))
+  expect_warning(
+    effect_at(pred, 1, type = "relative", direction = "decreasing"),
+    "decreasing asymptote"
+  )
+})
+
 test_that("effect_at keeps supplied order and model realisations", {
   fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
   x <- c(5, 1, 5, 30)

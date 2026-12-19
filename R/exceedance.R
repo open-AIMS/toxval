@@ -3,7 +3,8 @@
 #' Compare the realisations of an ECx or NSEC with a threshold concentration.
 #' The comparison is strict: a realisation equal to `threshold` does not exceed
 #' it. The result has one row for each row returned by [ecx()] or [nsec()],
-#' including each direction, type and group.
+#' including each requested direction, type and group. By default, both
+#' directions are included.
 #'
 #' @param object A fitted model accepted by [ecx()] or [nsec()], or a
 #'   [toxval_pred] whose prediction grid has already been built.
@@ -11,8 +12,9 @@
 #'   `ecx()` or `nsec()` returns after `xform`.
 #' @param estimate The estimate to compare: `"nsec"` (the default) or `"ecx"`.
 #'   `"nec"` is not supported because toxval has no NEC estimator.
-#' @param ... Arguments passed to [ecx()] or [nsec()], including `proportion`,
-#'   `type`, `xform`, `extrapolate`, and prediction and bootstrap settings.
+#' @param ... Arguments passed to [ecx()] or [nsec()], including `direction`,
+#'   `proportion`, `type`, `xform`, `extrapolate`, and prediction and bootstrap
+#'   settings.
 #'   `draws` is set to `TRUE` internally and must not be supplied.
 #'
 #' @details A finite realisation exceeds the threshold when its value is

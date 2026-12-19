@@ -9,16 +9,15 @@
 #'
 #' @section Converting to `nsec()`:
 #' `multi_var` and `trials_var` are not needed: the responses and any trials
-#' column are read from the fit. `type` becomes a filter on the `direction`
-#' column, and `posterior = TRUE` becomes `draws = TRUE`.
+#' column are taken from the fit. For `type = "decreasing"`, supply
+#' `direction = "decreasing"`; `posterior = TRUE` becomes `draws = TRUE`.
 #'
 #' ```r
 #' # nsec_multi(fit, x_var = "dose", multi_var = "sp")
 #' nsec(fit, x_var = "dose")
 #'
 #' # nsec_multi(fit, x_var = "dose", multi_var = "sp", type = "decreasing")
-#' nsec(fit, x_var = "dose") |>
-#'   dplyr::filter(direction == "decreasing")
+#' nsec(fit, x_var = "dose", direction = "decreasing")
 #'
 #' # nsec_multi(fit, x_var = "dose", multi_var = "sp", type = "lower",
 #' #   criterion = 0.8)
@@ -45,6 +44,6 @@ nsec_multi <- function(...) {
     "2.0.0",
     "nsec_multi()",
     "nsec()",
-    details = "The responses of a multivariate fit are read from the fit, and `type` is a filter on the `direction` column of the result."
+    details = "The responses of a multivariate fit are taken from the fit; use `direction` in `nsec()` to select rows."
   )
 }
