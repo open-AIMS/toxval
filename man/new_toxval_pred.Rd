@@ -134,13 +134,14 @@ Each number must equal the first value of its curve's grid.}
 \code{brms} or \code{glm} family or the \code{type} of a \code{drc} fit. Defaults to \code{NULL}.
 For a proportion response, supply \code{"bernoulli"}, \code{"beta"},
 \code{"binomial"}, \code{"beta_binomial"}, \code{"zero_inflated_beta"},
-\code{"zero_one_inflated_beta"} or \code{"zero_inflated_binomial"};
-\code{"quasibinomial"} also counts when \code{source_class} is \code{"glm"}.
+\code{"zero_one_inflated_beta"} or \code{"zero_inflated_binomial"}.
+When \code{source_class} is \code{"glm"}, only \code{"binomial"} and \code{"quasibinomial"}
+specify a proportion. For \code{"drc"} and \code{"drc_set"}, only \code{"binomial"} does.
 \code{NULL} or any other value treats the response as unbounded, which
 changes increasing absolute ECx, \code{\link[=effect_at]{effect_at()}} and the \code{ecnsec} column
 of \code{\link[=nsec]{nsec()}}.
 A multivariate fit whose responses differ in family gives a character
-vector named by response.}
+vector with one entry named for each response.}
 \item{\code{realisation}}{Either \code{"draws"} (the default) or \code{"bootstrap"}.
 Supply \code{"bootstrap"} for bootstrap replicates.}
 \item{\code{n_realisation}}{Whole number, the number of realisations.}

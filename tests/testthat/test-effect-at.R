@@ -721,3 +721,18 @@ test_that("mean_curve pooling evaluates x when the group grids differ", {
   # The ECx is read on the pooled grid, so the round trip holds to its spacing.
   expect_lt(max(abs(effect - 0.5)), 5e-3)
 })
+
+test_that("effect_at counts each concentration beyond any grid once", {
+  pred <- new_toxval_pred(
+    list(rbind(4:2, 5:3), rbind(5:2, 6:3)),
+    keys = data.frame(group = factor(c("A", "B"))),
+    x_vec = list(0:2, 0:3),
+    meta = list(group_var = "site")
+  )
+  expect_warning(
+    result <- effect_at(pred, c(2, 3, 4), direction = "decreasing"),
+    "2 supplied concentration"
+  )
+  expect_equal(sum(is.na(result$estimate[result$x == 3])), 1L)
+  expect_true(all(is.na(result$estimate[result$x == 4])))
+})

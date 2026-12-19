@@ -1582,3 +1582,27 @@ test_that("print.toxval_pred returns its input invisibly", {
 
   expect_output(expect_invisible(print(result)))
 })
+
+test_that("grid dimensions and list names are checked before inference", {
+  make_pred <- function(x) new_toxval_pred(list(pred_curve()), x_vec = x)
+  expect_error(make_pred(matrix(0:3, 2)), "numeric vector")
+  expect_error(make_pred(list(matrix(0:3, 2))), "numeric vector")
+  expect_error(make_pred(list(site = 0:3)), "must be unnamed")
+  expect_error(make_pred(data.frame(x = 0:3)), "must be unnamed")
+  grid <- c(control = 0, low = 1, medium = 2, high = 3)
+  expect_equal(make_pred(list(grid))$meta$x_control, 0)
+})
+
+test_that("each response has an unambiguous family", {
+  expect_error(
+    new_toxval_pred(
+      list(pred_curve(), pred_curve()),
+      keys = pred_keys(response = factor(c("growth", "survival"))),
+      x_vec = 0:3,
+      meta = list(
+        family = c(growth = "gaussian", growth = "beta", survival = "binomial")
+      )
+    ),
+    "[Nn]ames of `meta\\$family`"
+  )
+})

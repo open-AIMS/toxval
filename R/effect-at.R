@@ -198,17 +198,12 @@ effect_at <- function(
     })
     effect_check_alignment(pred, exact)
   }
-  above <- vapply(
-    x,
-    function(at) {
-      any(vapply(
-        seq_along(pred$curves),
-        function(i) at > max(curve_grid(pred, i)),
-        logical(1)
-      ))
-    },
-    logical(1)
-  )
+  upper_limits <- if (is.list(pred$x_vec)) {
+    vapply(pred$x_vec, max, numeric(1))
+  } else {
+    max(pred$x_vec)
+  }
+  above <- x > min(upper_limits)
   if (any(above)) {
     warning(
       sum(above),

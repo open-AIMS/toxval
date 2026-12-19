@@ -65,13 +65,14 @@
 #'     `brms` or `glm` family or the `type` of a `drc` fit. Defaults to `NULL`.
 #'     For a proportion response, supply `"bernoulli"`, `"beta"`,
 #'     `"binomial"`, `"beta_binomial"`, `"zero_inflated_beta"`,
-#'     `"zero_one_inflated_beta"` or `"zero_inflated_binomial"`;
-#'     `"quasibinomial"` also counts when `source_class` is `"glm"`.
+#'     `"zero_one_inflated_beta"` or `"zero_inflated_binomial"`.
+#'     When `source_class` is `"glm"`, only `"binomial"` and `"quasibinomial"`
+#'     specify a proportion. For `"drc"` and `"drc_set"`, only `"binomial"` does.
 #'     `NULL` or any other value treats the response as unbounded, which
 #'     changes increasing absolute ECx, [effect_at()] and the `ecnsec` column
 #'     of [nsec()].
 #'     A multivariate fit whose responses differ in family gives a character
-#'     vector named by response.}
+#'     vector with one entry named for each response.}
 #'   \item{`realisation`}{Either `"draws"` (the default) or `"bootstrap"`.
 #'     Supply `"bootstrap"` for bootstrap replicates.}
 #'   \item{`n_realisation`}{Whole number, the number of realisations.}
@@ -208,6 +209,9 @@ new_toxval_pred <- function(
   if (!complete_meta) {
     chk_partial_meta_names(meta)
     chk_curve_inputs(curves)
+    if (is.list(x_vec) && !is.null(names(x_vec))) {
+      chk::abort_chk("A list of grids in `x_vec` must be unnamed.")
+    }
     grids <- if (is.list(x_vec)) x_vec else list(x_vec)
     invisible(lapply(grids, chk_x_vec))
     first <- grids[[1]]
@@ -976,6 +980,7 @@ chk_family_keys <- function(family, keys) {
       "'response' column."
     )
   }
+  chk::chk_unique(names(family), x_name = "names of `meta$family`")
   chk::chk_subset(
     levels(keys$response),
     names(family),
@@ -996,6 +1001,9 @@ chk_names_vector <- function(x, x_name) {
 
 #' @noRd
 chk_x_vec <- function(x_vec) {
+  if (!is.null(dim(x_vec))) {
+    chk::abort_chk("Each grid in `x_vec` must be a numeric vector.")
+  }
   chk::chk_numeric(x_vec, x_name = "`x_vec`")
   chk::chk_not_any_na(x_vec, x_name = "`x_vec`")
   if (!all(is.finite(x_vec))) {
@@ -1081,7 +1089,7 @@ chk_settings <- function(x_vec, meta) {
   # itself wrongly. The compute functions read the control from the first grid
   # value, and `summarise_metric()` places realisations at `x_control`, so the
   # two must agree.
-  if (!isTRUE(all.equal(x_vec[1], meta$x_control))) {
+  if (!isTRUE(all.equal(unname(x_vec[1]), unname(meta$x_control)))) {
     chk::abort_chk(
       "`x_vec` must start at `meta$x_control`, the control concentration (",
       format(meta$x_control),
@@ -1105,7 +1113,7 @@ chk_settings <- function(x_vec, meta) {
   }
   if (
     !is.null(meta$x_original_range) &&
-      (!isTRUE(all.equal(meta$x_original_range[1], x_vec[1])) ||
+      (!isTRUE(all.equal(unname(meta$x_original_range[1]), unname(x_vec[1]))) ||
         meta$x_original_range[2] >= max(x_vec) ||
         !any(x_vec == meta$x_original_range[2]) ||
         meta$x_original_resolution != sum(x_vec <= meta$x_original_range[2]))
