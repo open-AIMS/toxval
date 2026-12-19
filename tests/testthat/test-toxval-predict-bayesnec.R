@@ -501,7 +501,28 @@ test_that("toxval_predict on a bayesnecfit records the required meta fields", {
   expect_equal(meta$n_realisation, brms::ndraws(bayesnec_nec4param$fit))
   expect_null(meta$seed)
   expect_identical(ncol(pred$keys), 0L)
-  expect_null(pred$threshold)
+  expect_identical(
+    pred$threshold[[1]],
+    unname(
+      brms::as_draws_df(
+        bayesnec_nec4param$fit,
+        variable = "b_nec_Intercept"
+      )$b_nec_Intercept
+    )
+  )
+})
+
+test_that("a two-part bayesnec threshold belongs only to its mu component", {
+  object <- list(
+    fit = list(
+      family = list(family = "hurdle_gamma"),
+      formula = list(pforms = list(nec = stats::as.formula("nec ~ 1")))
+    )
+  )
+  expect_null(toxval:::bnec_threshold(object, NULL, NULL, NA, dpar = "hu"))
+  expect_null(toxval:::bnec_threshold(object, NULL, NULL, NA))
+  object$fit$family$family <- "zero_inflated_beta"
+  expect_null(toxval:::bnec_threshold(object, NULL, NULL, NA, dpar = "zi"))
 })
 
 test_that("toxval_predict on a bayesnecfit reports a crf(log(x)) predictor in x", {

@@ -644,13 +644,13 @@ plate, because it includes the difference between plates.
 
 ## The `nec` parameter and the NSEC
 
-The `nec` parameter of the equation is a threshold within the equation, and is
-not a toxicity estimate computed from the fitted curve. The toxval package
-computes estimates from the fitted curve only, so we take the `nec` parameter
-from the posterior draws of each fit with `as_draws_df()`. The parameter is on
-the `log_x` scale. In the grouped fit, `b_nec_Intercept` is the value for the
-first plate, and the value for each other plate is the intercept plus the
-difference for that plate.
+The `nec` parameter marks the start of the decline term, but the hormetic
+response rises before that point. The `nec()` estimator therefore uses the
+decreasing NSEC of each realisation of this fit. We read the parameter itself
+from the posterior draws with `as_draws_df()` to compare it with the NSEC. The
+parameter is on the `log_x` scale. In the grouped fit, `b_nec_Intercept` is
+the value for the first plate, and the value for each other plate is the
+intercept plus the difference for that plate.
 
 ```{r}
 #| label: nec-parameter
@@ -671,6 +671,7 @@ apply(nec_grouped, 2, quantile, c(0.5, 0.025, 0.975))
 ```{r}
 #| label: nec-parameter-read
 #| echo: false
+stopifnot(nec(fit_single, x_var = "log_x")$nec_share == 0)
 nec_check <- exp(brms::posterior_epred(
   fit_grouped, newdata = data.frame(log_x = 0, plateRep = plate_levels), nlpar = "nec"
 ))

@@ -49,7 +49,10 @@
 #'   for a `brmsfit`. `which` selects a component of a `bayesnechurdlefit`;
 #'   `dpar` selects a block of a two-part `bayesnecfit`.
 #'
-#' @return A [toxval_pred] object.
+#' @return A [toxval_pred] object. Its `threshold` contains the `nec` or
+#'   `e` parameter per realisation for a single threshold fit, aligned with `curves`.
+#'   It is `NULL` for multivariate fits and when the fitted curve has no
+#'   threshold parameter that is constant across concentrations.
 #' @order 1
 #'
 #' @examplesIf requireNamespace("drc", quietly = TRUE)
@@ -242,6 +245,14 @@ toxval_predict.brmsfit <- function(
     curves = curve_set$curves,
     keys = curve_set$keys,
     x_vec = unmark_prediction_grid(x_vec),
+    threshold = brms_threshold(
+      object,
+      x_vec,
+      x_var,
+      group_var,
+      responses,
+      spec
+    ),
     asymptote = brms_asymptote(
       object,
       asymptote,
@@ -386,6 +397,7 @@ toxval_predict.drc <- function(
     curves = curve_set$curves,
     keys = curve_set$keys,
     x_vec = unmark_prediction_grid(x_vec),
+    threshold = curve_set$threshold,
     asymptote = curve_set$asymptote,
     meta = build_meta(
       object = object,
@@ -877,6 +889,7 @@ toxval_predict.bayesnecfit <- function(
     curves = list(curve),
     keys = group_keys(),
     x_vec = unmark_prediction_grid(x_vec),
+    threshold = bnec_threshold(object, newdata, x_vec, re_formula, dpar),
     asymptote = asymptote,
     meta = meta
   )
@@ -1412,6 +1425,91 @@ brms_curves <- function(
     curves = unlist(by_group, recursive = FALSE),
     keys = brms_keys(groups, responses$names)
   )
+}
+
+#' Read the `nec` predictor at each fitted curve's group level
+#' @param object A brms fit.
+#' @param x_vec,x_var The prediction grid and predictor name.
+#' @param group_var,responses,spec The grouping and response specifications.
+#' @return One threshold vector per curve, or `NULL`.
+#' @noRd
+brms_threshold <- function(
+  object,
+  x_vec,
+  x_var,
+  group_var,
+  responses,
+  spec = NULL
+) {
+  if (!is.null(responses$names)) {
+    return(NULL)
+  }
+  formula <- object$formula$pforms[["nec"]]
+  if (is.null(formula) || x_var %in% all.vars(formula[[3]])) {
+    return(NULL)
+  }
+  groups <- if (is.null(spec)) {
+    if (is.null(group_var)) {
+      list(NULL)
+    } else {
+      as.list(group_levels(object$data[[group_var]]))
+    }
+  } else {
+    spec$constants
+  }
+  lapply(seq_along(groups), function(i) {
+    grid <- if (is.list(x_vec)) x_vec[[i]] else x_vec
+    newdata <- brms_newdata(
+      grid[1],
+      x_var,
+      if (is.null(spec)) group_var else NULL,
+      if (is.null(spec)) groups[[i]] else NULL,
+      responses$trials_var
+    )
+    if (!is.null(spec)) {
+      for (var in names(groups[[i]])) {
+        newdata[[var]] <- groups[[i]][[var]]
+      }
+    }
+    unname(brms::posterior_linpred(
+      object,
+      newdata = newdata,
+      nlpar = "nec",
+      re_formula = if (is.null(spec)) NA else spec$re_formula
+    )[, 1])
+  })
+}
+
+#' Read a bayesnec threshold on the recorded predictor scale
+#' @param object A single bayesnec fit.
+#' @param newdata The prediction data.
+#' @param x_vec The prediction grid, with its fitted axis if transformed.
+#' @param re_formula The selected group terms.
+#' @param dpar The component being predicted in a two-part fit.
+#' @return One threshold vector in a list, or `NULL`.
+#' @noRd
+bnec_threshold <- function(object, newdata, x_vec, re_formula, dpar = NULL) {
+  if (
+    object$fit$family$family %in%
+      bnec_two_part_families() &&
+      !identical(dpar, "mu")
+  ) {
+    return(NULL)
+  }
+  if (!"nec" %in% names(object$fit$formula$pforms)) {
+    return(NULL)
+  }
+  value <- unname(brms::posterior_linpred(
+    object$fit,
+    newdata = newdata[1, , drop = FALSE],
+    nlpar = "nec",
+    re_formula = re_formula
+  )[, 1])
+  axis <- attr(x_vec, "fitted_axis")
+  if (!is.null(axis)) {
+    value <- bnec_axis_inverse(axis, value)
+  }
+  list(as.numeric(value))
 }
 
 #' The `keys` table of a brmsfit, with responses within groups
@@ -1989,8 +2087,53 @@ drc_curves <- function(
   list(
     curves = curves,
     keys = group_keys(if (grouped) curve_ids),
+    threshold = if (inherits(object$fct, "NEC")) {
+      values <- lapply(seq_along(curve_parms), function(i) {
+        drc_nec_threshold(object$fct, curve_parms[[i]])
+      })
+      if (all(vapply(values, is.null, logical(1)))) NULL else values
+    } else {
+      NULL
+    },
     asymptote = asymptote
   )
+}
+
+#' Read the fourth parameter of a `drc` NEC mean function
+#' @param fct A `drc` NEC mean function.
+#' @param parms The coefficient draws for one curve, in `coef()` order.
+#' @return The threshold in each draw.
+#' @noRd
+drc_nec_threshold <- function(fct, parms) {
+  env <- environment(fct$fct)
+  if (
+    is.environment(env) && exists("notFixed", envir = env, inherits = FALSE)
+  ) {
+    not_fixed <- get("notFixed", envir = env, inherits = FALSE)
+    if (
+      is.logical(not_fixed) &&
+        length(not_fixed) == 4L &&
+        !anyNA(not_fixed) &&
+        sum(not_fixed) == ncol(parms)
+    ) {
+      if (!not_fixed[4]) {
+        if (!exists("fixed", envir = env, inherits = FALSE)) {
+          return(NULL)
+        }
+        fixed <- get("fixed", envir = env, inherits = FALSE)
+        if (
+          !(is.numeric(fixed) || is.logical(fixed)) ||
+            length(fixed) != 4L ||
+            !is.finite(fixed[4])
+        ) {
+          return(NULL)
+        }
+        return(rep(as.numeric(fixed[4]), nrow(parms)))
+      }
+      return(unname(parms[, sum(not_fixed[seq_len(4)])]))
+    }
+  }
+  if (ncol(parms) == 4L) unname(parms[, 4L]) else NULL
 }
 
 #' The coefficients of a `drc` fit to bootstrap on the log scale

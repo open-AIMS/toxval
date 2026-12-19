@@ -244,6 +244,13 @@ summarise_row <- function(
   }
   beyond <- no_crossing & !excluded & !no_span & past_reference & !no_effect
   censored <- no_crossing & !excluded & !beyond
+  if ("nec_outside" %in% names(row)) {
+    outside <- row$nec_outside[[1]] & is.finite(control)
+    beyond[outside] <- FALSE
+    censored[outside] <- TRUE
+  } else {
+    outside <- rep(FALSE, length(values))
+  }
 
   placed <- values
   placed[beyond] <- x_control
@@ -267,7 +274,7 @@ summarise_row <- function(
   has_crossing <- if ("pool_state" %in% names(row)) {
     state$has_crossing
   } else {
-    any(!no_crossing)
+    any(!no_crossing | outside)
   }
   if (has_crossing) {
     quantiles <- stats::quantile(
