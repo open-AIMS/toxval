@@ -7,7 +7,7 @@
 #' A solid coloured vertical line is an estimate. Its interval is shaded when
 #' `interval = "band"`; dashed limits show a censored interval or an interval
 #' drawn with `interval = "lines"`. A dotted horizontal line is the NSEC
-#' reference, and a grey dotted vertical line ends the tested range when the
+#' reference for a row with an estimate, and a grey dotted vertical line ends the tested range when the
 #' prediction grid was extended. Colours distinguish metric, direction and,
 #' when needed, type. EC10 decreasing is blue, EC50 decreasing sky blue,
 #' NSEC decreasing vermillion, NSEC increasing orange, EC10 increasing
@@ -19,9 +19,9 @@
 #'
 #' `xform` must give finite, increasing coordinates. For a decreasing
 #' transformation, transform the predictor and fit the model on that scale
-#' before calling [toxval_predict()]. A base plot with a grid starting at zero
-#' cannot use `log = "x"`; use a ggplot scale such as
-#' `scales::pseudo_log_trans()` on the `autoplot()` result instead.
+#' before calling [toxval_predict()]. For a grid starting at zero, use
+#' `control_position` to show the control on a log concentration axis, or a
+#' ggplot scale such as `scales::pseudo_log_trans()` to show the full grid.
 #'
 #' @param x,object A [toxval_pred] object.
 #' @param estimates A `toxval` result from [ecx()] or [nsec()], or a list of
@@ -56,7 +56,9 @@
 #' @param x_breaks Optional tick positions on the displayed predictor scale.
 #' @param xlim Optional displayed predictor limits. Estimates outside these
 #'   limits are omitted from the plot and key. Give two numbers; an `NA` limit
-#'   uses the matching end of the prediction grid. `autoplot()` uses Cartesian
+#'   uses the matching end of the prediction grid. With `control_position`,
+#'   zero denotes the control. The resulting limits must be positive and
+#'   increasing. `autoplot()` uses Cartesian
 #'   limits. A later `coord_cartesian()` replaces those limits but does not
 #'   change which estimates are drawn.
 #' @param data_style `"muted"` draws translucent grey observations;
@@ -65,10 +67,42 @@
 #'   `log_` when `xform` is applied.
 #' @param ylim,log,main Base graphics axes and title. A single curve has
 #'   no panel title or ggplot facet strip by default.
+#' @param realisations Row numbers of the curve matrices to draw as light lines
+#'   above the band and below the median. The same rows are drawn in every
+#'   panel. `NULL` draws no realisations.
+#' @param reference_labels Whether to label each drawn NSEC reference with its
+#'   estimate label and response value, such as `"NSEC decreasing: 9.50"`.
+#'   Has no effect when no reference is drawn.
+#' @param control_position A positive position for a zero control and values at
+#'   zero on a log concentration axis. It must be below each positive
+#'   observation, estimate, interval limit, tested range endpoint and requested
+#'   tick. Base `plot()` requires
+#'   `log = "x"` (or `"xy"`); `autoplot()` adds a log10 x scale. The position
+#'   receives a tick labelled `0`. The curve, band and realisations begin
+#'   after a break spanning at most 16% of the log distance to the lowest panel
+#'   grid maximum, and at most 75% of the log distance to the nearest positive
+#'   observation, estimate, interval limit, tested range endpoint or axis tick.
+#'   The nearest positive value or tick must lie at least 8% of the visible
+#'   log axis width per panel column to the right of the zero tick. Automatic
+#'   decade ticks count only when `x_breaks` is absent. Drawing a curve or
+#'   realisation requires at least two grid values after the break in each
+#'   panel. The prediction grid and estimates remain unchanged.
 #' @param ... Further base graphical arguments for `plot()`; unused for
 #'   `autoplot()`.
 #' @return `plot()` returns `x` invisibly. `autoplot()` returns a ggplot object.
 #' @seealso [toxval_predict()], [summary.toxval_pred()]
+#' @examples
+#' grid <- c(0, 1, 2, 3)
+#' curves <- rbind(10 - grid, 11 - grid)
+#' pred <- new_toxval_pred(list(curves), x_vec = grid,
+#'   meta = list(x_var = "Concentration", family = "gaussian"))
+#' est <- nsec(pred)
+#' plot(pred, estimates = est, realisations = 1L, reference_labels = TRUE,
+#'   control_position = 0.01, log = "x")
+#' if (requireNamespace("ggplot2", quietly = TRUE)) {
+#'   ggplot2::autoplot(pred, estimates = est, realisations = 1L,
+#'     reference_labels = TRUE, control_position = 0.01)
+#' }
 #' @export
 plot.toxval_pred <- function(
   x,
@@ -91,6 +125,9 @@ plot.toxval_pred <- function(
   ylim = NULL,
   log = "",
   main = NULL,
+  realisations = integer(),
+  reference_labels = FALSE,
+  control_position = NULL,
   ...
 ) {
   curve <- match.arg(curve)
@@ -98,20 +135,30 @@ plot.toxval_pred <- function(
   reference <- match.arg(reference)
   legend <- match.arg(legend)
   data_style <- match.arg(data_style)
+  plot_validate_realisations(realisations, x)
+  plot_validate_reference_labels(reference_labels)
+  plot_validate_control_position(control_position, x, log)
   prepared <- prepare_toxval_plot(
     x,
     estimates,
     data,
     xform,
     prob_vals,
-    panel_labels
+    panel_labels,
+    include_pool = reference_labels && reference != "none"
   )
   n <- length(prepared$curves)
-  ncol <- plot_ncol(ncol, n)
-  plot_xlim <- plot_x_limits(
+  control <- plot_control_layout(
+    prepared,
+    control_position,
+    x_breaks,
+    ncol,
     xlim,
-    unlist(lapply(prepared$curves, `[[`, "x"), use.names = FALSE)
+    draw_lines = curve != "none" || length(realisations) > 0L
   )
+  plot_xlim <- control$xlim
+  prepared <- control$prepared
+  ncol <- plot_ncol(ncol, n)
   visible <- plot_visible_marks(
     prepared$marks,
     plot_xlim
@@ -152,29 +199,59 @@ plot.toxval_pred <- function(
       )
     graphics::par(mar = margin)
   }
+  if (!is.null(control_position) && plot_xlim[1L] > control_position) {
+    # Axis expansion can bring the omitted zero control back into view.
+    old_xaxs <- graphics::par(xaxs = "i")
+    on.exit(graphics::par(old_xaxs), add = TRUE)
+  }
+  log_y <- grepl("y", log, fixed = TRUE)
   y_ranges <- lapply(seq_len(n), function(i) {
     panel <- prepared$curves[[i]]$panel[1]
     obs <- prepared$data[prepared$data$panel == panel, , drop = FALSE]
     marks <- visible[visible$panel == panel, , drop = FALSE]
-    range(
-      c(
-        prepared$curves[[i]]$lower,
-        prepared$curves[[i]]$upper,
-        obs$y,
-        if (reference != "none") marks$reference
-      ),
-      finite = TRUE
+    keep <- control$columns[[i]]
+    values <- c(
+      prepared$curves[[i]]$lower[keep],
+      prepared$curves[[i]]$upper[keep],
+      prepared$curves[[i]]$median[keep],
+      if (length(realisations)) x$curves[[i]][realisations, keep, drop = FALSE],
+      obs$y,
+      if (reference != "none") marks$reference
     )
+    if (log_y && is.null(ylim)) {
+      values <- values[is.finite(values) & values > 0]
+      if (!length(values)) {
+        stop(
+          "A logarithmic y axis requires positive response values.",
+          call. = FALSE
+        )
+      }
+    }
+    y <- range(values, finite = TRUE)
+    if (
+      reference_labels &&
+        reference != "none" &&
+        is.null(ylim) &&
+        any(marks$metric == "nsec" & is.finite(marks$reference))
+    ) {
+      y[2L] <- if (log_y) {
+        10^(log10(y[2L]) + 0.08 * diff(log10(y)))
+      } else {
+        y[2L] + 0.08 * diff(y)
+      }
+    }
+    y
   })
   shared_y <- range(unlist(y_ranges))
   for (i in seq_len(n)) {
     one <- prepared$curves[[i]]
+    keep <- control$columns[[i]]
     panel <- one$panel[1]
     obs <- prepared$data[prepared$data$panel == panel, , drop = FALSE]
     marks <- visible[visible$panel == panel, , drop = FALSE]
     graphics::plot.default(
-      one$x,
-      one$median,
+      one$x[keep],
+      one$median[keep],
       type = "n",
       xlab = if (is.null(xlab)) plot_xlab(x, xform) else xlab,
       ylab = ylab,
@@ -190,16 +267,28 @@ plot.toxval_pred <- function(
         ylim
       },
       log = log,
-      xaxt = if (is.null(x_breaks)) "s" else "n",
+      xaxt = if (is.null(x_breaks) && is.null(control_position)) "s" else "n",
       ...
     )
     if (n == 1L && draw_legend) {
       panel_plt <- graphics::par("plt")
     }
-    if (!is.null(x_breaks)) {
+    if (!is.null(control_position)) {
+      ticks <- if (is.null(x_breaks)) graphics::axTicks(1) else x_breaks
+      ticks <- plot_control_breaks(ticks, control_position, control$tick_min)
+      graphics::axis(
+        1,
+        at = ticks,
+        labels = ifelse(ticks == control_position, "0", signif(ticks, 3))
+      )
+      plot_base_axis_break(control_position, control$gap_end, plot_xlim)
+    } else if (!is.null(x_breaks)) {
       graphics::axis(1, at = x_breaks, labels = signif(x_breaks, 3))
     }
     usr <- graphics::par("usr")
+    if (graphics::par("ylog")) {
+      usr[3:4] <- 10^usr[3:4]
+    }
     if (interval == "band") {
       for (j in seq_len(nrow(marks))) {
         mark <- marks[j, ]
@@ -222,14 +311,23 @@ plot.toxval_pred <- function(
     }
     if (curve == "band") {
       graphics::polygon(
-        c(one$x, rev(one$x)),
-        c(one$lower, rev(one$upper)),
+        c(one$x[keep], rev(one$x[keep])),
+        c(one$lower[keep], rev(one$upper[keep])),
         col = grDevices::adjustcolor("grey50", alpha.f = 0.3),
         border = NA
       )
     }
+    if (length(realisations)) {
+      graphics::matlines(
+        one$x[keep],
+        t(x$curves[[i]][realisations, keep, drop = FALSE]),
+        lty = 1,
+        lwd = 0.8,
+        col = grDevices::adjustcolor("grey35", alpha.f = 0.5)
+      )
+    }
     if (curve != "none") {
-      graphics::lines(one$x, one$median, lwd = 2)
+      graphics::lines(one$x[keep], one$median[keep], lwd = 2)
     }
     if (nrow(obs)) {
       graphics::points(
@@ -266,6 +364,23 @@ plot.toxval_pred <- function(
           col = if (reference == "black") "black" else mark$colour,
           lty = 3
         )
+        if (reference_labels && !is.na(mark$reference_label)) {
+          usr <- graphics::par("usr")
+          label <- plot_reference_label(mark)
+          width <- graphics::strwidth(label, units = "inches", cex = 1)
+          graphics::text(
+            x = if (graphics::par("xlog")) {
+              10^(usr[2] - 0.02 * diff(usr[1:2]))
+            } else {
+              usr[2] - 0.02 * diff(usr[1:2])
+            },
+            y = mark$reference,
+            labels = label,
+            adj = c(1, -0.4),
+            cex = min(0.8, 0.9 * graphics::par("pin")[1L] / width),
+            col = if (reference == "black") "black" else mark$colour
+          )
+        }
       }
     }
     if (!is.null(prepared$tested_end)) {
@@ -349,6 +464,9 @@ autoplot.toxval_pred <- function(
   xlim = NULL,
   xlab = NULL,
   ylab = "Response",
+  realisations = integer(),
+  reference_labels = FALSE,
+  control_position = NULL,
   ...
 ) {
   if (!requireNamespace("ggplot2", quietly = TRUE)) {
@@ -359,17 +477,33 @@ autoplot.toxval_pred <- function(
   reference <- match.arg(reference)
   legend <- match.arg(legend)
   data_style <- match.arg(data_style)
+  plot_validate_realisations(realisations, object)
+  plot_validate_reference_labels(reference_labels)
+  plot_validate_control_position(control_position, object, "x")
   prepared <- prepare_toxval_plot(
     object,
     estimates,
     data,
     xform,
     prob_vals,
-    panel_labels
+    panel_labels,
+    include_pool = reference_labels && reference != "none"
   )
+  control <- plot_control_layout(
+    prepared,
+    control_position,
+    x_breaks,
+    ncol,
+    xlim,
+    draw_lines = curve != "none" || length(realisations) > 0L
+  )
+  plot_xlim <- control$xlim
+  prepared <- control$prepared
+  prepared$curves <- lapply(seq_along(prepared$curves), function(i) {
+    prepared$curves[[i]][control$columns[[i]], , drop = FALSE]
+  })
   curves <- do.call(rbind, prepared$curves)
   marks <- prepared$marks
-  plot_xlim <- plot_x_limits(xlim, curves$x)
   p <- ggplot2::ggplot(curves, ggplot2::aes(x = x, y = median))
   visible <- plot_visible_marks(
     marks,
@@ -404,6 +538,23 @@ autoplot.toxval_pred <- function(
         ggplot2::aes(ymin = lower, ymax = upper),
         fill = "grey50",
         alpha = 0.3
+      )
+  }
+  if (length(realisations)) {
+    draws <- plot_realisation_data(
+      object,
+      prepared,
+      realisations,
+      control$columns
+    )
+    p <- p +
+      ggplot2::geom_line(
+        data = draws,
+        ggplot2::aes(x = x, y = y, group = realisation),
+        inherit.aes = FALSE,
+        colour = "grey35",
+        alpha = 0.5,
+        linewidth = 0.6
       )
   }
   if (curve != "none") {
@@ -463,7 +614,30 @@ autoplot.toxval_pred <- function(
           colour = if (reference == "black") "black" else mark$colour,
           linetype = "dotted"
         )
+      if (reference_labels && !is.na(mark$reference_label)) {
+        p <- p +
+          ggplot2::geom_text(
+            data = mark,
+            ggplot2::aes(x = Inf, y = reference),
+            label = plot_reference_label(mark),
+            hjust = 1.05,
+            vjust = -0.4,
+            colour = if (reference == "black") "black" else mark$colour,
+            size = 3,
+            inherit.aes = FALSE
+          )
+      }
     }
+  }
+  if (
+    reference_labels &&
+      reference != "none" &&
+      any(visible$metric == "nsec" & is.finite(visible$reference))
+  ) {
+    p <- p +
+      ggplot2::scale_y_continuous(
+        expand = ggplot2::expansion(mult = c(0.05, 0.15))
+      )
   }
   if (!is.null(prepared$tested_end)) {
     p <- p +
@@ -495,7 +669,37 @@ autoplot.toxval_pred <- function(
         ncol = plot_ncol(ncol, length(prepared$curves))
       )
   }
-  if (!is.null(x_breaks)) {
+  if (!is.null(control_position)) {
+    breaks <- if (is.null(x_breaks)) {
+      scales::breaks_log()
+    } else {
+      function(limits) x_breaks
+    }
+    p <- p +
+      ggplot2::expand_limits(x = range(control_position, curves$x)) +
+      ggplot2::scale_x_log10(
+        breaks = function(limits) {
+          plot_control_breaks(
+            breaks(limits),
+            control_position,
+            control$tick_min
+          )
+        },
+        labels = function(values) {
+          ifelse(
+            abs(log10(values / control_position)) < 1e-8,
+            "0",
+            as.character(signif(values, 3))
+          )
+        },
+        expand = if (plot_xlim[1L] > control_position) {
+          ggplot2::expansion(mult = c(0, 0.05))
+        } else {
+          ggplot2::waiver()
+        },
+        minor_breaks = NULL
+      )
+  } else if (!is.null(x_breaks)) {
     p <- p +
       ggplot2::scale_x_continuous(
         breaks = x_breaks,
@@ -511,12 +715,338 @@ autoplot.toxval_pred <- function(
       y = ylab
     ) +
     ggplot2::theme_bw()
+  if (!is.null(control_position)) {
+    p <- plot_gg_axis_break(p, control_position, control$gap_end, plot_xlim)
+  }
   if (draw_legend) {
     p <- p +
       ggplot2::labs(colour = NULL) +
       ggplot2::theme(legend.position = legend)
   }
   p
+}
+
+#' @noRd
+plot_validate_realisations <- function(realisations, x) {
+  if (is.null(realisations)) {
+    return(invisible(NULL))
+  }
+  if (
+    !is.numeric(realisations) ||
+      anyNA(realisations) ||
+      any(!is.finite(realisations)) ||
+      any(realisations != floor(realisations)) ||
+      any(realisations < 1 | realisations > x$meta$n_realisation)
+  ) {
+    stop(
+      "`realisations` must contain whole row numbers from 1 to ",
+      x$meta$n_realisation,
+      ".",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+#' @noRd
+plot_validate_reference_labels <- function(reference_labels) {
+  if (
+    !is.logical(reference_labels) ||
+      length(reference_labels) != 1L ||
+      is.na(reference_labels)
+  ) {
+    stop("`reference_labels` must be TRUE or FALSE.", call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+#' @noRd
+plot_validate_control_position <- function(control_position, x, log) {
+  if (is.null(control_position)) {
+    return(invisible(NULL))
+  }
+  if (
+    !is.numeric(control_position) ||
+      length(control_position) != 1L ||
+      !is.finite(control_position) ||
+      control_position <= 0
+  ) {
+    stop(
+      "`control_position` must be one finite positive number.",
+      call. = FALSE
+    )
+  }
+  if (!grepl("x", log, fixed = TRUE)) {
+    stop(
+      "`control_position` requires a logarithmic x axis (`log = \"x\"`).",
+      call. = FALSE
+    )
+  }
+  grid <- lapply(seq_along(x$curves), function(i) curve_grid(x, i))
+  if (
+    any(unlist(x$meta$x_control, use.names = FALSE) != 0) ||
+      any(vapply(grid, function(one) one[1L] != 0, logical(1)))
+  ) {
+    stop(
+      "`control_position` requires a prediction with control at zero.",
+      call. = FALSE
+    )
+  }
+  invisible(NULL)
+}
+
+#' @noRd
+plot_control_layout <- function(
+  prepared,
+  control_position,
+  x_breaks = NULL,
+  ncol = NULL,
+  xlim = NULL,
+  draw_lines = TRUE
+) {
+  columns <- lapply(prepared$curves, function(one) seq_len(nrow(one)))
+  grid <- unlist(lapply(prepared$curves, `[[`, "x"), use.names = FALSE)
+  if (is.null(control_position)) {
+    return(list(
+      prepared = prepared,
+      columns = columns,
+      gap_end = NULL,
+      xlim = plot_x_limits(xlim, grid)
+    ))
+  }
+  if (any(vapply(prepared$curves, function(one) one$x[1L] != 0, logical(1)))) {
+    stop(
+      "`control_position` requires `xform` to preserve zero on the displayed axis.",
+      call. = FALSE
+    )
+  }
+  maximum <- min(vapply(prepared$curves, function(one) max(one$x), numeric(1)))
+  if (control_position >= maximum) {
+    stop(
+      "`control_position` must be below the highest displayed grid value in every panel.",
+      call. = FALSE
+    )
+  }
+  axis_limits <- plot_x_limits(xlim, c(control_position, max(grid)))
+  axis_limits[axis_limits == 0] <- control_position
+  if (any(axis_limits <= 0) || axis_limits[1L] >= axis_limits[2L]) {
+    stop(
+      "`xlim` must increase from left to right and be positive after placing the zero control.",
+      call. = FALSE
+    )
+  }
+  values <- c(
+    prepared$data$x,
+    prepared$marks$estimate,
+    prepared$marks$conf.low,
+    prepared$marks$conf.high,
+    prepared$tested_end,
+    x_breaks
+  )
+  values <- values[is.finite(values)]
+  if (any(values < 0)) {
+    stop(
+      "`control_position` requires non-negative concentrations and ticks.",
+      call. = FALSE
+    )
+  }
+  offending <- values[values > 0 & values <= control_position]
+  if (length(offending)) {
+    stop(
+      "`control_position` is ",
+      plot_reference_value(control_position),
+      ", but the lowest positive observation, estimate, interval limit, tested range endpoint or requested tick ",
+      "at or below it is ",
+      plot_reference_value(min(offending)),
+      ".",
+      call. = FALSE
+    )
+  }
+  automatic <- if (is.null(x_breaks)) {
+    10^seq(floor(log10(control_position)), ceiling(log10(maximum)))
+  } else {
+    numeric()
+  }
+  nearest <- min(c(
+    values[values > control_position],
+    automatic[automatic > control_position],
+    maximum
+  ))
+  panels <- length(prepared$curves)
+  minimum <- 0.08 * min(panels, plot_ncol(ncol, panels))
+  width <- diff(log(axis_limits))
+  separation <- log(nearest / control_position) / width
+  if (
+    axis_limits[1L] <= control_position &&
+      axis_limits[2L] >= nearest &&
+      separation < minimum
+  ) {
+    stop(
+      "`control_position` ",
+      plot_reference_value(control_position),
+      " leaves less than ",
+      100 * minimum,
+      "% of the visible log x-axis width before ",
+      plot_reference_value(nearest),
+      ".",
+      call. = FALSE
+    )
+  }
+  gap <- min(
+    0.16 * log(maximum / control_position),
+    0.75 * log(nearest / control_position)
+  )
+  gap_end <- control_position * exp(gap)
+  # Both graphics systems can add ticks between decades.
+  tick_min <- if (is.null(x_breaks) && axis_limits[1L] <= control_position) {
+    control_position * exp(max(gap / 0.75, minimum * width))
+  } else {
+    gap_end
+  }
+  columns <- lapply(prepared$curves, function(one) which(one$x > gap_end))
+  if (draw_lines && any(lengths(columns) < 2L)) {
+    stop(
+      "Drawing a curve or realisation requires at least two grid values ",
+      "after the break in every panel. Lower `control_position` or use a finer grid.",
+      call. = FALSE
+    )
+  }
+  prepared$data$x[which(prepared$data$x == 0)] <- control_position
+  for (name in c("estimate", "conf.low", "conf.high")) {
+    prepared$marks[[name]][which(
+      prepared$marks[[name]] == 0
+    )] <- control_position
+  }
+  list(
+    prepared = prepared,
+    columns = columns,
+    gap_end = gap_end,
+    tick_min = tick_min,
+    xlim = axis_limits
+  )
+}
+
+#' @noRd
+plot_control_breaks <- function(raw, control_position, tick_min) {
+  raw <- raw[is.finite(raw) & raw >= tick_min * (1 - 1e-12)]
+  raw <- sort(raw)
+  raw <- raw[!duplicated(round(log10(raw), 8))]
+  c(control_position, raw)
+}
+
+#' @noRd
+plot_base_axis_break <- function(control_position, gap_end, xlim) {
+  if (xlim[1L] > control_position || xlim[2L] < gap_end) {
+    return(invisible(NULL))
+  }
+  usr <- graphics::par("usr")
+  bottom <- if (graphics::par("ylog")) 10^usr[3L] else usr[3L]
+  ratio <- gap_end / control_position
+  graphics::segments(
+    control_position * ratio^0.02,
+    bottom,
+    gap_end,
+    bottom,
+    col = "white",
+    lwd = 4,
+    xpd = TRUE
+  )
+  plt_bottom <- graphics::par("plt")[3L]
+  y_low <- graphics::grconvertY(plt_bottom - 0.008, "nfc", "user")
+  y_high <- graphics::grconvertY(plt_bottom + 0.008, "nfc", "user")
+  for (fraction in c(0.4, 0.6)) {
+    graphics::segments(
+      control_position * ratio^(fraction - 0.04),
+      y_low,
+      control_position * ratio^(fraction + 0.04),
+      y_high,
+      xpd = TRUE
+    )
+  }
+  invisible(NULL)
+}
+
+#' @noRd
+plot_gg_axis_break <- function(p, control_position, gap_end, xlim) {
+  if (xlim[1L] > control_position || xlim[2L] < gap_end) {
+    return(p)
+  }
+  middle <- sqrt(control_position * gap_end)
+  left_end <- control_position * (gap_end / control_position)^0.18
+  # Keep -Inf outside aes() so a log response scale leaves the axis in place.
+  axis_segment <- function(start, end) {
+    ggplot2::geom_segment(
+      data = data.frame(x = start, xend = end),
+      ggplot2::aes(x = x, xend = xend),
+      y = -Inf,
+      yend = -Inf,
+      linewidth = 0.4,
+      inherit.aes = FALSE
+    )
+  }
+  p +
+    axis_segment(control_position, left_end) +
+    axis_segment(gap_end, Inf) +
+    ggplot2::geom_text(
+      data = data.frame(x = middle),
+      ggplot2::aes(x = x),
+      y = -Inf,
+      inherit.aes = FALSE,
+      label = "//",
+      vjust = 0,
+      size = 3
+    ) +
+    ggplot2::theme(
+      panel.border = ggplot2::element_blank(),
+      axis.line.y.left = ggplot2::element_line(colour = "black")
+    )
+}
+
+#' @noRd
+plot_reference_label <- function(mark) {
+  value_text <- plot_reference_value(mark$reference)
+  paste0(
+    if ("reference_label" %in% names(mark)) {
+      mark$reference_label
+    } else {
+      mark$label
+    },
+    ": ",
+    value_text
+  )
+}
+
+#' @noRd
+plot_reference_value <- function(value) {
+  rounded <- signif(value, 3)
+  if (rounded != 0 && (abs(rounded) < 1e-4 || abs(rounded) >= 1e5)) {
+    return(formatC(rounded, digits = 2, format = "e"))
+  }
+  places <- if (rounded == 0) 2L else max(0L, 2L - floor(log10(abs(rounded))))
+  sprintf(paste0("%.", places, "f"), rounded)
+}
+
+#' @noRd
+plot_realisation_data <- function(x, prepared, realisations, columns) {
+  do.call(
+    rbind,
+    lapply(seq_along(prepared$curves), function(i) {
+      one <- prepared$curves[[i]]
+      selected <- columns[[i]]
+      data.frame(
+        x = rep(one$x, times = length(realisations)),
+        y = as.vector(t(x$curves[[i]][realisations, selected, drop = FALSE])),
+        realisation = rep(realisations, each = length(selected)),
+        panel = factor(
+          rep(
+            as.character(one$panel[1L]),
+            length(selected) * length(realisations)
+          ),
+          levels = levels(one$panel)
+        )
+      )
+    })
+  )
 }
 
 #' @noRd
@@ -578,13 +1108,35 @@ plot_x_limits <- function(xlim, grid) {
 #' @noRd
 plot_visible_marks <- function(marks, xlim) {
   range_x <- range(xlim)
-  marks[
+  visible <- marks[
     is.finite(marks$estimate) &
       marks$estimate >= range_x[1] &
       marks$estimate <= range_x[2],
     ,
     drop = FALSE
   ]
+  if ("reference_label" %in% names(visible)) {
+    # Only visible references in the same panel can share a label.
+    refs <- which(visible$metric == "nsec" & is.finite(visible$reference))
+    for (i in refs) {
+      same <- refs[
+        visible$panel[refs] == visible$panel[i] &
+          visible$reference[refs] == visible$reference[i] &
+          visible$label[refs] == visible$label[i]
+      ]
+      if (length(same) < 2L || i != same[1L]) {
+        next
+      }
+      if (length(unique(visible$reference_label[same])) > 1L) {
+        visible$reference_label[i] <- paste0(
+          visible$label[i],
+          " (group and pooled)"
+        )
+      }
+      visible$reference_label[same[-1L]] <- NA_character_
+    }
+  }
+  visible
 }
 
 #' @noRd
@@ -756,7 +1308,8 @@ prepare_toxval_plot <- function(
   data,
   xform,
   prob_vals,
-  panel_labels = NULL
+  panel_labels = NULL,
+  include_pool = FALSE
 ) {
   if (!inherits(x, "toxval_pred")) {
     stop("`x` must be a toxval_pred.", call. = FALSE)
@@ -873,6 +1426,9 @@ prepare_toxval_plot <- function(
     censored_limit = logical(),
     panel = factor(levels = levels(panel))
   )
+  if (include_pool) {
+    marks$reference_label <- character()
+  }
   if (!is.null(estimates)) {
     if (!is.list(estimates) || inherits(estimates, "toxval")) {
       estimates <- list(estimates)
@@ -967,6 +1523,21 @@ prepare_toxval_plot <- function(
     )
     row_colours <- plot_row_colours(rows)
     row_labels <- plot_row_labels(rows)
+    reference_row_labels <- row_labels
+    if (include_pool) {
+      for (label in unique(row_labels)) {
+        same <- row_labels == label &
+          rows$metric == "nsec" &
+          is.finite(rows$reference) &
+          is.finite(rows$estimate)
+        if (any(rows$pool[same] == "none") && any(rows$pool[same] != "none")) {
+          reference_row_labels[same & rows$pool != "none"] <- paste0(
+            label,
+            " (pooled)"
+          )
+        }
+      }
+    }
     unmatched <- integer()
     outside <- which(
       is.finite(rows$estimate) &
@@ -1009,7 +1580,7 @@ prepare_toxval_plot <- function(
         censored_limit <- is.finite(row$conf.high) &&
           abs(row$conf.high - end) <= 1e-8 * max(1, abs(end)) &&
           isTRUE(row$censored > 0)
-        marks[nrow(marks) + 1L, ] <- list(
+        entry <- list(
           row$metric,
           row$direction,
           row$type,
@@ -1022,6 +1593,10 @@ prepare_toxval_plot <- function(
           censored_limit,
           panel[j]
         )
+        if (include_pool) {
+          entry <- c(entry, list(reference_row_labels[i]))
+        }
+        marks[nrow(marks) + 1L, ] <- entry
       }
     }
     if (length(unmatched)) {
@@ -1062,5 +1637,7 @@ utils::globalVariables(c(
   "estimate",
   "label",
   "xintercept",
-  "reference"
+  "xend",
+  "reference",
+  "realisation"
 ))
