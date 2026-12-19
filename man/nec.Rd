@@ -120,19 +120,19 @@ Otherwise it uses the NSEC of the same curve and reference as \code{\link[=nsec]
 The direction is chosen per curve by the majority of realisations' terminal
 departures after their parameters: increasing if more rise than fall, and
 decreasing otherwise. A parameter named \code{nec} must be on the scale of the
-predictor in the fitted formula.
+predictor in the fitted formula and must be constant across concentrations.
 }
 \details{
-A parameter above the evaluated range is censored at its upper limit, as an
-NSEC with no crossing is. A realisation with a non-finite control is excluded
-even if its parameter is finite. The result has one row per observed level;
-levels are not pooled.
+If the curve stays flat and the threshold exceeds the grid maximum,
+the estimate is censored at that maximum. A realisation with a non-finite
+control is excluded even if its parameter is finite. The result has one row
+per observed level. Levels are not pooled.
 
-A result with only threshold realisations has \code{metric = "nec"}; one with
-only NSEC realisations has \code{metric = "nsec"}; a mixture has
-\code{metric = "n(s)ec"}. \code{nec_share} is the proportion of realisations estimated
-from the parameter. Model sets and grouped, joint or hurdle \code{bayesnec} fits
-are not supported.
+The included realisations determine \code{metric}. It is \code{"nec"} if all use
+the threshold, \code{"nsec"} if none do and \code{"n(s)ec"} for a mixture.
+\code{nec_share} is the proportion of all realisations that use the threshold,
+including those with a censored threshold. Model sets and grouped, joint
+or hurdle \code{bayesnec} fits are not supported.
 }
 \examples{
 \dontshow{if (requireNamespace("drc", quietly = TRUE)) withAutoprint(\{ # examplesIf}

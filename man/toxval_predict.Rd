@@ -227,8 +227,9 @@ hurdle family and \code{"zi"} for a zero-inflated family.}
 }
 \value{
 A \link{toxval_pred} object. Its \code{threshold} contains the \code{nec} or
-\code{e} parameter per realisation for a threshold fit, aligned with \code{curves};
-it is \code{NULL} when the fit has no threshold parameter.
+\code{e} parameter per realisation for a single threshold fit, aligned with \code{curves}.
+It is \code{NULL} for multivariate fits and when the fitted curve has no
+threshold parameter that is constant across concentrations.
 }
 \description{
 Evaluates a fitted concentration-response model over a grid of predictor

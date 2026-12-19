@@ -8,18 +8,18 @@
 #' The direction is chosen per curve by the majority of realisations' terminal
 #' departures after their parameters: increasing if more rise than fall, and
 #' decreasing otherwise. A parameter named `nec` must be on the scale of the
-#' predictor in the fitted formula.
+#' predictor in the fitted formula and must be constant across concentrations.
 #'
-#' A parameter above the evaluated range is censored at its upper limit, as an
-#' NSEC with no crossing is. A realisation with a non-finite control is excluded
-#' even if its parameter is finite. The result has one row per observed level;
-#' levels are not pooled.
+#' If the curve stays flat and the threshold exceeds the grid maximum,
+#' the estimate is censored at that maximum. A realisation with a non-finite
+#' control is excluded even if its parameter is finite. The result has one row
+#' per observed level. Levels are not pooled.
 #'
-#' A result with only threshold realisations has `metric = "nec"`; one with
-#' only NSEC realisations has `metric = "nsec"`; a mixture has
-#' `metric = "n(s)ec"`. `nec_share` is the proportion of realisations estimated
-#' from the parameter. Model sets and grouped, joint or hurdle `bayesnec` fits
-#' are not supported.
+#' The included realisations determine `metric`. It is `"nec"` if all use
+#' the threshold, `"nsec"` if none do and `"n(s)ec"` for a mixture.
+#' `nec_share` is the proportion of all realisations that use the threshold,
+#' including those with a censored threshold. Model sets and grouped, joint
+#' or hurdle `bayesnec` fits are not supported.
 #'
 #' @inheritParams toxval_params
 #' @param object A single `brmsfit`, `drc` NEC fit, `bayesnecfit`, or a
@@ -119,7 +119,7 @@ nec.default <- function(object, ...) {
     )
   }
   chk::abort_chk(
-    "This fit has no threshold parameter named `nec` or `e` in a `drc` NEC equation; use `nsec()`."
+    "This fit has no supported threshold constant across concentrations; use `nsec()`."
   )
 }
 
@@ -240,7 +240,7 @@ nec_single <- function(
       )
     }
     chk::abort_chk(
-      "This fit has no threshold parameter named `nec` or `e` in a `drc` NEC equation; use `nsec()`."
+      "This fit has no supported threshold constant across concentrations; use `nsec()`."
     )
   }
   if (is.null(sig_val)) {
@@ -260,6 +260,7 @@ nec_single <- function(
   )
   rows <- rows[rows$direction == selected[rows$.curve], , drop = FALSE]
   share <- numeric(nrow(rows))
+  metric <- character(nrow(rows))
   rows$nec_outside <- vector("list", nrow(rows))
   for (i in seq_len(nrow(rows))) {
     curve <- rows$.curve[i]
@@ -267,9 +268,6 @@ nec_single <- function(
     grid <- curve_grid(pred, curve)
     threshold <- pred$threshold[[curve]]
     control <- rows$control[[i]]
-    outside <- threshold > max(grid)
-    outside[is.na(outside)] <- FALSE
-    rows$nec_outside[[i]] <- outside
     flat <- vapply(
       seq_along(threshold),
       function(j) {
@@ -277,8 +275,7 @@ nec_single <- function(
         if (
           !is.finite(threshold[j]) ||
             !is.finite(control[j]) ||
-            !is.finite(y[1]) ||
-            outside[j]
+            !is.finite(y[1])
         ) {
           return(FALSE)
         }
@@ -291,7 +288,16 @@ nec_single <- function(
       },
       logical(1)
     )
+    outside <- flat & threshold > max(grid)
+    rows$nec_outside[[i]] <- outside
     share[i] <- mean(flat)
+    metric[i] <- if (!any(flat)) {
+      "nsec"
+    } else if (all(flat[is.finite(control)])) {
+      "nec"
+    } else {
+      "n(s)ec"
+    }
     rows$draws[[i]][flat] <- threshold[flat]
     rows$draws[[i]][outside | !is.finite(control)] <- NA_real_
   }
@@ -306,11 +312,7 @@ nec_single <- function(
     xform = xform,
     draws = draws
   )
-  result$metric <- ifelse(
-    share == 1,
-    "nec",
-    ifelse(share == 0, "nsec", "n(s)ec")
-  )
+  result$metric <- metric
   result$nec_share <- share
   result <- dplyr::relocate(result, nec_share, .after = "conf.high")
   validate_toxval(result)

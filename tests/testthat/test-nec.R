@@ -222,6 +222,7 @@ test_that("a non-finite control excludes a finite threshold draw", {
   pred$control <- list(c(NA_real_, 10))
   result <- suppressWarnings(nec(pred, draws = TRUE))
   expect_identical(result$excluded, 0.5)
+  expect_identical(result$metric, "nec")
   expect_identical(result$nec_share, 0.5)
   expect_true(is.na(result$draws[[1]]$value.draw[1]))
 })
@@ -254,6 +255,10 @@ test_that("multivariate threshold fits are refused", {
   fit <- nsec_multi_model_2
   fit$formula$forms[[1]]$pforms$nec <- stats::as.formula("nec ~ 1")
   expect_error(nec(fit, x_var = "dose"), "Multivariate threshold fits")
+  expect_null(brms_threshold(
+    fit,
+    responses = brms_responses(nsec_multi_model_2)
+  ))
   pred <- toxval_predict(nsec_multi_model_2, x_var = "dose", resolution = 6)
   expect_error(nec(pred), "Multivariate fits")
 })
@@ -300,4 +305,26 @@ test_that("a smooth bayesnec fit has no threshold parameter", {
   pred <- toxval_predict(bayesnec_ecx4param, resolution = 50)
   expect_null(pred$threshold)
   expect_error(nec(pred), "use `nsec\\(\\)`")
+})
+
+test_that("only flat curves use a threshold above the grid", {
+  pred <- compute_pred(
+    curves = list(rbind(c(10, 11, 8, 6), c(9, 9, 9, 9))),
+    x_vec = 0:3
+  )
+  pred$threshold <- list(c(4, 4))
+  expect_warning(result <- nec(pred, draws = TRUE), "censored")
+  fallback <- suppressWarnings(nsec(pred, draws = TRUE))
+  expected <- fallback$draws[[which(
+    fallback$direction == "decreasing"
+  )]]$value.draw[1]
+  expect_true(is.finite(expected))
+  expect_equal(result$draws[[1]]$value.draw, c(expected, Inf))
+  expect_equal(result$censored, 0.5)
+  expect_equal(result$nec_share, 0.5)
+})
+
+test_that("a brms threshold cannot vary with concentration", {
+  fit <- list(formula = list(pforms = list(nec = nec ~ log(x))))
+  expect_null(brms_threshold(fit, x_var = "x", responses = list(names = NULL)))
 })

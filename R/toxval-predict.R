@@ -50,8 +50,9 @@
 #'   `dpar` selects a block of a two-part `bayesnecfit`.
 #'
 #' @return A [toxval_pred] object. Its `threshold` contains the `nec` or
-#'   `e` parameter per realisation for a threshold fit, aligned with `curves`;
-#'   it is `NULL` when the fit has no threshold parameter.
+#'   `e` parameter per realisation for a single threshold fit, aligned with `curves`.
+#'   It is `NULL` for multivariate fits and when the fitted curve has no
+#'   threshold parameter that is constant across concentrations.
 #' @order 1
 #'
 #' @examplesIf requireNamespace("drc", quietly = TRUE)
@@ -1441,21 +1442,10 @@ brms_threshold <- function(
   spec = NULL
 ) {
   if (!is.null(responses$names)) {
-    threshold_response <- vapply(
-      object$formula$forms,
-      function(form) {
-        "nec" %in% names(form$pforms)
-      },
-      logical(1)
-    )
-    if (any(threshold_response)) {
-      chk::abort_chk(
-        "Multivariate threshold fits are not supported by `nec()`."
-      )
-    }
     return(NULL)
   }
-  if (!"nec" %in% names(object$formula$pforms)) {
+  formula <- object$formula$pforms[["nec"]]
+  if (is.null(formula) || x_var %in% all.vars(formula[[3]])) {
     return(NULL)
   }
   groups <- if (is.null(spec)) {
