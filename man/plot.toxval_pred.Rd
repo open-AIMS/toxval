@@ -109,7 +109,9 @@ root of the number of curves. Both methods use the same panel arrangement.}
 
 \item{xlim}{Optional displayed predictor limits. Estimates outside these
 limits are omitted from the plot and key. Give two numbers; an \code{NA} limit
-uses the matching end of the prediction grid. \code{autoplot()} uses Cartesian
+uses the matching end of the prediction grid. With \code{control_position},
+zero denotes the control. The resulting limits must be positive and
+increasing. \code{autoplot()} uses Cartesian
 limits. A later \code{coord_cartesian()} replaces those limits but does not
 change which estimates are drawn.}
 
@@ -126,17 +128,18 @@ Has no effect when no reference is drawn.}
 
 \item{control_position}{A positive position for a zero control and values at
 zero on a log concentration axis. It must be below each positive
-observation, estimate and interval limit. Base \code{plot()} requires
+observation, estimate, interval limit, tested range endpoint and requested
+tick. Base \code{plot()} requires
 \code{log = "x"} (or \code{"xy"}); \code{autoplot()} adds a log10 x scale. The position
 receives a tick labelled \code{0}. The curve, band and realisations begin
 after a break spanning at most 16\% of the log distance to the lowest panel
 grid maximum, and at most 75\% of the log distance to the nearest positive
-observation, estimate, interval limit or axis tick. On the visible log
-axis, the nearest positive value or tick must lie at least 8\% of the axis
-width per panel column to the right of the zero tick. This keeps adjacent
-labels apart; automatic decade ticks count only when \code{x_breaks} is absent.
-The prediction grid and
-estimates remain unchanged.}
+observation, estimate, interval limit, tested range endpoint or axis tick.
+The nearest positive value or tick must lie at least 8\% of the visible
+log axis width per panel column to the right of the zero tick. Automatic
+decade ticks count only when \code{x_breaks} is absent. Drawing a curve or
+realisation requires at least two grid values after the break in each
+panel. The prediction grid and estimates remain unchanged.}
 
 \item{...}{Further base graphical arguments for \code{plot()}; unused for
 \code{autoplot()}.}
@@ -172,13 +175,8 @@ ggplot scale such as \code{scales::pseudo_log_trans()} to show the full grid.
 \examples{
 grid <- c(0, 1, 2, 3)
 curves <- rbind(10 - grid, 11 - grid)
-pred <- new_toxval_pred(
-  curves = list(curves), keys = data.frame(row.names = 1L), x_vec = grid,
-  meta = list(source_class = "example", x_var = "Concentration",
-    group_var = NULL, multi_var = NULL, resolution = length(grid),
-    x_range = range(grid), x_control = 0, family = "gaussian",
-    realisation = "draws", n_realisation = nrow(curves), seed = NULL)
-)
+pred <- new_toxval_pred(list(curves), x_vec = grid,
+  meta = list(x_var = "Concentration", family = "gaussian"))
 est <- nsec(pred)
 plot(pred, estimates = est, realisations = 1L, reference_labels = TRUE,
   control_position = 0.01, log = "x")

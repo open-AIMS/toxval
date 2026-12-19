@@ -262,6 +262,48 @@ test_that("selected realisations use the same rows in every panel", {
   }
 })
 
+test_that("automatic base limits include the selected part of a realisation", {
+  pred <- compute_pred(list(rbind(matrix(10, 99, 4), c(500, 100:102))), 0:3)
+  withr::local_pdf(tempfile(fileext = ".pdf"))
+  plot(pred, realisations = 100L)
+  expect_gte(graphics::par("usr")[4], 500)
+  plot(pred, realisations = 100L, log = "x", control_position = 0.1)
+  expect_gte(graphics::par("usr")[4], 102)
+  expect_lt(graphics::par("usr")[4], 500)
+  plot(pred, realisations = 100L, ylim = c(8, 12))
+  expect_lt(graphics::par("usr")[4], 100)
+})
+
+test_that("log response limits exclude nonpositive values from selected rows", {
+  pred <- compute_pred(
+    list(rbind(matrix(10, 99, 4), c(500, 100, -1, 102))),
+    0:3
+  )
+  withr::local_pdf(tempfile(fileext = ".pdf"))
+  plot(pred, realisations = 100L, log = "xy", control_position = 0.1)
+  limits <- 10^graphics::par("usr")[3:4]
+  expect_gt(limits[1], 1)
+  expect_gte(limits[2], 102)
+  pred$curves[[1]][] <- -1
+  expect_error(plot(pred, log = "y"), "positive response")
+})
+
+test_that("interval bands span a logarithmic response axis", {
+  pred <- plot_pred()
+  withr::local_pdf(tempfile(fileext = ".pdf"))
+  grDevices::dev.control(displaylist = "enable")
+  plot(
+    pred,
+    plot_estimate(pred),
+    log = "xy",
+    control_position = 0.1,
+    legend = "none"
+  )
+  calls <- base_plot_calls(grDevices::recordPlot())
+  rect <- calls[["C_rect"]][[2L]]
+  expect_equal(c(rect[[3L]], rect[[5L]]), 10^graphics::par("usr")[3:4])
+})
+
 test_that("reference labels follow visible NSEC references", {
   skip_if_not_installed("ggplot2")
   pred <- plot_pred("grouped")
@@ -389,6 +431,7 @@ test_that("the zero control is displayed at a labelled position on a log axis", 
 })
 
 test_that("new plot arguments reject invalid values", {
+  skip_if_not_installed("ggplot2")
   pred <- plot_pred()
   bad_rows <- list(0, 3, 1.5, NA_real_, Inf, "1")
   for (rows in bad_rows) {
@@ -538,6 +581,31 @@ test_that("a dense zero grid draws after a break without altering the grid", {
   expect_equal(sum(names(calls) == "C_segments"), 4L)
 })
 
+test_that("the break leaves enough grid values to draw requested lines", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  expect_error(
+    record_base_plot(pred, control_position = 1.9, log = "x"),
+    "at least two grid values"
+  )
+  expect_error(
+    ggplot2::autoplot(
+      pred,
+      control_position = 1.9,
+      curve = "none",
+      realisations = 1L
+    ),
+    "at least two grid values"
+  )
+  p <- ggplot2::autoplot(
+    pred,
+    control_position = 1.9,
+    curve = "none",
+    data = data.frame(x = c(0, 3), y = c(10, 7))
+  )
+  expect_silent(ggplot2::ggplot_build(p))
+})
+
 test_that("the common break retains a curve in panels with shorter grids", {
   skip_if_not_installed("ggplot2")
   first <- 0:3
@@ -572,6 +640,7 @@ test_that("the common break retains a curve in panels with shorter grids", {
 })
 
 test_that("positive observations and marks cannot precede the control tick", {
+  skip_if_not_installed("ggplot2")
   pred <- plot_pred()
   est <- plot_estimate(pred)
   cases <- list(
@@ -670,6 +739,7 @@ test_that("zero x limits and transformations receive clear control handling", {
 })
 
 test_that("realisations accept NULL and state the available row count", {
+  skip_if_not_installed("ggplot2")
   pred <- plot_pred()
   expect_equal(
     names(base_plot_calls(record_base_plot(pred, realisations = NULL)$plot)),
@@ -732,12 +802,52 @@ test_that("reference text preserves precision and identifies pooled rows", {
   single <- plot_pred()
   top <- plot_estimate(single)
   top$reference <- max(single$curves[[1]])
+  labelled <- ggplot2::autoplot(
+    single,
+    estimates = top,
+    reference_labels = TRUE
+  )
+  panel <- ggplot2::ggplot_build(labelled)$layout$panel_params[[1L]]
+  expect_gt(panel$y.range[2] - top$reference, 0.1 * diff(panel$y.range))
   withr::local_pdf(tempfile(fileext = ".pdf"))
   grDevices::dev.control(displaylist = "enable")
   plot(single, estimates = top, reference_labels = TRUE, legend = "none")
   expect_gt(graphics::par("usr")[4L], top$reference)
   calls <- base_plot_calls(grDevices::recordPlot())
   expect_true("C_text" %in% names(calls))
+})
+
+test_that("equal pooled and group references share a label in their panel", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred("grouped")
+  est <- list(plot_estimate(pred, pooled = TRUE), plot_estimate(pred))
+  p <- ggplot2::autoplot(pred, estimates = est, reference_labels = TRUE)
+  text <- Filter(function(layer) inherits(layer$geom, "GeomText"), p$layers)
+  expected <- c(
+    "NSEC decreasing (group and pooled): 9.50",
+    "NSEC decreasing (pooled): 9.50"
+  )
+  expect_equal(
+    unname(vapply(text, function(layer) layer$aes_params$label, character(1))),
+    expected
+  )
+  calls <- base_plot_calls(
+    record_base_plot(pred, est, reference_labels = TRUE, legend = "none")$plot
+  )
+  labels <- vapply(
+    calls[names(calls) == "C_text"],
+    function(call) as.character(call[[2L]][[3L]]),
+    character(1)
+  )
+  expect_equal(unname(labels), expected)
+  withr::local_pdf(tempfile(fileext = ".pdf"), width = 7, height = 7)
+  graphics::par(mfrow = c(1, 2))
+  cex <- calls[["C_text"]][[2L]][[8L]]
+  expect_lt(
+    graphics::strwidth(expected[1], units = "inches", cex = cex),
+    graphics::par("pin")[1L]
+  )
+  expect_equal(p$scales$get_scales("colour")$breaks, "NSEC decreasing")
 })
 
 test_that("the axis break stops before observations and requested ticks", {
@@ -816,6 +926,53 @@ test_that("the axis break stops before observations and requested ticks", {
   )
 })
 
+test_that("the log axis break respects the tested range of an extended prediction", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred(extended = TRUE)
+  pred$x_vec <- c(0, 0.42, 1, 3)
+  pred$meta$x_original_range <- c(0, 0.42)
+  pred$meta$x_original_resolution <- 2L
+  expect_error(ggplot2::autoplot(pred, control_position = 0.5), "0.420")
+  expect_error(
+    record_base_plot(pred, control_position = 0.4, log = "x"),
+    "0.420"
+  )
+  p <- ggplot2::autoplot(pred, control_position = 0.34)
+  expect_equal(min(p$data$x), 0.42)
+})
+
+test_that("a hidden curve retains the log grid and invalid coordinates fail early", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  p <- ggplot2::autoplot(
+    pred,
+    control_position = 0.4,
+    curve = "none",
+    data = data.frame(x = 0, y = 10)
+  )
+  panel <- ggplot2::ggplot_build(p)$layout$panel_params[[1L]]
+  expect_gte(10^panel$x.range[2L], 3)
+  expect_error(
+    ggplot2::autoplot(pred, control_position = 0.4, xlim = c(-1, 3)),
+    "xlim.*positive"
+  )
+  expect_error(
+    record_base_plot(
+      pred,
+      control_position = 0.4,
+      log = "x",
+      data = data.frame(x = -1, y = 10)
+    ),
+    "non-negative"
+  )
+  expect_error(
+    ggplot2::autoplot(pred, control_position = 0.4, xform = function(x) {
+      replace(x, 1, NA_real_)
+    }),
+    "xform.*finite"
+  )
+})
+
 test_that("control scale training leaves free response ranges independent", {
   skip_if_not_installed("ggplot2")
   pred <- plot_pred("multi")
@@ -874,7 +1031,50 @@ test_that("the break stays within base limits and spans each shared axis", {
   expect_error(plot_control_layout(prepared, 0.9), "0.9.*1.00|0.9.*1")
 })
 
+test_that("automatic ticks between decades leave room for the control", {
+  skip_if_not_installed("ggplot2")
+  pred <- compute_pred(
+    rep(list(rbind(10 - 0:3, 11 - 0:3)), 5),
+    0:3,
+    keys = data.frame(group = factor(letters[1:5])),
+    group_var = "site"
+  )
+  p <- ggplot2::autoplot(pred, control_position = 0.35)
+  axis <- ggplot2::ggplot_build(p)$layout$panel_params[[1]]$x
+  ticks <- 10^axis$breaks[is.finite(axis$breaks)]
+  calls <- base_plot_calls(
+    record_base_plot(pred, log = "x", control_position = 0.35)$plot
+  )
+  base_ticks <- calls[[tail(which(names(calls) == "C_axis"), 1L)]][[2L]][[3L]]
+  for (values in list(ticks, base_ticks)) {
+    expect_equal(values[1], 0.35)
+    expect_gte(log(values[2] / 0.35) / log(3 / 0.35), 0.24)
+  }
+})
+
+test_that("axis expansion cannot reintroduce an excluded zero control", {
+  skip_if_not_installed("ggplot2")
+  pred <- plot_pred()
+  obs <- data.frame(x = c(0, 1), y = c(10, 9))
+  limits <- c(0.41, 3)
+  p <- ggplot2::autoplot(
+    pred,
+    data = obs,
+    control_position = 0.4,
+    xlim = limits
+  )
+  panel <- ggplot2::ggplot_build(p)$layout$panel_params[[1]]
+  expect_gt(10^panel$x.range[1], 0.4)
+  expect_false("0" %in% panel$x$get_labels())
+  withr::local_pdf(tempfile(fileext = ".pdf"))
+  old <- graphics::par("xaxs")
+  plot(pred, data = obs, log = "x", control_position = 0.4, xlim = limits)
+  expect_gt(10^graphics::par("usr")[1], 0.4)
+  expect_identical(graphics::par("xaxs"), old)
+})
+
 test_that("explicit ticks replace automatic ticks in break validation", {
+  skip_if_not_installed("ggplot2")
   pred <- plot_pred()
   obs <- data.frame(x = c(0, 2), y = c(10, 8))
   ticks <- c(0, 2, 3)
@@ -920,6 +1120,7 @@ test_that("explicit ticks replace automatic ticks in break validation", {
 })
 
 test_that("ggplot omits break marks when x limits cut the break", {
+  skip_if_not_installed("ggplot2")
   pred <- plot_pred()
   obs <- data.frame(x = c(0, 1, 2), y = c(10, 9, 8))
   full <- ggplot2::autoplot(pred, data = obs, control_position = 0.4)
@@ -964,7 +1165,27 @@ test_that("ggplot omits break marks when x limits cut the break", {
   )
 })
 
+test_that("the ggplot axis break remains visible on a log response scale", {
+  skip_if_not_installed("ggplot2")
+  p <- ggplot2::autoplot(plot_pred(), control_position = 0.01) +
+    ggplot2::scale_y_log10()
+  expect_silent(built <- ggplot2::ggplot_build(p))
+  marks <- vapply(
+    p$layers,
+    function(layer) {
+      inherits(layer$geom, c("GeomSegment", "GeomText"))
+    },
+    logical(1)
+  )
+  expect_equal(sum(marks), 3L)
+  for (layer in built$data[marks]) {
+    expect_equal(layer$y, -Inf)
+    if ("yend" %in% names(layer)) expect_equal(layer$yend, -Inf)
+  }
+})
+
 test_that("control errors use short values and ggplot draws the left axis", {
+  skip_if_not_installed("ggplot2")
   pred <- plot_pred()
   obs <- data.frame(x = 0.636913971518996, y = 9)
   expect_error(
