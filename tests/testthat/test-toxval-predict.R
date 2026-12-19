@@ -708,7 +708,8 @@ test_that("toxval_predict orders the curves of a drc fit by level, not by row", 
         byrow = TRUE,
         dimnames = list(NULL, names(mu))
       )
-    }
+    },
+    .package = "toxval"
   )
   result <- toxval_predict(
     fit,
@@ -983,7 +984,8 @@ test_that("toxval_predict at the fitted coefficients reproduces predict()", {
         byrow = TRUE,
         dimnames = list(NULL, names(mu))
       )
-    }
+    },
+    .package = "toxval"
   )
   result <- toxval_predict(
     nsec_drc_1,
@@ -1243,6 +1245,8 @@ test_that("NEC fits without valid fixed-position metadata use natural-scale draw
     pred$curves[[1]],
     toxval:::drc_eval_curve(fit, pred$x_vec, natural)
   )
+  expect_null(pred$threshold)
+  expect_error(nec(pred), "threshold.*could not be identified")
   expect_no_error(nsec(fit, n_boot = 20, seed = 42))
 
   for (not_fixed in list(
@@ -1256,6 +1260,7 @@ test_that("NEC fits without valid fixed-position metadata use natural-scale draw
     )
     fit$fct$fct <- malformed
     expect_equal(toxval:::drc_log_parms(fit), character())
+    expect_null(toxval:::drc_nec_threshold(fit$fct, natural))
   }
 })
 
@@ -1520,7 +1525,8 @@ test_that("toxval_predict builds each curve of a drc fit with shared parameters"
         byrow = TRUE,
         dimnames = list(NULL, names(mu))
       )
-    }
+    },
+    .package = "toxval"
   )
   result <- toxval_predict(
     fit,

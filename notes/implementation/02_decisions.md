@@ -180,10 +180,13 @@ new vocabulary.
 Settled 2026-09-04 (RF). Stated in full in [REFACTOR-claude.md §3.6](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-claude.md).
 
 An estimate is sought in both directions on every curve and `direction` is a
-column of the result, so there is no `direction` argument and no `auto`
-override. `hormesis_def` is removed rather than repaired: a hormetic curve has
-both an increasing and a decreasing crossing and both are reported. #1 and #8
-close as a consequence.
+column of the result. The 2026-09-04 ruling did not offer a `direction`
+argument or an `auto` override. RF accepted an optional `direction` argument
+on 2026-12-17 (#130): it selects the returned rows and their warnings, while
+both directions are still searched and the default returns both. `hormesis_def`
+is deprecated and ignored: a hormetic curve has both an increasing and a
+decreasing crossing, and both are returned by default. #1 and #8 close as a
+consequence.
 
 Two points settled in the discussion:
 

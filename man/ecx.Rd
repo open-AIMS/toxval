@@ -10,6 +10,7 @@ ecx(
   proportion = 0.1,
   type = "absolute",
   reference = NULL,
+  direction = c("decreasing", "increasing"),
   x_var = NULL,
   group_var = NULL,
   pool = "none",
@@ -46,6 +47,12 @@ supplied. \code{"direct"} must be supplied alone. See Details.}
 
 \item{reference}{A number, the response value whose crossing is sought under
 \code{type = "direct"}. Supplied only under \code{"direct"}.}
+
+\item{direction}{One or both of \code{"decreasing"} and \code{"increasing"}.
+Both are returned by default. A single value returns only that
+direction's rows, which equal the matching rows of the default, since
+both directions are estimated in every call. Rows are ordered decreasing
+then increasing, regardless of the order supplied.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the
@@ -118,14 +125,15 @@ decreasing.}
 error. Use \code{draws}.}
 
 \item{hormesis_def, horme}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Both
-directions are now always estimated, so these are ignored.}
+directions are returned by default; use \code{direction} to select one.
+These arguments are ignored.}
 
 \item{by_group}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Supplying \code{group_var}
 gives one estimate per level.}
 }
 \value{
 A \code{toxval} tibble with one row per curve, type, proportion and
-direction, and the columns:
+requested direction, and the columns:
 \itemize{
 \item \code{metric}: \code{"ecx"}.
 \item \code{direction}: \code{"decreasing"} or \code{"increasing"}.
@@ -162,8 +170,8 @@ model class and the number of realisations above the rows.
 }
 \description{
 Estimates the concentration at which the fitted response changes by a given
-proportion from the control, in each direction, for a fitted
-concentration-response model.
+proportion from the control, in the requested direction or directions, for
+a fitted concentration-response model.
 }
 \details{
 The model is evaluated over a grid of concentrations once per realisation,
@@ -202,8 +210,8 @@ It estimates the ECx of the average curve. Each method uses the original
 grid for a \code{"range"} span and searches to \code{extrapolate} when supplied.
 
 Each realisation is searched for both a decreasing and an increasing
-crossing, and each direction is a row of the result. A direction in which no
-realisation crosses is returned with \code{NA} estimates.
+crossing. Each direction named in \code{direction} is a row of the result, and a
+direction in which no realisation crosses is returned with \code{NA} estimates.
 
 \code{type} names what \code{proportion} is taken of, from the control, the predicted
 response at the control concentration, by default the control recorded at
@@ -253,9 +261,9 @@ asymptote, is excluded from the summary. The \code{censored} and \code{excluded}
 columns give the share of all realisations in each row. A warning names
 \code{censored} when a reported quantile is censored, and names \code{excluded} when
 some realisations are excluded. A direction with all realisations excluded
-does not warn when
-the other direction of the same curve and proportion is not wholly excluded,
-even if it has no crossing within the evaluated range.
+does not warn when the other returned direction of the same curve and
+proportion is not wholly excluded, even if it has no crossing within the
+evaluated range. When it is the only requested direction, it warns.
 A row with no reported quantile does not warn for censoring even if its
 \code{censored} share is positive.
 \code{extrapolate} extends a fitted model's search beyond the original grid;
@@ -291,6 +299,9 @@ fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
 
 # EC10 and EC50, as proportions of the span from the control down to 0
 ecx(fit, proportion = c(0.1, 0.5), seed = 42)
+
+# Return only the decreasing EC10
+ecx(fit, direction = "decreasing", seed = 42)
 
 # EC10 of the span from the control to the lower asymptote
 ecx(fit, type = "relative", seed = 42)

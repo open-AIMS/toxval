@@ -10,6 +10,7 @@ nsec(
   sig_val = NULL,
   type = "absolute",
   anchor = NULL,
+  direction = c("decreasing", "increasing"),
   x_var = NULL,
   group_var = NULL,
   pool = "none",
@@ -65,6 +66,12 @@ It is \code{"model"} otherwise, including a list of \code{drc} fits. Both give t
 same result for a single model. Under \code{"component"},
 the \code{reference} column reports the \code{prob_vals[1]} quantile of the
 component references across realisations, as \code{control} does.}
+
+\item{direction}{One or both of \code{"decreasing"} and \code{"increasing"}.
+Both are returned by default. A single value returns only that
+direction's rows, which equal the matching rows of the default, since
+both directions are estimated in every call. Rows are ordered decreasing
+then increasing, regardless of the order supplied.}
 
 \item{x_var}{A string naming the predictor variable in \code{object}, or \code{NULL}
 where the class of \code{object} records which of its variables is the
@@ -134,7 +141,8 @@ decreasing.}
 error. Use \code{draws}.}
 
 \item{hormesis_def, horme}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Both
-directions are now always estimated, so these are ignored.}
+directions are returned by default; use \code{direction} to select one.
+These arguments are ignored.}
 
 \item{by_group}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Supplying \code{group_var}
 gives one estimate per level.}
@@ -142,8 +150,8 @@ gives one estimate per level.}
 \item{curveid}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use \code{group_var}.}
 }
 \value{
-A \code{toxval} tibble with one row per curve, type and direction, and the
-columns:
+A \code{toxval} tibble with one row per curve, type and requested
+direction, and the columns:
 \itemize{
 \item \code{metric}: \code{"nsec"}.
 \item \code{direction}: \code{"decreasing"} or \code{"increasing"}.
@@ -195,8 +203,8 @@ model class and the number of realisations above the rows.
 \description{
 Estimates the No-Significant-Effect Concentration (NSEC), the concentration
 at which the fitted response departs from the control by more than its
-uncertainty allows, in each direction, for a fitted concentration-response
-model.
+uncertainty allows, in the requested direction or directions, for a fitted
+concentration-response model.
 }
 \details{
 The model is evaluated over a grid of concentrations once per realisation,
@@ -245,7 +253,8 @@ present, and otherwise the lowest concentration in the data; see
 \code{\link[=toxval_predict]{toxval_predict()}}),
 and for the increasing direction the \code{1 - sig_val} quantile. The NSEC is
 found for each realisation against that reference, and the realisations are
-summarised by \code{prob_vals}. A direction in which no realisation crosses is
+summarised by \code{prob_vals}. Both directions are searched, and \code{direction}
+selects the rows returned. A direction in which no realisation crosses is
 returned with \code{NA} estimates.
 
 By construction, about \code{sig_val} of the realisations have a control already
@@ -258,9 +267,10 @@ is censored, the reported quantiles are observed order statistics.
 The \code{censored} and \code{excluded} columns give the share of all realisations in
 each row. A warning names \code{censored} when a reported quantile is censored,
 and names \code{excluded} when some realisations have a non-finite control. A direction
-with all realisations excluded does not warn when the other direction of
-the same curve is not wholly excluded, even if it has no crossing within
-the evaluated range.
+with all realisations excluded does not warn when the other returned
+direction of the same curve is not wholly excluded, even if it has no
+crossing within the evaluated range. When it is the only requested
+direction, it warns.
 A row with no reported quantile does not warn for censoring even if its
 \code{censored} share is positive.
 \code{extrapolate} extends a fitted model's search beyond the original grid;
@@ -311,6 +321,7 @@ existing calls.
 \donttest{
 fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
 nsec(fit, seed = 42)
+nsec(fit, direction = "decreasing", seed = 42)
 
 nsec(fit, sig_val = 0.05, seed = 42)
 

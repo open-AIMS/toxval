@@ -181,9 +181,10 @@ session warns that its meaning changed in toxval 2.0.0.
 
 For both definitions, the same realisations were evaluated in one `ecx()`
 call. The resulting rows are ordered as supplied: `relative`, then `absolute`.
-Each proportion has a row for each direction of change; the increasing estimates
-here are `NA`. The `reference` column gives the response at which each ECx is
-read, and the `control` column the response it is measured from.
+By default, each proportion has a row for each direction of change; the
+increasing estimates here are `NA`. The `reference` column gives the response
+at which each ECx is read, and the `control` column the response it is measured
+from.
 
 ```{r}
 #| label: ec-ryegrass

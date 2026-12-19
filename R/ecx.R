@@ -1,8 +1,8 @@
 #' Estimate ECx values from a fitted model
 #'
 #' Estimates the concentration at which the fitted response changes by a given
-#' proportion from the control, in each direction, for a fitted
-#' concentration-response model.
+#' proportion from the control, in the requested direction or directions, for
+#' a fitted concentration-response model.
 #'
 #' @details
 #' The model is evaluated over a grid of concentrations once per realisation,
@@ -41,8 +41,8 @@
 #' grid for a `"range"` span and searches to `extrapolate` when supplied.
 #'
 #' Each realisation is searched for both a decreasing and an increasing
-#' crossing, and each direction is a row of the result. A direction in which no
-#' realisation crosses is returned with `NA` estimates.
+#' crossing. Each direction named in `direction` is a row of the result, and a
+#' direction in which no realisation crosses is returned with `NA` estimates.
 #'
 #' `type` names what `proportion` is taken of, from the control, the predicted
 #' response at the control concentration, by default the control recorded at
@@ -91,9 +91,9 @@
 #' columns give the share of all realisations in each row. A warning names
 #' `censored` when a reported quantile is censored, and names `excluded` when
 #' some realisations are excluded. A direction with all realisations excluded
-#' does not warn when
-#' the other direction of the same curve and proportion is not wholly excluded,
-#' even if it has no crossing within the evaluated range.
+#' does not warn when the other returned direction of the same curve and
+#' proportion is not wholly excluded, even if it has no crossing within the
+#' evaluated range. When it is the only requested direction, it warns.
 #' A row with no reported quantile does not warn for censoring even if its
 #' `censored` share is positive.
 #' `extrapolate` extends a fitted model's search beyond the original grid;
@@ -134,7 +134,7 @@
 #'   `reference` under `type = "direct"`.
 #'
 #' @return A `toxval` tibble with one row per curve, type, proportion and
-#'   direction, and the columns:
+#'   requested direction, and the columns:
 #'
 #'   - `metric`: `"ecx"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
@@ -175,6 +175,9 @@
 #' # EC10 and EC50, as proportions of the span from the control down to 0
 #' ecx(fit, proportion = c(0.1, 0.5), seed = 42)
 #'
+#' # Return only the decreasing EC10
+#' ecx(fit, direction = "decreasing", seed = 42)
+#'
 #' # EC10 of the span from the control to the lower asymptote
 #' ecx(fit, type = "relative", seed = 42)
 #'
@@ -211,6 +214,7 @@ ecx <- function(
   proportion = 0.1,
   type = "absolute",
   reference = NULL,
+  direction = c("decreasing", "increasing"),
   x_var = NULL,
   group_var = NULL,
   pool = "none",
@@ -227,6 +231,7 @@ ecx <- function(
   horme = lifecycle::deprecated(),
   by_group = lifecycle::deprecated()
 ) {
+  direction <- chk_direction(direction)
   chk_ecx_types(type)
   pool_missing <- missing(pool)
   pool <- chk_pool(pool)
@@ -277,14 +282,14 @@ ecx <- function(
     lifecycle::deprecate_warn(
       "2.0.0",
       "ecx(hormesis_def)",
-      details = "Both directions are now estimated; the argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(horme)) {
     lifecycle::deprecate_warn(
       "2.0.0",
       "ecx(horme)",
-      details = "Both directions are now estimated; the argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(by_group)) {
@@ -392,7 +397,8 @@ ecx <- function(
     pred,
     proportion = proportion,
     type = type,
-    reference = reference
+    reference = reference,
+    direction = direction
   )
   if (identical(pred$meta$source_class, "bayesnecgroupfit")) {
     rows <- full_bnec_group_rows(
@@ -400,7 +406,12 @@ ecx <- function(
       pred,
       pool,
       "ecx",
-      list(proportion = proportion, type = type, reference = reference)
+      list(
+        proportion = proportion,
+        type = type,
+        reference = reference,
+        direction = direction
+      )
     )
   }
   rows$.curve <- metric_curve_indices(rows, pred$keys)
@@ -415,13 +426,18 @@ ecx <- function(
       arguments = list(
         proportion = proportion,
         type = type,
-        reference = reference
+        reference = reference,
+        direction = direction
       )
     )
   } else if (pool %in% c("mixture", "mean_estimate")) {
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)
   }
   rows <- mark_mean_curve_lower(rows, pred, xform)
+  # Remove the other direction after `full_bnec_group_rows()`, which matches
+  # rows by position, and before the summary, whose warnings must concern only
+  # the returned rows.
+  rows <- rows[rows$direction %in% direction, ]
   summarise_metric(
     rows,
     pred,

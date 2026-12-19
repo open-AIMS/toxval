@@ -335,7 +335,7 @@ the lower limit of the EC10 interval (`r fmt(s_ec10$conf.low)` µg/L;
 
 The estimates for the increasing direction are `NA`, because no realisation of
 this declining curve rises to its increasing reference within the range of the
-data. toxval returns both directions for each curve.
+data. toxval returns both directions for each curve by default.
 
 ## A model set
 
@@ -763,7 +763,7 @@ The fit passes `bayesnec::check_sampling()` with no divergent transitions, a
 maximum R-hat of `r fmt(hormesis_sampling$max_rhat)` and a minimum effective
 sample size of `r fmt(hormesis_sampling$min_ess, 0)` over its
 `r brms::ndraws(hormesis_fit$fit)` draws. We estimated the EC10 and the NSEC in
-both directions from one prediction, at toxval's defaults.
+both directions from one prediction, as returned by default in toxval.
 
 ```{r}
 #| label: hormesis-estimates

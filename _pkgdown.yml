@@ -10,6 +10,7 @@ reference:
   contents:
   - ecx
   - effect_at
+  - nec
   - nsec
   - nsec_multi
 - title: Comparing estimates
@@ -19,6 +20,7 @@ reference:
 - title: Predictions and plots
   contents:
   - toxval_predict
+  - summary.toxval_pred
   - plot.toxval_pred
   - toxval_params
 - title: Building predictions

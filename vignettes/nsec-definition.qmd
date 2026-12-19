@@ -71,9 +71,10 @@ For each curve, `nsec()` does three things.
 3. It summarises the crossings by the quantiles in `prob_vals` (by default the
    median and the 2.5 and 97.5 per cent quantiles).
 
-Both directions are sought on each call and returned as one row per direction,
-identified by the `direction` column, and a direction in which no realisation
-crosses is returned with `NA` estimates.
+Both directions are sought on each call. By default both are returned, as one
+row per direction identified by the `direction` column, and the `direction`
+argument returns one of them alone. A direction in which no realisation crosses
+is returned with `NA` estimates.
 
 The reference is a quantile of the control realisations, so it is defined only
 across realisations, and all realisations of a curve are measured against the

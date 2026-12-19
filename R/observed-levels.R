@@ -518,6 +518,13 @@ predict_bnec_observed <- function(
     curves = curves,
     keys = group_keys(spec$labels),
     x_vec = curve_grids,
+    threshold = if (
+      all(vapply(parts, function(part) is.null(part$threshold), logical(1)))
+    ) {
+      NULL
+    } else {
+      lapply(parts, function(part) part$threshold[[1]])
+    },
     asymptote = lapply(parts, function(part) part$asymptote[[1]]),
     meta = meta
   )

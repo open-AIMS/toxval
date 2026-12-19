@@ -16,8 +16,9 @@ exceedance(object, threshold, estimate = c("nsec", "ecx"), ...)
 \item{estimate}{The estimate to compare: \code{"nsec"} (the default) or \code{"ecx"}.
 \code{"nec"} is not supported because toxval has no NEC estimator.}
 
-\item{...}{Arguments passed to \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}}, including \code{proportion},
-\code{type}, \code{xform}, \code{extrapolate}, and prediction and bootstrap settings.
+\item{...}{Arguments passed to \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}}, including \code{direction},
+\code{proportion}, \code{type}, \code{xform}, \code{extrapolate}, and prediction and bootstrap
+settings.
 \code{draws} is set to \code{TRUE} internally and must not be supplied.}
 }
 \value{
@@ -38,7 +39,8 @@ are retained where present.
 Compare the realisations of an ECx or NSEC with a threshold concentration.
 The comparison is strict: a realisation equal to \code{threshold} does not exceed
 it. The result has one row for each row returned by \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}},
-including each direction, type and group.
+including each requested direction, type and group. By default, both
+directions are included.
 }
 \details{
 A finite realisation exceeds the threshold when its value is

@@ -23,7 +23,7 @@ group_contrast(
 result, the metric is read from its rows.}
 
 \item{...}{Named arguments passed to \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}} for a fit,
-including \code{group_var}. \code{draws} and \code{pool} are set internally.}
+including \code{group_var} and \code{direction}. \code{draws} and \code{pool} are set internally.}
 
 \item{prob_vals}{The central, lower and upper quantile probabilities.}
 
@@ -44,9 +44,9 @@ so it cannot be combined with an \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]
 \description{
 \code{group_contrast()} compares an ECx or NSEC between two groups whose
 realisations are aligned within one fit. It takes a grouped fit and the
-arguments of \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}}, or a \code{toxval} result made with
-\code{draws = TRUE}. The first group is the numerator of the ratio and the
-first term of the difference.
+arguments of \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}}, including \code{direction}, or a \code{toxval}
+result made with \code{draws = TRUE}. The first group is the numerator of the
+ratio and the first term of the difference.
 }
 \details{
 Each ratio and difference is calculated from values at the same posterior

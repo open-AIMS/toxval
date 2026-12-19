@@ -165,8 +165,12 @@
 #'   the realisations. Partial lists accept the fields in Metadata; complete
 #'   lists may include fields defined by another package. See Metadata.
 #' @param threshold An unnamed list of numeric vectors of per-realisation
-#'   values of a threshold parameter such as an NEC, one element per row of
-#'   `keys`, or `NULL` where the model has none.
+#'   values of the `nec` parameter of a threshold `brmsfit` or `bayesnecfit`,
+#'   or the `e` parameter of a `drc` NEC fit. Each element aligns with one
+#'   curve in `keys` order, and each value aligns with the same numbered draw
+#'   or bootstrap replicate in that curve. `NULL` means the fit has no
+#'   threshold parameter. The parameter is not necessarily a no-effect
+#'   concentration; [nec()] checks each realisation against its curve.
 #' @param control An unnamed list of numeric vectors, one per row of `keys`,
 #'   giving the control response for each realisation. When supplied, [ecx()]
 #'   and [nsec()] use it in place of the first column of `curves`. Each vector

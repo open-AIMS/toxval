@@ -1,4 +1,105 @@
 # parameters --------------------------------------------------------------
+test_that("nsec direction keeps default rows and their draws across fit classes", {
+  skip_if_not_installed("bayesnec")
+  drc_fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
+  glm_fit <- stats::glm(
+    rootl ~ conc,
+    data = drc::ryegrass,
+    family = gaussian()
+  )
+  cases <- list(
+    list(object = brms_model_1, x_var = "x"),
+    list(object = drc_fit, n_boot = 4, seed = 42),
+    list(object = list(LL = drc_fit), n_boot = 4, seed = 42),
+    list(object = glm_fit, x_var = "conc", n_boot = 4, seed = 42),
+    list(object = bnec_model_1),
+    list(object = bayesnec_manec_example),
+    list(object = bayesnec_group_unequal, pool = "mean_curve"),
+    list(object = bayesnec_hurdle_log),
+    list(object = brms_observed_plate, x_var = "x", group_var = "treatment")
+  )
+  for (i in seq_along(cases)) {
+    args <- c(cases[[i]], list(resolution = 12, draws = TRUE))
+    full <- suppressWarnings(do.call(nsec, args))
+    one <- c("decreasing", "increasing")[(i - 1L) %% 2L + 1L]
+    selected <- suppressWarnings(do.call(
+      nsec,
+      c(args, list(direction = one))
+    ))
+    expect_identical(selected, full[full$direction == one, , drop = FALSE])
+  }
+})
+
+test_that("nsec returns the same default rows for either pair order", {
+  pred <- compute_pred(list(rbind(10 - 0:4, 11 - 0:4)), 0:4)
+  full <- nsec(pred, draws = TRUE)
+  expect_identical(
+    nsec(pred, direction = c("decreasing", "increasing"), draws = TRUE),
+    full
+  )
+  expect_identical(
+    nsec(pred, direction = c("increasing", "decreasing"), draws = TRUE),
+    full
+  )
+  for (one in c("decreasing", "increasing")) {
+    expect_identical(
+      nsec(pred, direction = one, draws = TRUE),
+      full[full$direction == one, , drop = FALSE]
+    )
+  }
+})
+
+test_that("nsec direction rejects invalid selections", {
+  pred <- compute_pred(list(rbind(10 - 0:4, 11 - 0:4)), 0:4)
+  for (value in list(
+    "sideways",
+    c("decreasing", "decreasing"),
+    NA_character_,
+    character()
+  )) {
+    expect_error(
+      nsec(pred, direction = value),
+      "`direction`.*'decreasing'.*'increasing'"
+    )
+  }
+})
+
+test_that("nsec direction omits censoring warnings for a left-out row", {
+  x_vec <- 0:10
+  pred <- compute_pred(list(censored_nsec_curves(x_vec)), x_vec)
+  expect_warning(nsec(pred, direction = "decreasing"), "`censored` column")
+  expect_no_warning(nsec(pred, direction = "increasing"))
+})
+
+test_that("nsec direction omits asymptote warnings for a left-out row", {
+  warning_state <- toxval:::.relative_warning_state
+  was_warned <- warning_state$warned
+  withr::defer(warning_state$warned <- was_warned)
+  warning_state$warned <- TRUE
+  pred <- compute_pred(
+    list(rbind(c(10, 9, 8), c(11, 10, 9))),
+    0:2,
+    asymptote = list(list(
+      decreasing = c(0, NA_real_),
+      increasing = c(20, 20)
+    ))
+  )
+  pred$meta$draw_model <- c("a", "b")
+  warnings_for <- function(direction) {
+    warnings <- character()
+    withCallingHandlers(
+      nsec(pred, type = "relative", direction = direction),
+      warning = function(w) {
+        warnings <<- c(warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    )
+    warnings
+  }
+  expect_false(any(grepl("asymptote", warnings_for("increasing"))))
+  expect_true(any(grepl("decreasing asymptote", warnings_for("decreasing"))))
+})
+
 # The argument checks in the nsec() generic run before dispatch, so the error
 # tests in this section do not depend on the class of the fit.
 test_that("prob_vals warnings behave as expected", {

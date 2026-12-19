@@ -2,8 +2,8 @@
 #'
 #' Estimates the No-Significant-Effect Concentration (NSEC), the concentration
 #' at which the fitted response departs from the control by more than its
-#' uncertainty allows, in each direction, for a fitted concentration-response
-#' model.
+#' uncertainty allows, in the requested direction or directions, for a fitted
+#' concentration-response model.
 #'
 #' @details
 #' The model is evaluated over a grid of concentrations once per realisation,
@@ -52,7 +52,8 @@
 #' [toxval_predict()]),
 #' and for the increasing direction the `1 - sig_val` quantile. The NSEC is
 #' found for each realisation against that reference, and the realisations are
-#' summarised by `prob_vals`. A direction in which no realisation crosses is
+#' summarised by `prob_vals`. Both directions are searched, and `direction`
+#' selects the rows returned. A direction in which no realisation crosses is
 #' returned with `NA` estimates.
 #'
 #' By construction, about `sig_val` of the realisations have a control already
@@ -65,9 +66,10 @@
 #' The `censored` and `excluded` columns give the share of all realisations in
 #' each row. A warning names `censored` when a reported quantile is censored,
 #' and names `excluded` when some realisations have a non-finite control. A direction
-#' with all realisations excluded does not warn when the other direction of
-#' the same curve is not wholly excluded, even if it has no crossing within
-#' the evaluated range.
+#' with all realisations excluded does not warn when the other returned
+#' direction of the same curve is not wholly excluded, even if it has no
+#' crossing within the evaluated range. When it is the only requested
+#' direction, it warns.
 #' A row with no reported quantile does not warn for censoring even if its
 #' `censored` share is positive.
 #' `extrapolate` extends a fitted model's search beyond the original grid;
@@ -140,8 +142,8 @@
 #'   component references across realisations, as `control` does.
 #' @param curveid `r lifecycle::badge("deprecated")` Use `group_var`.
 #'
-#' @return A `toxval` tibble with one row per curve, type and direction, and the
-#'   columns:
+#' @return A `toxval` tibble with one row per curve, type and requested
+#'   direction, and the columns:
 #'
 #'   - `metric`: `"nsec"`.
 #'   - `direction`: `"decreasing"` or `"increasing"`.
@@ -193,6 +195,7 @@
 #' \donttest{
 #' fit <- drc::drm(rootl ~ conc, data = drc::ryegrass, fct = drc::LL.4())
 #' nsec(fit, seed = 42)
+#' nsec(fit, direction = "decreasing", seed = 42)
 #'
 #' nsec(fit, sig_val = 0.05, seed = 42)
 #'
@@ -223,6 +226,7 @@ nsec <- function(
   sig_val = NULL,
   type = "absolute",
   anchor = NULL,
+  direction = c("decreasing", "increasing"),
   x_var = NULL,
   group_var = NULL,
   pool = "none",
@@ -239,6 +243,7 @@ nsec <- function(
   by_group = lifecycle::deprecated(),
   curveid = lifecycle::deprecated()
 ) {
+  direction <- chk_direction(direction)
   chk_ecx_types(type, allow_direct = FALSE)
   pool_missing <- missing(pool)
   pool <- chk_pool(pool)
@@ -266,14 +271,14 @@ nsec <- function(
     lifecycle::deprecate_warn(
       "2.0.0",
       "nsec(hormesis_def)",
-      details = "Both directions are now estimated; the argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(horme)) {
     lifecycle::deprecate_warn(
       "2.0.0",
       "nsec(horme)",
-      details = "Both directions are now estimated; the argument is ignored."
+      details = "Both directions are returned by default; use `direction` to select one. The argument is ignored."
     )
   }
   if (lifecycle::is_present(curveid)) {
@@ -433,14 +438,25 @@ nsec <- function(
     }
   }
 
-  rows <- compute_nsec(pred, sig_val = sig_val, type = type, anchor = anchor)
+  rows <- compute_nsec(
+    pred,
+    sig_val = sig_val,
+    type = type,
+    anchor = anchor,
+    direction = direction
+  )
   if (identical(pred$meta$source_class, "bayesnecgroupfit")) {
     rows <- full_bnec_group_rows(
       rows,
       pred,
       pool,
       "nsec",
-      list(sig_val = sig_val, type = type, anchor = anchor)
+      list(
+        sig_val = sig_val,
+        type = type,
+        anchor = anchor,
+        direction = direction
+      )
     )
   }
   rows$.curve <- metric_curve_indices(rows, pred$keys)
@@ -452,12 +468,21 @@ nsec <- function(
       pool,
       xform,
       metric = "nsec",
-      arguments = list(sig_val = sig_val, type = type, anchor = anchor)
+      arguments = list(
+        sig_val = sig_val,
+        type = type,
+        anchor = anchor,
+        direction = direction
+      )
     )
   } else if (pool %in% c("mixture", "mean_estimate")) {
     rows <- pool_metric_rows(rows, pred, counts, pool, xform)
   }
   rows <- mark_mean_curve_lower(rows, pred, xform)
+  # Remove the other direction after `full_bnec_group_rows()`, which matches
+  # rows by position, and before the summary, whose warnings must concern only
+  # the returned rows.
+  rows <- rows[rows$direction %in% direction, ]
   summarise_metric(
     rows,
     pred,
