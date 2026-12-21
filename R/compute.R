@@ -201,6 +201,8 @@ compute_nsec <- function(
     chk::abort_chk("`sig_val` must give one value per curve.")
   }
   invisible(lapply(sig_val, chk_sig_val))
+  # Input names would change the direction names in component_reference().
+  sig_val <- unname(sig_val)
   chk_ecx_types(type, allow_direct = FALSE)
   chk_anchor(anchor)
   for (one_type in type) {

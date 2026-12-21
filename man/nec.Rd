@@ -5,9 +5,10 @@
 \alias{nec.brmsfit}
 \alias{nec.drc}
 \alias{nec.bayesnecfit}
+\alias{nec.bayesmanecfit}
 \alias{nec.toxval_pred}
 \alias{nec.default}
-\title{Estimate the no-effect concentration of a single threshold fit}
+\title{Estimate a no-effect concentration from threshold fits and model sets}
 \usage{
 nec(
   object,
@@ -22,7 +23,8 @@ nec(
   draws = FALSE,
   prob_vals = c(0.5, 0.025, 0.975),
   xform = identity,
-  seed = NULL
+  seed = NULL,
+  anchor = NULL
 )
 
 \method{nec}{brmsfit}(object, ...)
@@ -31,13 +33,16 @@ nec(
 
 \method{nec}{bayesnecfit}(object, ...)
 
+\method{nec}{bayesmanecfit}(object, ...)
+
 \method{nec}{toxval_pred}(object, ...)
 
 \method{nec}{default}(object, ...)
 }
 \arguments{
-\item{object}{A single \code{brmsfit}, \code{drc} NEC fit, \code{bayesnecfit}, or a
-\link{toxval_pred} from one of these fits with a filled \code{threshold} slot.}
+\item{object}{A single \code{brmsfit}, \code{drc} NEC fit or \code{bayesnecfit}, a
+\code{bayesmanecfit}, a list of \code{drc} fits, or a \link{toxval_pred} from one of
+these fits.}
 
 \item{...}{Additional prediction arguments, such as \code{n_boot} for a \code{drc}
 fit or \code{asymptote} for a \code{brmsfit}.}
@@ -97,17 +102,23 @@ concentration. It must be monotone over the evaluated range and may be
 decreasing.}
 
 \item{seed}{A whole number to seed the \code{drc} bootstrap, or \code{NULL}.}
+
+\item{anchor}{Only \code{"component"} is accepted. The default uses it.
+For a single fit the component is the fit itself; for a model set each
+selected equation supplies its own control. \code{"model"} is refused.}
 }
 \value{
 A \code{toxval} tibble with one row per curve. \code{metric} is \code{"nec"},
-\code{"nsec"} or \code{"n(s)ec"} according to the share using the parameter;
+\code{"nsec"} or \code{"n(s)ec"} according to which included realisations use the
+parameter;
 \code{direction} is the selected departure direction, and \code{group} and
 \code{response} identify fitted curves when present. \code{estimate}, \code{conf.low}
 and \code{conf.high} are the \code{prob_vals} quantiles after \code{xform}.
 \code{nec_share}, \code{censored} and \code{excluded} are shares of all realisations.
 \code{sig_val} is the NSEC reference probability, \code{type} is \code{"absolute"},
-\code{pool} is \code{"none"}, \code{control} and \code{reference} describe the response
-levels used, and \code{asymptote} is \code{NA} for this absolute response metric.
+\code{anchor} is \code{"component"} and \code{pool} is \code{"none"}. \code{control} and
+\code{reference} describe the response levels used, and \code{asymptote} is \code{NA}
+for this absolute response metric.
 With \code{draws = TRUE}, the \code{draws} column contains each value in
 \code{value.draw} and its aligned index in \code{.draw}.
 }
@@ -125,14 +136,28 @@ predictor in the fitted formula and must be constant across concentrations.
 \details{
 If the curve stays flat and the threshold exceeds the grid maximum,
 the estimate is censored at that maximum. A realisation with a non-finite
-control is excluded even if its parameter is finite. The result has one row
+control is excluded even if its parameter is finite. A realisation that
+needs an NSEC is excluded if its reference is undefined. A threshold
+estimate does not require an NSEC reference. The result has one row
 per observed level. Levels are not pooled.
 
 The included realisations determine \code{metric}. It is \code{"nec"} if all use
 the threshold, \code{"nsec"} if none do and \code{"n(s)ec"} for a mixture.
 \code{nec_share} is the proportion of all realisations that use the threshold,
-including those with a censored threshold. Model sets and grouped, joint
-or hurdle \code{bayesnec} fits are not supported.
+including those with a censored threshold.
+
+For a \code{bayesmanecfit} or a list of \code{drc} fits, each selected equation's
+realisation uses its threshold where the curve is flat up to it, and its
+NSEC otherwise. Equations without a threshold always use their NSEC.
+These NSECs use \code{anchor = "component"}, the control of each equation.
+\code{anchor = "model"} is refused because the N(S)EC is defined under the
+component anchor. The default NSEC for a list of \code{drc} fits instead uses
+the model anchor, so its value can differ from the N(S)EC.
+The direction of a set is selected across all its realisations: each
+threshold equation contributes its terminal departure after its parameter,
+and each other equation contributes its terminal departure from control.
+Grouped, joint and hurdle \code{bayesnec} fits and model sets with predictions
+for individual observed levels are not supported.
 }
 \examples{
 \dontshow{if (requireNamespace("drc", quietly = TRUE)) withAutoprint(\{ # examplesIf}
