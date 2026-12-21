@@ -470,13 +470,57 @@ test_that("sets label all threshold and all smooth realisations", {
   expect_identical(smooth$nec_share, 0)
 })
 
-test_that("an infinite set threshold is censored like a single threshold", {
+test_that("an infinite set threshold uses the NSEC, as a single fit does", {
   pred <- set_nec_prediction(6, 0, 0)
   pred$threshold[[1]][1] <- Inf
+  result <- suppressWarnings(nec(pred, draws = TRUE))
+  fallback <- suppressWarnings(nsec(pred, anchor = "component", draws = TRUE))
+  fallback <- fallback[fallback$direction == "decreasing", ]
+  expect_true(is.finite(fallback$draws[[1]]$value.draw[1]))
+  expect_identical(
+    result$draws[[1]]$value.draw[1],
+    fallback$draws[[1]]$value.draw[1]
+  )
+  expect_identical(result$metric, "n(s)ec")
+  expect_identical(result$nec_share, 5 / 6)
+  expect_identical(result$censored, 0)
+
+  single <- compute_pred(list(pred$curves[[1]][1, , drop = FALSE]), pred$x_vec)
+  single$threshold <- list(Inf)
+  single_result <- suppressWarnings(nec(single, draws = TRUE))
+  expect_identical(single_result$metric, "nsec")
+  expect_identical(
+    single_result$draws[[1]]$value.draw,
+    result$draws[[1]]$value.draw[1]
+  )
+})
+
+test_that("only flat set curves use a threshold above the grid", {
+  pred <- set_nec_prediction(6, 0, 0)
+  pred$curves[[1]][2, ] <- 1
+  pred$threshold[[1]][1:2] <- 11
   expect_warning(result <- nec(pred, draws = TRUE), "censored")
+  fallback <- suppressWarnings(nsec(pred, anchor = "component", draws = TRUE))
+  fallback <- fallback[fallback$direction == "decreasing", ]
+  expect_true(is.finite(fallback$draws[[1]]$value.draw[1]))
+  expect_identical(
+    result$draws[[1]]$value.draw[1:2],
+    c(fallback$draws[[1]]$value.draw[1], Inf)
+  )
+  expect_identical(result$metric, "n(s)ec")
   expect_identical(result$nec_share, 5 / 6)
   expect_identical(result$censored, 1 / 6)
-  expect_true(is.infinite(result$draws[[1]]$value.draw[1]))
+})
+
+test_that("a set's metric counts only included realisations", {
+  pred <- set_nec_prediction(6, 0, 0)
+  pred$threshold[[1]][1] <- Inf
+  pred$control <- list(c(NA_real_, rep(1, 5)))
+  result <- suppressWarnings(nec(pred, draws = TRUE))
+  expect_identical(result$excluded, 1 / 6)
+  expect_identical(result$metric, "nec")
+  expect_identical(result$nec_share, 5 / 6)
+  expect_true(is.na(result$draws[[1]]$value.draw[1]))
 })
 
 test_that("single and set results give the component anchor", {

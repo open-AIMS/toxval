@@ -297,48 +297,8 @@ nec_single <- function(
     character(1)
   )
   rows <- rows[rows$direction == selected[rows$.curve], , drop = FALSE]
-  share <- numeric(nrow(rows))
-  metric <- character(nrow(rows))
-  rows$nec_outside <- vector("list", nrow(rows))
-  for (i in seq_len(nrow(rows))) {
-    curve <- rows$.curve[i]
-    response <- pred$curves[[curve]]
-    grid <- curve_grid(pred, curve)
-    threshold <- pred$threshold[[curve]]
-    control <- rows$control[[i]]
-    flat <- vapply(
-      seq_along(threshold),
-      function(j) {
-        y <- response[j, ]
-        if (
-          !is.finite(threshold[j]) ||
-            !is.finite(control[j]) ||
-            !is.finite(y[1])
-        ) {
-          return(FALSE)
-        }
-        checked <- y[grid <= threshold[j]]
-        if (any(!is.finite(checked))) {
-          return(FALSE)
-        }
-        tolerance <- 1e-8 * max(abs(y[is.finite(y)]))
-        all(abs(checked - control[j]) <= tolerance)
-      },
-      logical(1)
-    )
-    outside <- flat & threshold > max(grid)
-    rows$nec_outside[[i]] <- outside
-    share[i] <- mean(flat)
-    metric[i] <- if (!any(flat)) {
-      "nsec"
-    } else if (all(flat[is.finite(control)])) {
-      "nec"
-    } else {
-      "n(s)ec"
-    }
-    rows$draws[[i]][flat] <- threshold[flat]
-    rows$draws[[i]][outside | !is.finite(control)] <- NA_real_
-  }
+  used <- nec_use_threshold(rows, pred)
+  rows <- used$rows
   rows$ecnsec <- NULL
   rows$pool <- "none"
   result <- summarise_metric(
@@ -349,8 +309,8 @@ nec_single <- function(
     xform = xform,
     draws = draws
   )
-  result$metric <- metric
-  result$nec_share <- share
+  result$metric <- used$metric
+  result$nec_share <- used$share
   result <- dplyr::relocate(result, nec_share, .after = "conf.high")
   validate_toxval(result)
   result
@@ -468,7 +428,38 @@ nec_set <- function(
     character(1)
   )
   rows <- rows[rows$direction == selected[rows$.curve], , drop = FALSE]
+  used <- nec_use_threshold(rows, pred)
+  rows <- used$rows
+  rows$ecnsec <- NULL
+  rows$pool <- "none"
+  result <- summarise_metric(
+    rows,
+    pred,
+    metric = "n(s)ec",
+    prob_vals = prob_vals,
+    xform = xform,
+    draws = draws
+  )
+  result$metric <- used$metric
+  result$nec_share <- used$share
+  result <- dplyr::relocate(result, nec_share, .after = "conf.high")
+  validate_toxval(result)
+  result
+}
+
+#' Use each realisation's threshold where its curve is flat up to it
+#'
+#' A flat realisation whose threshold lies above the grid is censored there.
+#' A realisation with a non-finite control is excluded and does not count
+#' towards `metric`, but does count in the denominator of `share`.
+#' @param rows NSEC rows of the selected direction, with `.curve`.
+#' @param pred The prediction the rows were computed from.
+#' @return A list: `rows` with threshold draws substituted and `nec_outside`
+#'   added, and `share` and `metric` with one value per row.
+#' @noRd
+nec_use_threshold <- function(rows, pred) {
   share <- numeric(nrow(rows))
+  metric <- character(nrow(rows))
   rows$nec_outside <- vector("list", nrow(rows))
   for (i in seq_len(nrow(rows))) {
     curve <- rows$.curve[i]
@@ -476,9 +467,6 @@ nec_set <- function(
     grid <- curve_grid(pred, curve)
     threshold <- pred$threshold[[curve]]
     control <- rows$control[[i]]
-    outside <- threshold > max(grid)
-    outside[is.na(outside)] <- FALSE
-    rows$nec_outside[[i]] <- outside
     flat <- vapply(
       seq_along(threshold),
       function(j) {
@@ -486,8 +474,7 @@ nec_set <- function(
         if (
           !is.finite(threshold[j]) ||
             !is.finite(control[j]) ||
-            !is.finite(y[1]) ||
-            outside[j]
+            !is.finite(y[1])
         ) {
           return(FALSE)
         }
@@ -500,29 +487,20 @@ nec_set <- function(
       },
       logical(1)
     )
+    outside <- flat & threshold > max(grid)
+    rows$nec_outside[[i]] <- outside
     share[i] <- mean(flat)
+    metric[i] <- if (!any(flat)) {
+      "nsec"
+    } else if (all(flat[is.finite(control)])) {
+      "nec"
+    } else {
+      "n(s)ec"
+    }
     rows$draws[[i]][flat] <- threshold[flat]
     rows$draws[[i]][outside | !is.finite(control)] <- NA_real_
   }
-  rows$ecnsec <- NULL
-  rows$pool <- "none"
-  result <- summarise_metric(
-    rows,
-    pred,
-    metric = "n(s)ec",
-    prob_vals = prob_vals,
-    xform = xform,
-    draws = draws
-  )
-  result$metric <- ifelse(
-    share == 1,
-    "nec",
-    ifelse(share == 0, "nsec", "n(s)ec")
-  )
-  result$nec_share <- share
-  result <- dplyr::relocate(result, nec_share, .after = "conf.high")
-  validate_toxval(result)
-  result
+  list(rows = rows, share = share, metric = metric)
 }
 
 #' Select the NSEC direction from terminal departures after the threshold
