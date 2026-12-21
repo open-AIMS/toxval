@@ -11,7 +11,7 @@
 #' @param threshold One finite numeric concentration, on the scale that
 #'   `ecx()` or `nsec()` returns after `xform`.
 #' @param estimate The estimate to compare: `"nsec"` (the default) or `"ecx"`.
-#'   `"nec"` is not supported because toxval has no NEC estimator.
+#'   `exceedance()` does not support estimates from [nec()].
 #' @param ... Arguments passed to [ecx()] or [nsec()], including `direction`,
 #'   `proportion`, `type`, `xform`, `extrapolate`, and prediction and bootstrap
 #'   settings.
@@ -63,7 +63,7 @@ exceedance <- function(object, threshold, estimate = c("nsec", "ecx"), ...) {
   }
   if (identical(estimate, "nec")) {
     chk::abort_chk(
-      "`estimate = \"nec\"` is not supported; toxval has no NEC estimator."
+      "`exceedance()` does not support `estimate = \"nec\"`."
     )
   }
   estimate_name <- match.arg(estimate)

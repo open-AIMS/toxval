@@ -246,6 +246,8 @@ summarise_row <- function(
   censored <- no_crossing & !excluded & !beyond
   if ("nec_outside" %in% names(row)) {
     outside <- row$nec_outside[[1]] & is.finite(control)
+    # A censored threshold needs no NSEC reference.
+    excluded[outside] <- FALSE
     beyond[outside] <- FALSE
     censored[outside] <- TRUE
   } else {

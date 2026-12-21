@@ -136,7 +136,9 @@ predictor in the fitted formula and must be constant across concentrations.
 \details{
 If the curve stays flat and the threshold exceeds the grid maximum,
 the estimate is censored at that maximum. A realisation with a non-finite
-control is excluded even if its parameter is finite. The result has one row
+control is excluded even if its parameter is finite. A realisation that
+needs an NSEC is excluded if its reference is undefined. A threshold
+estimate does not require an NSEC reference. The result has one row
 per observed level. Levels are not pooled.
 
 The included realisations determine \code{metric}. It is \code{"nec"} if all use
@@ -154,7 +156,8 @@ the model anchor, so its value can differ from the N(S)EC.
 The direction of a set is selected across all its realisations: each
 threshold equation contributes its terminal departure after its parameter,
 and each other equation contributes its terminal departure from control.
-Grouped, joint and hurdle \code{bayesnec} fits are not supported.
+Grouped, joint and hurdle \code{bayesnec} fits and model sets with predictions
+for individual observed levels are not supported.
 }
 \examples{
 \dontshow{if (requireNamespace("drc", quietly = TRUE)) withAutoprint(\{ # examplesIf}

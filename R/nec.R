@@ -12,7 +12,9 @@
 #'
 #' If the curve stays flat and the threshold exceeds the grid maximum,
 #' the estimate is censored at that maximum. A realisation with a non-finite
-#' control is excluded even if its parameter is finite. The result has one row
+#' control is excluded even if its parameter is finite. A realisation that
+#' needs an NSEC is excluded if its reference is undefined. A threshold
+#' estimate does not require an NSEC reference. The result has one row
 #' per observed level. Levels are not pooled.
 #'
 #' The included realisations determine `metric`. It is `"nec"` if all use
@@ -30,7 +32,8 @@
 #' The direction of a set is selected across all its realisations: each
 #' threshold equation contributes its terminal departure after its parameter,
 #' and each other equation contributes its terminal departure from control.
-#' Grouped, joint and hurdle `bayesnec` fits are not supported.
+#' Grouped, joint and hurdle `bayesnec` fits and model sets with predictions
+#' for individual observed levels are not supported.
 #'
 #' @inheritParams toxval_params
 #' @param object A single `brmsfit`, `drc` NEC fit or `bayesnecfit`, a
@@ -178,19 +181,14 @@ nec_single <- function(
       "The no-effect estimate uses the component anchor; use `anchor = 'component'`."
     )
   }
+  unsupported <- c("bayesnecgroupfit", "bayesnecjointfit", "bayesnechurdlefit")
   if (
-    inherits(
-      object,
-      c(
-        "bayesmanecfit",
-        "bayesnecgroupfit",
-        "bayesnecjointfit",
-        "bayesnechurdlefit"
-      )
-    )
+    inherits(object, unsupported) ||
+      (inherits(object, "toxval_pred") &&
+        object$meta$source_class %in% unsupported)
   ) {
     chk::abort_chk(
-      "`nec()` supports a single fit only; model sets and grouped, joint or hurdle bayesnec fits are reserved for N(S)EC."
+      "Grouped, joint and hurdle bayesnec fits are not supported by `nec()`."
     )
   }
   if (inherits(object, "drc") && !inherits(object$fct, "NEC")) {
@@ -215,20 +213,6 @@ nec_single <- function(
     chk::abort_chk("`seed` applies only to a `drc` fit.")
   }
   if (inherits(object, "toxval_pred")) {
-    if (
-      object$meta$source_class %in%
-        c(
-          "drc_set",
-          "bayesmanecfit",
-          "bayesnecgroupfit",
-          "bayesnecjointfit",
-          "bayesnechurdlefit"
-        )
-    ) {
-      chk::abort_chk(
-        "`nec()` supports a single fit only; model sets and grouped, joint or hurdle bayesnec fits are reserved for N(S)EC."
-      )
-    }
     if (
       !missing(x_var) ||
         !missing(group_var) ||
@@ -276,44 +260,7 @@ nec_single <- function(
       "This fit has no supported threshold constant across concentrations; use `nsec()`."
     )
   }
-  if (is.null(sig_val)) {
-    sig_val <- pred$meta$sig_val
-  }
-  if (is.null(sig_val)) {
-    sig_val <- 0.01
-  }
-  rows <- compute_nsec(
-    pred,
-    sig_val = sig_val,
-    type = "absolute",
-    anchor = "component"
-  )
-  rows$.curve <- metric_curve_indices(rows, pred$keys)
-  selected <- vapply(
-    seq_along(pred$curves),
-    function(curve) {
-      nec_departure_direction(pred, curve)
-    },
-    character(1)
-  )
-  rows <- rows[rows$direction == selected[rows$.curve], , drop = FALSE]
-  used <- nec_use_threshold(rows, pred)
-  rows <- used$rows
-  rows$ecnsec <- NULL
-  rows$pool <- "none"
-  result <- summarise_metric(
-    rows,
-    pred,
-    metric = "nec",
-    prob_vals = prob_vals,
-    xform = xform,
-    draws = draws
-  )
-  result$metric <- used$metric
-  result$nec_share <- used$share
-  result <- dplyr::relocate(result, nec_share, .after = "conf.high")
-  validate_toxval(result)
-  result
+  summarise_nec(pred, sig_val, prob_vals, xform, draws)
 }
 
 #' Compute the no-effect mixture of a model set
@@ -401,12 +348,26 @@ nec_set <- function(
     )
   }
   if (
-    any(vapply(pred$threshold, function(value) any(is.nan(value)), logical(1)))
+    identical(pred$meta$source_class, "drc_set") &&
+      any(vapply(
+        pred$threshold,
+        function(value) any(is.nan(value)),
+        logical(1)
+      ))
   ) {
     chk::abort_chk(
       "The threshold of a `drc` NEC fit in this set could not be identified by position; use `nsec()`."
     )
   }
+  summarise_nec(pred, sig_val, prob_vals, xform, draws)
+}
+
+#' Summarise the selected direction for each curve of a fit or model set
+#' @param pred A prediction with aligned thresholds.
+#' @inheritParams nec
+#' @return A `toxval` tibble.
+#' @noRd
+summarise_nec <- function(pred, sig_val, prob_vals, xform, draws) {
   if (is.null(sig_val)) {
     sig_val <- pred$meta$sig_val
   }
@@ -435,7 +396,7 @@ nec_set <- function(
   result <- summarise_metric(
     rows,
     pred,
-    metric = "n(s)ec",
+    metric = "nec",
     prob_vals = prob_vals,
     xform = xform,
     draws = draws
@@ -490,9 +451,10 @@ nec_use_threshold <- function(rows, pred) {
     outside <- flat & threshold > max(grid)
     rows$nec_outside[[i]] <- outside
     share[i] <- mean(flat)
+    uses_nsec <- !flat & is.finite(control) & !is.na(rows$reference[[i]])
     metric[i] <- if (!any(flat)) {
       "nsec"
-    } else if (all(flat[is.finite(control)])) {
+    } else if (!any(uses_nsec)) {
       "nec"
     } else {
       "n(s)ec"

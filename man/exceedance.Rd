@@ -14,7 +14,7 @@ exceedance(object, threshold, estimate = c("nsec", "ecx"), ...)
 \code{ecx()} or \code{nsec()} returns after \code{xform}.}
 
 \item{estimate}{The estimate to compare: \code{"nsec"} (the default) or \code{"ecx"}.
-\code{"nec"} is not supported because toxval has no NEC estimator.}
+\code{exceedance()} does not support estimates from \code{\link[=nec]{nec()}}.}
 
 \item{...}{Arguments passed to \code{\link[=ecx]{ecx()}} or \code{\link[=nsec]{nsec()}}, including \code{direction},
 \code{proportion}, \code{type}, \code{xform}, \code{extrapolate}, and prediction and bootstrap

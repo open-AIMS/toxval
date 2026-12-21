@@ -298,20 +298,36 @@ test_that("composed bayesnec classes are refused", {
   }
 })
 
+test_that("composed predictions explain which bayesnec fits are unsupported", {
+  pred <- compute_pred(
+    list(rbind(c(1, 1, 0))),
+    0:2,
+    source_class = "bayesnecgroupfit"
+  )
+  expect_error(
+    nec(pred),
+    "Grouped, joint and hurdle bayesnec fits are not supported"
+  )
+})
+
 test_that("a bayesnec set uses the aligned threshold and component NSEC", {
   skip_if_not_installed("bayesnec")
-  pred <- toxval_predict(bayesnec_manec_example, resolution = 50)
-  expect_length(pred$threshold[[1]], pred$meta$n_realisation)
-  expect_true(all(is.na(pred$threshold[[1]][
-    !pred$meta$draw_model %in%
-      c("nec3param", "nec4param")
-  ])))
+  fit <- bayesnec_manec_example
+  fit$w_draw_index <- list(nec4param = 100:18, ecx4param = 1:17)
+  parameter <- brms::as_draws_df(
+    fit$mod_fits$nec4param$fit,
+    variable = "b_nec_Intercept"
+  )$b_nec_Intercept
+  expected <- unname(parameter[fit$w_draw_index$nec4param])
+  pred <- toxval_predict(fit, resolution = 50)
+  expect_identical(pred$threshold[[1]], c(expected, rep(NA_real_, 17)))
   result <- nec(pred, draws = TRUE)
   expect_identical(result$anchor, "component")
-  expect_equal(result$nec_share, mean(!is.na(pred$threshold[[1]])))
+  expect_identical(result$nec_share, 83 / 100)
+  expect_identical(result$draws[[1]]$value.draw[1:83], expected)
   nsec_result <- nsec(pred, anchor = "component", draws = TRUE)
   nsec_result <- nsec_result[nsec_result$direction == result$direction, ]
-  smooth <- is.na(pred$threshold[[1]])
+  smooth <- pred$meta$draw_model == "ecx4param"
   expect_equal(
     result$draws[[1]]$value.draw[smooth],
     nsec_result$draws[[1]]$value.draw[smooth]
@@ -428,6 +444,14 @@ set_nec_prediction <- function(n_down, n_up, n_horm) {
   pred
 }
 
+test_that("a named significance probability preserves component references", {
+  pred <- set_nec_prediction(3, 4, 0)
+  expect_identical(
+    nec(pred, sig_val = c(p = 0.05), draws = TRUE),
+    nec(pred, sig_val = 0.05, draws = TRUE)
+  )
+})
+
 test_that("a model set uses NSEC where a threshold curve rises early", {
   pred <- set_nec_prediction(6, 0, 5)
   result <- suppressWarnings(nec(pred, draws = TRUE))
@@ -523,8 +547,39 @@ test_that("a set's metric counts only included realisations", {
   expect_true(is.na(result$draws[[1]]$value.draw[1]))
 })
 
+test_that("an undefined component reference excludes only NSEC draws", {
+  pred <- set_nec_prediction(6, 1, 0)
+  pred$meta$model_control[[1]]$ecxup <- NA_real_
+  pred$meta$model_control[[1]]$necdown <- NA_real_
+  pred$curves[[1]][1, ] <- 1
+  pred$threshold[[1]][1] <- 11
+  toxval:::validate_toxval_pred(pred)
+  result <- suppressWarnings(nec(pred, draws = TRUE))
+  expect_identical(result$excluded, 1 / 7)
+  expect_identical(result$censored, 1 / 7)
+  expect_identical(result$metric, "nec")
+  expect_identical(result$nec_share, 6 / 7)
+  expect_identical(result$draws[[1]]$value.draw, c(Inf, rep(4, 5), NA_real_))
+})
+
+test_that("a non-finite bayesnec threshold uses the curve's NSEC", {
+  pred <- set_nec_prediction(6, 0, 0)
+  pred$meta$source_class <- "bayesmanecfit"
+  pred$threshold[[1]][1] <- NaN
+  result <- nec(pred, draws = TRUE)
+  fallback <- suppressWarnings(nsec(pred, anchor = "component", draws = TRUE))
+  fallback <- fallback[fallback$direction == "decreasing", ]
+  expect_identical(result$nec_share, 5 / 6)
+  expect_identical(
+    result$draws[[1]]$value.draw[1],
+    fallback$draws[[1]]$value.draw[1]
+  )
+})
+
 test_that("single and set results give the component anchor", {
-  single <- nec(bayesnec_nec4param, resolution = 20, anchor = "component")
+  single_pred <- compute_pred(list(rbind(c(1, 1, 0))), 0:2)
+  single_pred$threshold <- list(1)
+  single <- nec(single_pred, anchor = "component")
   set <- nec(set_nec_prediction(6, 0, 0))
   expect_identical(single$anchor, "component")
   expect_identical(set$anchor, "component")
@@ -532,13 +587,25 @@ test_that("single and set results give the component anchor", {
     dplyr::bind_rows(tibble::as_tibble(single), tibble::as_tibble(set))$anchor,
     c("component", "component")
   )
-  expect_error(nec(bayesnec_nec4param, anchor = "model"), "component anchor")
+  expect_error(nec(single_pred, anchor = "model"), "component anchor")
 })
 
 test_that("all-NA model-set thresholds print as absent", {
+  skip_if_not_installed("bayesnec")
   pred <- toxval_predict(bayesnec_ogl_manec, resolution = 30)
-  expect_true(all(is.na(unlist(pred$threshold))))
+  missing <- rep(NA_real_, pred$meta$n_realisation)
+  expect_identical(pred$threshold, rep(list(missing), length(pred$curves)))
   expect_output(print(pred), "threshold:    none")
+  expect_error(nec(pred), "Observed-level bayesnec model sets")
+})
+
+test_that("a set with no selected threshold draws gives an NSEC", {
+  skip_if_not_installed("bayesnec")
+  fit <- bayesnec_manec_example
+  fit$w_draw_index <- list(nec4param = integer(), ecx4param = 1:100)
+  pred <- toxval_predict(fit, resolution = 50)
+  expect_identical(pred$threshold, list(rep(NA_real_, 100)))
+  expect_identical(nec(pred)$metric, "nsec")
 })
 
 test_that("a drc set refuses an NEC threshold with unknown position", {

@@ -389,7 +389,10 @@ test_that("invalid thresholds and unsupported estimates are refused", {
   expect_error(exceedance(pred, NA_real_), "threshold")
   expect_error(exceedance(pred, Inf), "finite")
   expect_error(exceedance(pred, c(1, 2)), "threshold")
-  expect_error(exceedance(pred, 5, estimate = "nec"), "no NEC estimator")
+  expect_error(
+    exceedance(pred, 5, estimate = "nec"),
+    "does not support `estimate"
+  )
   expect_error(exceedance(pred, 5, estimate = "ec50"), "arg")
   expect_error(exceedance(pred, 5, draws = FALSE), "draws")
 })
