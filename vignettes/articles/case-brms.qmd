@@ -384,8 +384,8 @@ autoplot(
 ecx_s_dec <- dplyr::filter(ecx_single, direction == "decreasing")
 ecx_s_inc <- dplyr::filter(ecx_single, direction == "increasing")
 stopifnot(nrow(ecx_s_dec) == 1, nrow(ecx_s_inc) == 1)
-median_single <- apply(pred_single$curves[[1]], 2, stats::median)
-peak_single <- exp(pred_single$x_vec[which.max(median_single)])
+single_curve <- summary(pred_single, xform = exp)
+peak_single <- single_curve$x[which.max(single_curve$q50)]
 stopifnot(
   ecx_s_inc$conf.high == max(conc),
   ecx_s_inc$estimate < ecx_s_dec$conf.low,
@@ -494,21 +494,14 @@ autoplot(
 #| label: grouped-read
 #| echo: false
 dec_ecx <- ecx_grouped |> dplyr::filter(direction == "decreasing")
-dec_nsec <- nsec_grouped |> dplyr::filter(direction == "decreasing")
-inc_nsec <- nsec_grouped |> dplyr::filter(direction == "increasing")
 inc_ecx <- ecx_grouped |> dplyr::filter(direction == "increasing")
-end_single <- apply(
-  pred_single$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975)
-)[, length(pred_single$x_vec)]
-plate_curves <- pred_grouped$curves[
-  match(plate_levels, as.character(pred_grouped$keys$group))
-]
-end_grouped <- vapply(plate_curves, function(curve) {
-  stats::median(curve[, length(pred_grouped$x_vec)])
-}, numeric(1))
-peak_plates <- vapply(plate_curves, function(curve) {
-  exp(pred_grouped$x_vec[which.max(apply(curve, 2, stats::median))])
-}, numeric(1))
+end_single <- unlist(tail(single_curve[c("q50", "q2.5", "q97.5")], 1))
+plate_summaries <- summary(pred_grouped, probs = 0.5, xform = exp) |>
+  dplyr::summarise(end = dplyr::last(q50), peak = x[which.max(q50)],
+                   .by = group) |>
+  dplyr::slice(match(plate_levels, group))
+end_grouped <- plate_summaries$end
+peak_plates <- plate_summaries$peak
 names(end_grouped) <- names(peak_plates) <- plate_levels
 inc_ecx_inside <- as.character(inc_ecx$group[inc_ecx$conf.high < max(conc)])
 stopifnot(
@@ -588,15 +581,13 @@ pooled_nsec[, c("direction", "group", "estimate", "conf.low", "conf.high", "pool
 #| fig-cap: "The data of all four plates (grey points) and the posterior median curve of each plate from the grouped fit (black, one line type per plate), with the decreasing NSEC of each plate (open circles, on its curve). The median of the pooled decreasing NSEC is marked by the vermillion line, and its 95 per cent interval by the vermillion band. The concentration axis is logarithmic."
 #| fig-height: 4.5
 #| fig-width: 7
-median_curves <- lapply(pred_grouped$curves, apply, 2, stats::median)
-names(median_curves) <- as.character(pred_grouped$keys$group)
-curve_lines <- tibble::as_tibble(median_curves) |>
-  dplyr::mutate(x = exp(pred_grouped$x_vec)) |>
-  tidyr::pivot_longer(-x, names_to = "plate", values_to = "y")
+curve_lines <- summary(pred_grouped, probs = 0.5, xform = exp) |>
+  dplyr::transmute(x, plate = as.character(group), y = q50)
+grid <- unique(curve_lines$x)
+medians <- split(curve_lines$y, curve_lines$plate)
 curve_points <- dec_nsec |>
   dplyr::transmute(plate = as.character(group), x = estimate) |>
-  dplyr::mutate(y = stats::approx(exp(pred_grouped$x_vec),
-                                  median_curves[[plate]], x)$y, .by = plate)
+  dplyr::mutate(y = stats::approx(grid, medians[[plate]], x)$y, .by = plate)
 legend_labels <- c(plate_levels, "Pooled NSEC, decreasing")
 ggplot() +
   annotate("rect", xmin = pooled_q[2], xmax = pooled_q[3],

@@ -230,7 +230,6 @@ toxval_predict.log_logistic_fit <- function(
 
   toxval::new_toxval_pred(
     curves = list(curves),
-    keys = data.frame(row.names = 1L),
     x_vec = x_vec,
     asymptote = list(list(
       decreasing = rep(0, n_boot),
@@ -239,14 +238,8 @@ toxval_predict.log_logistic_fit <- function(
     meta = list(
       source_class = "log_logistic_fit",
       x_var = "concentration",
-      group_var = NULL,
-      multi_var = NULL,
-      resolution = length(x_vec),
-      x_range = range(x_vec),
-      x_control = x_vec[1],
       family = "gaussian",
       realisation = "bootstrap",
-      n_realisation = n_boot,
       seed = seed
     )
   )
@@ -262,16 +255,15 @@ tag). A package should test registration after installation, since defining
 the function does not register it across package namespaces.
 
 We used 400 replicates and a 501-value grid from 0 to 10 to estimate the
-decreasing EC50 and NSEC of the simulated response. Both functions return an
-increasing row, but the fitted decreasing curve has no increasing crossing,
-so the displayed results select the decreasing row.
+decreasing EC50 and NSEC of the simulated response. As the fitted curve has
+no increasing crossing, we used `direction = "decreasing"` in both calls.
 
 ```{r}
 #| label: estimates
-ec50 <- ecx(model, proportion = 0.5, resolution = 501, n_boot = 400, seed = 79)
-nsec_value <- nsec(model, resolution = 501, n_boot = 400, seed = 79)
-ec50[ec50$direction == "decreasing", ]
-nsec_value[nsec_value$direction == "decreasing", ]
+ecx(model, proportion = 0.5, resolution = 501, n_boot = 400, seed = 79,
+    direction = "decreasing")
+nsec(model, resolution = 501, n_boot = 400, seed = 79,
+     direction = "decreasing")
 ```
 
 The fitted midpoint was 3.71, and the decreasing EC50 estimate was 3.67 (95

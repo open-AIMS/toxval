@@ -93,12 +93,12 @@ the realisations reproducible.
 #| label: bands-ryegrass
 #| warning: false
 pred <- toxval_predict(fit, seed = 42)
-toxval_q <- apply(pred$curves[[1]], 2, quantile, probs = c(0.025, 0.975))
+toxval_q <- summary(pred, probs = c(0.025, 0.975))
 bands <- data.frame(
-  conc = pred$x_vec,
-  predict(fit, data.frame(conc = pred$x_vec), interval = "confidence"),
-  toxval_lower = toxval_q[1, ],
-  toxval_upper = toxval_q[2, ]
+  conc = toxval_q$x,
+  predict(fit, data.frame(conc = toxval_q$x), interval = "confidence"),
+  toxval_lower = toxval_q$q2.5,
+  toxval_upper = toxval_q$q97.5
 )
 head(bands)
 ```
@@ -368,8 +368,8 @@ ed_daph <- drc::ED(fit_daph, c(10, 50), interval = "delta")
 ```{r}
 #| label: ecx-daphnids-control
 #| include: false
-ecx_daph_low <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time", seed = 42)
-inc_low <- ecx_daph_low |> dplyr::filter(direction == "increasing")
+inc_low <- ecx(fit_daph, proportion = c(0.1, 0.5), group_var = "time",
+               direction = "increasing", seed = 42)
 control_low <- tapply(inc_low$control, as.character(inc_low$group), unique)
 ```
 
@@ -489,17 +489,14 @@ stopifnot(
 #| label: bands-daphnids
 #| warning: false
 pred_daph <- toxval_predict(fit_daph, group_var = "time", seed = 42)
-bands_daph <- do.call(rbind, lapply(seq_along(pred_daph$curves), function(i) {
-  time <- as.character(pred_daph$keys$group[i])
-  q <- apply(pred_daph$curves[[i]], 2, quantile, probs = c(0.025, 0.975))
-  data.frame(
-    dose = pred_daph$x_vec,
-    time,
-    predict(fit_daph, data.frame(dose = pred_daph$x_vec, time = time), interval = "confidence"),
-    toxval_lower = q[1, ],
-    toxval_upper = q[2, ]
+bands_daph <- summary(pred_daph, probs = c(0.025, 0.975)) |>
+  dplyr::transmute(dose = x, time = as.character(group),
+                   toxval_lower = q2.5, toxval_upper = q97.5) |>
+  dplyr::mutate(
+    as.data.frame(predict(fit_daph, data.frame(dose, time),
+                          interval = "confidence")),
+    .by = time
   )
-}))
 ```
 
 ```{r}

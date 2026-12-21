@@ -209,7 +209,7 @@ equation.
 plot_data <- data.frame(x = ametryn$concentration, y = ametryn$fvfm)
 fig_set_ecx <- ecx(pred_set, proportion = c(0.1, 0.5))
 fig_set_nsec <- nsec(pred_set)
-band <- apply(pred_set$curves[[1]], 2, quantile, c(0.5, 0.025, 0.975))
+median_set <- summary(pred_set, probs = 0.5)
 autoplot(
   pred_set, estimates = list(fig_set_ecx, fig_set_nsec),
   reference = "none", data = plot_data,
@@ -225,7 +225,8 @@ control_mean <- mean(ametryn$fvfm[ametryn$concentration == min(concentrations)])
 top_mean <- mean(ametryn$fvfm[ametryn$concentration == max(concentrations)])
 obs_mean <- tapply(ametryn$fvfm, ametryn$concentration, mean)
 # the median curve as the estimates read it, interpolated on log concentration
-on_grid <- stats::approx(log(pred_set$x_vec), band[1, ], log(as.numeric(names(obs_mean))))$y
+on_grid <- stats::approx(log(median_set$x), median_set$q50,
+                         log(as.numeric(names(obs_mean))))$y
 departure <- abs(on_grid - obs_mean)
 worst <- names(obs_mean)[which.max(departure)]
 # the share of the fall in the observed mean that lies between 0.3 and 10
@@ -394,7 +395,7 @@ this reference, and the NSEC is summarised over all of them.
 
 ```{r}
 #| label: anchor-model
-p_nsec <- dplyr::filter(nsec(pred_set, anchor = "model"), direction == "decreasing")
+p_nsec <- nsec(pred_set, anchor = "model", direction = "decreasing")
 p_nsec[, c("estimate", "conf.low", "conf.high", "reference", "anchor")]
 ```
 
@@ -472,7 +473,7 @@ the response scale, as `bayesnec::ecx()` does.
 
 ```{r}
 #| label: relative
-rel_single <- dplyr::filter(ecx(ametryn_single, type = "relative"), direction == "decreasing")
+rel_single <- ecx(ametryn_single, type = "relative", direction = "decreasing")
 rel_single[, c("estimate", "conf.low", "conf.high", "type")]
 ```
 
@@ -504,35 +505,32 @@ and the model set.
 
 ```{r}
 #| label: realisations
-set_draws <- ecx(pred_set, proportion = c(0.1, 0.5), draws = TRUE)
+set_draws <- ecx(pred_set, proportion = c(0.1, 0.5), draws = TRUE,
+                 direction = "decreasing")
 pairs <- list(
   `EC10, ecx4param` = list(
-    tv = dplyr::filter(
-      ecx(ametryn_single, draws = TRUE), direction == "decreasing"
+    tv = ecx(
+      ametryn_single, draws = TRUE, direction = "decreasing"
     )$draws[[1]]$value.draw,
     bn = bayesnec::ecx(ametryn_single, ecx_val = 10, posterior = TRUE)
   ),
   `NSEC, ecx4param` = list(
-    tv = dplyr::filter(
-      nsec(ametryn_single, draws = TRUE), direction == "decreasing"
+    tv = nsec(
+      ametryn_single, draws = TRUE, direction = "decreasing"
     )$draws[[1]]$value.draw,
     bn = bayesnec::nsec(ametryn_single, posterior = TRUE)
   ),
   `EC10, model set` = list(
-    tv = dplyr::filter(
-      set_draws, direction == "decreasing", proportion == 0.1
-    )$draws[[1]]$value.draw,
+    tv = dplyr::filter(set_draws, proportion == 0.1)$draws[[1]]$value.draw,
     bn = bayesnec::ecx(ametryn_set, ecx_val = 10, posterior = TRUE)
   ),
   `EC50, model set` = list(
-    tv = dplyr::filter(
-      set_draws, direction == "decreasing", proportion == 0.5
-    )$draws[[1]]$value.draw,
+    tv = dplyr::filter(set_draws, proportion == 0.5)$draws[[1]]$value.draw,
     bn = bayesnec::ecx(ametryn_set, ecx_val = 50, posterior = TRUE)
   ),
   `NSEC, model set` = list(
-    tv = dplyr::filter(
-      nsec(pred_set, draws = TRUE), direction == "decreasing"
+    tv = nsec(
+      pred_set, draws = TRUE, direction = "decreasing"
     )$draws[[1]]$value.draw,
     bn = bayesnec::nsec(ametryn_set, posterior = TRUE)
   )
@@ -809,7 +807,7 @@ hormesis_ec10_inc <- dplyr::filter(hormesis_ecx, direction == "increasing")
 hormesis_nsec_dec <- dplyr::filter(hormesis_nsec, direction == "decreasing")
 hormesis_nsec_inc <- dplyr::filter(hormesis_nsec, direction == "increasing")
 hormesis_curves <- hormesis_pred$curves[[1]]
-hormesis_curve <- apply(hormesis_curves, 2, stats::median)
+hormesis_curve <- summary(hormesis_pred, probs = 0.5)$q50
 hormesis_peak <- which.max(hormesis_curve)
 hormesis_draw_max <- apply(hormesis_curves, 1, max)
 hormesis_draw_peak <- apply(hormesis_curves, 1, which.max)
@@ -862,17 +860,14 @@ decline beyond their peak (see the
 ```{r}
 #| label: fig-hormesis
 #| echo: false
-#| fig-cap: "Lettuce shoot biomass (grey points), with the posterior median of the `nechorme` curve (black line) and its 95 per cent credible band (grey). Solid vertical lines mark the medians of the decreasing EC10 (dark blue) and NSEC (vermillion), and of the increasing EC10 (reddish purple) and NSEC (orange). Shaded bands of the same colours mark the 95 per cent credible intervals of the decreasing estimates, and dashed lines the limits of the increasing intervals, whose upper limits, like the increasing NSEC median, are the highest concentration. Concentration is on a pseudo-log scale, which includes the control. The key names each estimate by metric and direction."
+#| fig-cap: "Lettuce shoot biomass (grey points), with the posterior median of the `nechorme` curve (black line) and its 95 per cent credible band (grey). Solid vertical lines mark the medians of the decreasing EC10 (dark blue) and NSEC (vermillion), and of the increasing EC10 (reddish purple) and NSEC (orange). Shaded bands of the same colours mark the 95 per cent credible intervals of the decreasing estimates, and dashed lines the limits of the increasing intervals, whose upper limits, like the increasing NSEC median, are the highest concentration. The control is shown at the tick labelled 0 on the log concentration axis. The key names each estimate by metric and direction."
 #| fig-height: 4
 autoplot(
   hormesis_pred, estimates = list(hormesis_ecx, hormesis_nsec),
   reference = "none", data = data.frame(x = lettuce$conc, y = lettuce$weight),
+  control_position = 0.01, x_breaks = unique(lettuce$conc),
   xlab = "Isobutyl alcohol (mg/L)", ylab = "Shoot biomass"
 ) +
-  scale_x_continuous(
-    transform = scales::pseudo_log_trans(sigma = 0.1),
-    breaks = unique(lettuce$conc), labels = unique(lettuce$conc)
-  ) +
   coord_cartesian(ylim = c(0, 1.5))
 ```
 
