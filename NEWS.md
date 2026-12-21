@@ -1,5 +1,48 @@
 <!-- NEWS.md is maintained by https://fledge.cynkra.com, contributors should not edit this file -->
 
+# toxval 2.0.0.9000 (2026-12-21)
+
+- Add realisations, labels and a control position to the plot methods (#130, #170).
+- Let users build a prediction from their own realisations (#130, #169).
+- Add `nec()` for a single threshold fit (#25, #168).
+- Add a `direction` argument to `ecx()`, `nsec()` and `effect_at()` (#130, #167).
+- Add `summary()` for a toxval prediction (#130, #166).
+- Refit the stored `bayesnec` fits of the bayesnec case study (#158, #164).
+- Draw the slope and threshold of a `drc` NEC fit on the log scale (#106, #162).
+- Use the `sig_val` recorded on a `bayesnec` fit in `nsec()` (#147, #160).
+- Recognise an additive `ogl()` offset under subtraction (#148, #159).
+- Add `effect_at()`, the effect at supplied concentrations (#153, #156).
+- Add a vignette on writing a `toxval_predict()` method (#79, #154).
+- Cite the published Luter et al. (2027) paper in the multivariate brms case study (#151).
+- Estimate grouped, joint and hurdle `bayesnec` fits (#124, #149).
+- Estimate observed levels and per-group controls (#80, #98, #146).
+- Take the asymptote of a zero-inflated fit as the limit of its curve (#141, #145).
+- Support `type = "relative"` for a `bnec()` fit on a log or logit link (#138, #142).
+- Add `type = "relative_deviation"`; `nsec()` takes several types (#136, #140).
+- Compare toxval and `bayesnec` on a hormetic fit in the bayesnec case study (#139, #144).
+- Compare the NSEC of the glm case study with ΩAr projected for 2100 under SSP2-4.5 and SSP3-7.0 (#137, #143).
+- Censoring and exclusion warnings give the share of realisations affected (#134, #135).
+- Simplify the vignette and case-study code (#129, #131).
+- Add a key to the estimate marks of `plot()` and `autoplot()` (#132, #133).
+- Add `plot()` and `autoplot()` methods for toxval predictions (#95, #127).
+- Add `exceedance()` for ECx and NSEC estimates (#41, #126).
+- Add `group_contrast()` to compare an ECx or NSEC between groups (#91, #125).
+- Add `pool` to `ecx()` and `nsec()` for grouped fits (#96, #123).
+- Add an `extrapolate` limit to `ecx()` and `nsec()` (#100, #122).
+- Search inline `bayesnec` predictors on the fitted scale (#82, #102, #104, #120).
+- Take the NSEC effect at each realisation's own NSEC (#103, #119).
+- Add the glm case study (#71, #116).
+- Report censored and excluded shares as columns (#94, #118).
+- Support relative ECx for `drc` Weibull fits (#115, #117).
+- Average ECx and NSEC over a set of `drc` fits (#92, #114).
+- Add a `toxval_predict()` method for `glm` fits (#70, #113).
+- Accept several types in `ecx()` (#90, #111).
+- Default to a `bayesnec` fit's recorded control (#99, #110).
+- Estimate the NSEC of `drc` NEC fits (#108).
+- Warn once per session about `type = "relative"` (#107).
+- Refit the bayesnec case study with `bayesnec` 3.0.0 (#109).
+- Add the bayesnec, brms, multivariate brms and drc case studies as pkgdown articles (#97).
+
 # toxval 2.0.0 (2026-10-30)
 
 toxval 2.0.0 restructures the package so that every model class is handled the same way and every metric returns the same shape.
