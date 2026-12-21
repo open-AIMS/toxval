@@ -18,8 +18,8 @@ remaining items merged: #148 as #159, #147 as #160, item 23 as #161 and #106 as
 #162, after #157 had recorded the rule for merging them. #158 merged as #164 on
 2026-12-17. After RF's review, items 25 to 29 merged on 2026-12-18 and
 2026-12-19: item 27 as #166, item 25 as #167, item 26 as #168, item 29 as #169
-and item 28 as #170. In all, 49 pull requests have been merged into `predev`
-since 2026-11-27.
+and item 28 as #170. Item 30 merged as #172 on 2026-12-21, and #25 was closed.
+In all, 52 pull requests have been merged into `predev` since 2026-11-27.
 
 Six issues opened since 2026-11-23 were still open on 2026-12-14. Four of them
 join the queue: #153 as item 20, because msPAF now waits for it, then #148 as
@@ -36,9 +36,10 @@ Items 20 to 24 had merged by 2026-12-15. On 2026-12-17 RF added two issues to
 the run as items 25 to 31: #130, of which RF accepted items 1, 2, 3 and 5, and
 #25, the NEC and the model-averaged N(S)EC. Each of these items adds an
 exported function or argument, so each waits for RF's review before it merges.
-Item 30 is open as #172. Item 31 follows it, because both edit the `bayesnec`
-case study. #171, opened on 2026-12-19, sets the version of `predev` to
-2.0.0.9000 and is not in the queue.
+Item 30 merged as #172 on 2026-12-21. Item 31, which waited for it because both
+edit the `bayesnec` case study, is the only item of the queue still to be done.
+#171, opened on 2026-12-19, was not in the queue. #174 fixed it by setting the
+version of `predev` to 2.0.0.9000, and merged on 2026-12-21.
 None of the open issues is a phase of the refactor set out in
 [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md):
 phases 2 to 5 and 7 merged in #59 as toxval 2.0.0, #97 added the case studies as
@@ -156,7 +157,7 @@ gives the pull request that merged each finished item into `predev`.
 | 27 | #130 | `summary()` of a prediction gives quantiles of its curves at each concentration, one row per concentration and curve | | merged, #166 |
 | 28 | #130 | `plot()` and `autoplot()` of a prediction can draw chosen realisations, a zero control at a chosen position on a log axis, and labels on the NSEC references | | merged, #170 |
 | 29 | #130 | `new_toxval_pred()` works out the fields that follow from the grid and the curves, and becomes a function for users | | merged, #169 |
-| 30 | #25 | `nec()` on a `bayesnec` model set or a set of `drc` fits gives the model-averaged N(S)EC, under `anchor = "component"` only; the `bayesnec` case study compares the two N(S)ECs | 26 | #172, waits for RF |
+| 30 | #25 | `nec()` on a `bayesnec` model set or a set of `drc` fits gives the model-averaged N(S)EC, under `anchor = "component"` only; the `bayesnec` case study compares the two N(S)ECs | 26 | merged, #172 |
 | 31 | #130 | the vignettes and case studies use items 25 and 27 to 29 in place of their own helpers | 25, 27–29 | |
 
 ## Work added during the run
@@ -182,6 +183,7 @@ taken up during the run and is merged into `predev`.
 | none | the multivariate `brms` case study cites the published Luter et al. (2027) paper | #151 |
 | none | `CLAUDE.md` §2 describes the model classes now supported | #152 |
 | none | this file states when a pull request into `predev` waits for RF's review | #157 |
+| #171 | `predev` declares version 2.0.0.9000, so a package that needs `predev` can require a version above the 2.0.0 released on `main` | #174 |
 
 #124 was fixed in `predev` without being placed in the milestone, and was added
 to it on 2026-12-14.
@@ -338,3 +340,6 @@ time.
 - #45 was written on the assumption that `bayesnec` would import `toxval`,
   which T35 ruled out. It is to be rescoped as the CRAN release of phase 6,
   which follows the merge of `predev` into `main`.
+- #175, opened on 2026-12-21, asks for `nec()` to accept grouped, joint and
+  hurdle `bayesnec` fits, which #172 left refused. It waits for RF's ruling on
+  how the two components of a hurdle fit are combined.
