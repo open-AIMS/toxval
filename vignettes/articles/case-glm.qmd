@@ -178,14 +178,14 @@ reported limit is affected by censoring, as it is here.
 pred <- toxval_predict(
   fit, x_var = "om_deficit", x_control = 0, n_boot = 4000, seed = 42
 )
-band <- apply(pred$curves[[1]], 2, stats::quantile, probs = c(0.025, 0.975))
+band <- summary(pred, probs = c(0.025, 0.975))
 curve <- data.frame(
   omega = 3.5 - pred$x_vec,
   fitted = 100 * stats::predict(
     fit, newdata = data.frame(om_deficit = pred$x_vec), type = "response"
   ),
-  lower = 100 * band[1, ],
-  upper = 100 * band[2, ]
+  lower = 100 * band$q2.5,
+  upper = 100 * band$q97.5
 )
 fitted_stations <- 100 * stats::fitted(fit)
 largest_residual <- which.max(abs(seep$ACROPORA - fitted_stations))
@@ -197,17 +197,15 @@ pred_extended <- toxval_predict(
   extrapolate = 3
 )
 curves_extended <- pred_extended$curves[[1]]
-band_extended <- apply(curves_extended, 2, stats::quantile,
-  probs = c(0.025, 0.975)
-)
+band_extended <- summary(pred_extended, probs = c(0.025, 0.975))
 curve_extended <- data.frame(
   omega = 3.5 - pred_extended$x_vec,
   fitted = 100 * stats::predict(
     fit, newdata = data.frame(om_deficit = pred_extended$x_vec),
     type = "response"
   ),
-  lower = 100 * band_extended[1, ],
-  upper = 100 * band_extended[2, ]
+  lower = 100 * band_extended$q2.5,
+  upper = 100 * band_extended$q97.5
 )
 curve_extended$part <- ifelse(
   curve_extended$omega >= min(seep$OmAr.mean), "stations", "extrapolated"
@@ -215,10 +213,9 @@ curve_extended$part <- ifelse(
 ns_figure <- nsec(
   fit,
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
-  n_boot = 4000, seed = 42, extrapolate = 3,
+  n_boot = 4000, seed = 42, extrapolate = 3, direction = "decreasing",
   xform = function(d) 3.5 - d
 )
-ns_figure <- ns_figure |> dplyr::filter(direction == "decreasing")
 stopifnot(
   identical(pred$x_vec[1], 0),
   isTRUE(all.equal(max(pred$x_vec), max(seep$om_deficit))),
@@ -410,17 +407,16 @@ significantly from cover at ambient before ΩAr falls to that threshold.
 ```{r}
 #| label: exceedance-glm
 ex_ssp245 <- exceedance(
-  fit, threshold = 3.0, estimate = "nsec",
+  fit, threshold = 3.0, estimate = "nsec", direction = "decreasing",
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
 ex_ssp370 <- exceedance(
-  fit, threshold = 2.5, estimate = "nsec",
+  fit, threshold = 2.5, estimate = "nsec", direction = "decreasing",
   x_var = "om_deficit", x_control = 0, sig_val = 0.005,
   n_boot = 4000, seed = 42, xform = function(d) 3.5 - d
 )
 ex_display <- dplyr::bind_rows(ex_ssp245, ex_ssp370) |>
-  dplyr::filter(direction == "decreasing") |>
   dplyr::select(threshold, prob, prob_lower, prob_upper, n_below, n_draws)
 ex_display
 ```

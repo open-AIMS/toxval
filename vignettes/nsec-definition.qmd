@@ -86,10 +86,10 @@ by contrast, is computed for each realisation from its own control (see
 The examples below use sets of 101 realisations constructed with
 `new_toxval_pred()` (not sampled from a fit), with evenly spaced controls, so
 that each value returned by `nsec()` can be computed independently. The helper
-`build_pred()` evaluates one curve shape at each control. It sets the control
-concentration (`x_control`) to 0, the first grid value, and `family = "beta"`
-marks a response on the proportion scale (see `?new_toxval_pred` for the slots
-it fills).
+`build_pred()` evaluates one curve shape at each control. By default,
+`new_toxval_pred()` uses the first grid value (here 0) as the control
+concentration (`x_control`). We use `family = "beta"` for a response on
+the proportion scale (see `?new_toxval_pred`).
 
 ```{r}
 #| label: build-pred
@@ -103,30 +103,10 @@ build_pred <- function(shape, controls, x_vec, family = "gaussian", ...) {
   ))
   new_toxval_pred(
     curves = list(curves),
-    keys = data.frame(row.names = 1L),
     x_vec = x_vec,
-    meta = list(
-      source_class = "constructed",
-      x_var = "x",
-      group_var = NULL,
-      multi_var = NULL,
-      resolution = length(x_vec),
-      x_range = range(x_vec),
-      x_control = 0,
-      family = family,
-      realisation = "draws",
-      n_realisation = length(controls),
-      seed = NULL,
-      ...
-    )
+    meta = list(source_class = "constructed", family = family, ...)
   )
 }
-```
-
-```{r}
-#| label: plot-colours
-#| echo: false
-direction_col <- c(decreasing = "#2a78d6", increasing = "#eb6834")
 ```
 
 ## A decreasing response
@@ -207,20 +187,14 @@ increasing row has `NA` estimates because no realisation rises, although its
 #| label: fig-decreasing
 #| echo: false
 #| fig-cap: "Every tenth realisation of the decreasing set, with both references and the decreasing NSEC and its interval."
-shown <- dec_pred$curves[[1]][seq(1, nrow(dec_pred$curves[[1]]), by = 10), ]
-y_lim <- range(shown, dec$reference)
-# Leave room above the highest reference for its label.
-y_lim[2] <- y_lim[2] + 0.08 * diff(y_lim)
 op <- par(mar = c(4, 4, 1, 1))
-matplot(dec_pred$x_vec, t(shown), type = "l", lty = 1, col = "grey75",
-        ylim = y_lim, xlab = "Concentration", ylab = "Response", las = 1,
-        bty = "l")
-col <- direction_col[dec$direction]
-abline(h = dec$reference, col = col, lty = 2, lwd = 2)
-text(max(dec_pred$x_vec), dec$reference, paste(dec$direction, "reference"),
-     adj = c(1, -0.4), col = "grey20", cex = 0.8)
-abline(v = dec$estimate, col = col, lwd = 2)
-abline(v = c(dec$conf.low, dec$conf.high), col = col, lty = 3, lwd = 1.5)
+plot(dec_pred, estimates = dec, curve = "none", interval = "lines",
+     realisations = seq(1, length(controls), by = 10), reference_labels = TRUE,
+     xlab = "Concentration", las = 1, bty = "l")
+# plot() omits the reference when the NSEC is NA.
+abline(h = r_inc, col = "#E69F00", lty = 3)
+text(grconvertX(0.98, "npc"), r_inc, paste("NSEC increasing:", fmt(r_inc)),
+     adj = c(1, -0.4), col = "#E69F00", cex = 0.8)
 par(op)
 ```
 
@@ -521,20 +495,12 @@ differences occur outside the positions used for the reported quantiles.
 #| label: fig-hormetic
 #| echo: false
 #| fig-cap: "Every tenth realisation of the hormetic set, with both references and both NSECs and their intervals."
-shown <- horm_pred$curves[[1]][seq(1, nrow(horm_pred$curves[[1]]), by = 10), ]
-y_lim <- range(shown, horm$reference)
-# Leave room above the highest reference for its label.
-y_lim[2] <- y_lim[2] + 0.08 * diff(y_lim)
 op <- par(mar = c(4, 4, 1, 1))
-matplot(horm_pred$x_vec, t(shown), type = "l", lty = 1, col = "grey75",
-        ylim = y_lim, xlab = "Concentration", ylab = "Response", las = 1,
-        bty = "l")
-col <- direction_col[horm$direction]
-abline(h = horm$reference, col = col, lty = 2, lwd = 2)
-text(max(horm_pred$x_vec), horm$reference, paste(horm$direction, "reference"),
-     adj = c(1, -0.4), col = "grey20", cex = 0.8)
-abline(v = horm$estimate, col = col, lwd = 2)
-abline(v = c(horm$conf.low, horm$conf.high), col = col, lty = 3, lwd = 1.5)
+# Keep the upper interval limit clear of the reference labels.
+plot(horm_pred, estimates = horm, curve = "none", interval = "lines",
+     realisations = seq(1, length(controls), by = 10), reference_labels = TRUE,
+     xlim = c(-0.2, 20.2), xaxs = "i", xlab = "Concentration",
+     las = 1, bty = "l")
 par(op)
 ```
 
@@ -891,7 +857,8 @@ the NSEC returned under `anchor = "component"`.
 #| label: anchor-average-component
 component_nsec <- lapply(split(seq_along(controls), draw_model), function(rows) {
   one_equation <- build_pred(decline, controls[rows], seq(0, 10, length.out = 500))
-  nsec(one_equation, draws = TRUE)$draws[[1]]$value.draw
+  result <- nsec(one_equation, direction = "decreasing", draws = TRUE)
+  result$draws[[1]]$value.draw
 })
 model_nsec <- nsec(avg_pred, draws = TRUE)
 rbind(
@@ -975,7 +942,8 @@ rye[, nsec_cols]
 rye_control <- rye_pred$curves[[1]][, 1]
 # a replicate with no increasing crossing is either placed at `x_control` or
 # censored (`Inf`); none has a crossing above the control concentration
-rye_inc <- nsec(rye_pred, draws = TRUE)$draws[[2]]$value.draw
+rye_draws <- nsec(rye_pred, direction = "increasing", draws = TRUE)
+rye_inc <- rye_draws$draws[[1]]$value.draw
 stopifnot(
   isTRUE(all.equal(
     rye$reference,
@@ -1014,38 +982,23 @@ crosses the increasing reference, so the increasing row is `NA`.
 #| label: fig-ryegrass-nsec
 #| echo: false
 #| eval: !expr has_drc
-#| fig-cap: "The `LL.4()` fit to `drc::ryegrass`: root lengths (grey points), the curve at the parameter estimates (black line) and the 95 per cent band of the bootstrap replicates (grey band), on a log concentration axis with the controls drawn at the tick labelled 0. Dashed lines are the two references; the vermillion line and band are the decreasing NSEC and its 95 per cent interval, from `nsec(rye_pred)` and identically from `nsec(fit, seed = 42)`. The increasing NSEC is `NA` and is not drawn."
+#| fig-cap: "The `LL.4()` fit to `drc::ryegrass`: root lengths (grey points), the median of the bootstrap replicates (black line) and their 95 per cent band (grey band), on a log concentration axis with the controls drawn at the tick labelled 0. Labelled dotted lines are the two references; the vermillion line and band are the decreasing NSEC and its 95 per cent interval, from `nsec(rye_pred)` and identically from `nsec(fit, seed = 42)`. The increasing NSEC is `NA` and is not drawn."
 #| fig-width: 6.5
 #| fig-height: 4.2
 rye_data <- drc::ryegrass
-# A log axis cannot show the control at 0, so the controls are drawn at
-# `x_zero`, left of the lowest concentration tested, as drc's own plot method
-# does; the curve and band start clear of that position.
-x_zero <- 0.4
-rye_x <- ifelse(rye_data$conc == 0, x_zero, rye_data$conc)
-on_axis <- rye_pred$x_vec >= 0.6
-x_log <- exp(seq(log(0.6), log(30), length.out = 300))
-band <- apply(rye_pred$curves[[1]][, on_axis], 2, quantile, c(0.025, 0.975))
-stopifnot(max(band[2, ]) < rye$reference[2])
+band <- summary(rye_pred, probs = 0.975)
+stopifnot(max(band$q97.5[band$x >= 0.6]) < rye$reference[2])
 op <- par(mar = c(4, 4, 1, 1))
-plot(rye_x, rye_data$rootl, log = "x", type = "n", xaxt = "n", las = 1,
-     bty = "l", xlab = "Concentration", ylab = "Root length")
-axis(1, at = c(x_zero, sort(unique(rye_data$conc))[-1]),
-     labels = sort(unique(rye_data$conc)))
-polygon(c(rye_pred$x_vec[on_axis], rev(rye_pred$x_vec[on_axis])),
-        c(band[1, ], rev(band[2, ])), col = "grey85", border = NA)
-rect(rye$conf.low[1], par("usr")[3], rye$conf.high[1], par("usr")[4],
-     col = adjustcolor("#D55E00", 0.2), border = NA)
-points(rye_x, rye_data$rootl, pch = 19, col = "grey50")
-lines(x_log, predict(fit, newdata = data.frame(conc = x_log)), lwd = 2)
-abline(h = rye$reference, lty = 2, col = "grey20")
-text(30, rye$reference, paste(rye$direction, "reference"), adj = c(1, -0.4),
-     col = "grey20", cex = 0.8)
-abline(v = rye$estimate[1], col = "#D55E00", lwd = 2)
-legend("bottomleft", bty = "n", cex = 0.85,
-       legend = c("decreasing NSEC", "95% interval", "bootstrap 95% band"),
-       col = c("#D55E00", adjustcolor("#D55E00", 0.2), "grey85"),
-       lty = 1, lwd = c(2, 10, 10))
+plot(rye_pred, estimates = rye, log = "x", control_position = 0.4,
+     data = data.frame(x = rye_data$conc, y = rye_data$rootl),
+     x_breaks = sort(unique(rye_data$conc)), reference = "black",
+     reference_labels = TRUE, xlab = "Concentration", ylab = "Root length",
+     las = 1, bty = "l")
+# The increasing reference is defined even though no replicate crosses it.
+abline(h = rye$reference[2], lty = 3)
+text(grconvertX(0.98, "npc"), rye$reference[2],
+     paste("NSEC increasing:", fmt(rye$reference[2])), adj = c(1, -0.4),
+     cex = 0.8)
 par(op)
 ```
 

@@ -345,10 +345,8 @@ The filter keeps, for each gene, the direction that the original analysis kept
 ```{r}
 #| label: curve-summary
 #| include: false
-medians <- lapply(genes, function(g) {
-  curve <- pred$curves[[match(response_names[[g]], pred$keys$response)]]
-  apply(curve, 2, median)
-})
+gene_curves <- summary(pred, probs = 0.5)
+medians <- split(gene_curves$q50, gene_curves$response)[response_names[genes]]
 control_median <- vapply(medians, `[`, numeric(1), 1)
 end_ratio <- vapply(medians, function(m) m[length(m)] / m[1], numeric(1))
 peak_ratio <- vapply(medians, function(m) max(m) / m[1], numeric(1))

@@ -101,6 +101,8 @@ realisations of each curve evaluated over a grid of concentrations), and the
 object can also be built directly with `new_toxval_pred()`. We build it with
 the helper `hand_pred()`, which evaluates a formula once for each row of a
 table of parameter values, so that each row stands in for one realisation.
+`new_toxval_pred()` infers the grid settings and the number of realisations
+from `x_vec` and the matrix of responses.
 
 ```{r}
 #| label: hand-pred
@@ -113,23 +115,13 @@ hand_pred <- function(curve, params, x_vec, family = "gaussian",
   }))
   new_toxval_pred(
     curves = list(realisations),
-    keys = data.frame(row.names = 1L),
     x_vec = x_vec,
     asymptote = asymptote,
     meta = list(
       source_class = "hand-built",
-      x_var = "x",
-      group_var = NULL,
-      multi_var = NULL,
-      resolution = length(x_vec),
-      x_range = range(x_vec),
-      x_control = x_vec[1],
       # the family decides whether the response is a proportion, which sets
       # the increasing span under `type = "absolute"`
-      family = family,
-      realisation = "draws",
-      n_realisation = nrow(params),
-      seed = NULL
+      family = family
     )
   )
 }
@@ -583,8 +575,8 @@ is `r fmt(ec10_horme$estimate[1])`, against $2 + \sqrt{6}$ =
 `r fmt(horme_exact[["decreasing"]])` (@fig-hormetic). The decreasing EC10 is
 the first downward crossing of 90, which is beyond the peak at $x = 2$, so the
 rise above the control does not prevent it from being found. Where only one
-direction is needed, it can be kept by filtering the result (e.g.
-`dplyr::filter(ec10_horme, direction == "decreasing")`).
+direction is needed, it can be requested in the call (e.g.
+`ecx(pred_horme, proportion = 0.1, direction = "decreasing")`).
 
 ## Realisations without an ECx
 
@@ -690,7 +682,8 @@ realisation crosses a reference supplied in this way.
 
 ```{r}
 #| label: one-reference
-fixed_level <- ecx(pred_line, type = "direct", reference = 90, draws = TRUE)
+fixed_level <- ecx(pred_line, type = "direct", reference = 90, draws = TRUE,
+                   direction = "decreasing")
 fixed_level$draws[[1]]
 ```
 
@@ -858,8 +851,10 @@ pred_ll4 <- hand_pred(
     increasing = fit_ll4$fct$upperAs(coef(fit_ll4))
   ))
 )
-hand_relative <- ecx(pred_ll4, proportion = 0.5, type = "relative")
-hand_absolute <- ecx(pred_ll4, proportion = 0.5, type = "absolute")
+hand_relative <- ecx(pred_ll4, proportion = 0.5, type = "relative",
+                     direction = "decreasing")
+hand_absolute <- ecx(pred_ll4, proportion = 0.5, type = "absolute",
+                     direction = "decreasing")
 ed_relative <- drc::ED(fit_ll4, 50, type = "relative", display = FALSE)
 ed_absolute <- drc::ED(fit_ll4, ll4[["d"]] / 2, type = "absolute",
                        display = FALSE)
@@ -958,12 +953,7 @@ decreasing direction has an estimate, so the exclusion does not warn.
 #| fig-height: 6.5
 rye_data <- drc::ryegrass
 rye_tested <- sort(unique(rye_data$conc))
-# A log axis cannot show the control at 0, so the controls are drawn at
-# `x_zero`, left of the lowest concentration tested, as drc's own plot method
-# does; the curve starts clear of that position so it is not read at 0.
-x_zero <- 0.4
-rye_x <- ifelse(rye_data$conc == 0, x_zero, rye_data$conc)
-x_log <- exp(seq(log(0.6), log(30), length.out = 300))
+rye_points <- data.frame(x = rye_data$conc, y = rye_data$rootl)
 ec50_col <- c(relative = "#56B4E9", absolute = "#009E73")
 # the EC50s all lie between 2.6 and 3.6, too close on the full axis to tell
 # apart, so they are drawn on an enlarged linear range
@@ -972,14 +962,14 @@ x_zoom <- seq(zoom[1], zoom[2], length.out = 200)
 op <- par(no.readonly = TRUE)
 layout(matrix(c(1, 1, 2, 3), 2, byrow = TRUE), heights = c(1, 1.15))
 par(mar = c(4, 4, 1, 1))
-plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
-     xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
+plot(pred_ll4, data = rye_points, curve = "line", log = "x",
+     control_position = 0.4, x_breaks = rye_tested, las = 1, bty = "l",
+     xlab = "Concentration", ylab = "Root length")
 rect(zoom[1], par("usr")[3], zoom[2], par("usr")[4], col = "#0000001A",
      border = NA)
-lines(x_log, predict(fit_ll4, newdata = data.frame(conc = x_log)), lwd = 2)
 par(mar = c(7.5, 4, 2, 1))
-plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
+plot(rye_data$conc, rye_data$rootl, pch = 16,
+     col = adjustcolor("grey35", alpha.f = 0.7), xlim = zoom,
      ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
      las = 1, bty = "l")
 lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
@@ -995,7 +985,8 @@ legend("top", inset = c(0, 1.32), xpd = NA, bty = "n", cex = 0.8, ncol = 2,
                   "reference"),
        col = c(ec50_col, "grey20", "grey20"), lty = c(1, 1, 2, 3),
        lwd = c(3, 3, 1, 1))
-plot(rye_data$conc, rye_data$rootl, pch = 19, col = "grey60", xlim = zoom,
+plot(rye_data$conc, rye_data$rootl, pch = 16,
+     col = adjustcolor("grey35", alpha.f = 0.7), xlim = zoom,
      ylim = c(1.8, 5.4), xlab = "Concentration", ylab = "Root length",
      las = 1, bty = "l")
 lines(x_zoom, predict(fit_ll4, newdata = data.frame(conc = x_zoom)), lwd = 2)
@@ -1062,13 +1053,16 @@ Both EC50 values are `r fmt_drc(ll3_absolute$estimate[1])`, and the
 #| fig-width: 6.5
 #| fig-height: 4
 op <- par(mar = c(4, 4, 1, 1))
-plot(rye_x, rye_data$rootl, log = "x", pch = 19, col = "grey60", xaxt = "n",
-     xlab = "Concentration", ylab = "Root length", las = 1, bty = "l")
-axis(1, at = c(x_zero, rye_tested[-1]), labels = rye_tested)
+pred_ll3 <- new_toxval_pred(
+  curves = list(rbind(predict(fit_ll3, newdata = data.frame(conc = x_rye)))),
+  x_vec = x_rye
+)
+plot(pred_ll3, data = rye_points, curve = "line", log = "x",
+     control_position = 0.4, x_breaks = rye_tested, las = 1, bty = "l",
+     xlab = "Concentration", ylab = "Root length")
 rect(ll3_relative$conf.low[1], par("usr")[3], ll3_relative$conf.high[1],
      par("usr")[4], col = adjustcolor(ec50_col[["relative"]], 0.25),
      border = NA)
-lines(x_log, predict(fit_ll3, newdata = data.frame(conc = x_log)), lwd = 2)
 abline(v = ll3_relative$estimate[1], col = ec50_col[["relative"]], lwd = 4)
 abline(v = ll3_absolute$estimate[1], col = ec50_col[["absolute"]], lwd = 2,
        lty = 2)
