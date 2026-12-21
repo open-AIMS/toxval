@@ -19,7 +19,10 @@ remaining items merged: #148 as #159, #147 as #160, item 23 as #161 and #106 as
 2026-12-17. After RF's review, items 25 to 29 merged on 2026-12-18 and
 2026-12-19: item 27 as #166, item 25 as #167, item 26 as #168, item 29 as #169
 and item 28 as #170. Item 30 merged as #172 on 2026-12-21, and #25 was closed.
-In all, 52 pull requests have been merged into `predev` since 2026-11-27.
+Item 31 merged as #177 on the same day, and #130 was closed. In all, 54 pull
+requests have been merged into `predev` since 2026-11-27. Every item of the
+queue is now merged, and `predev` waits for RF's review before it is merged
+into `main`.
 
 Six issues opened since 2026-11-23 were still open on 2026-12-14. Four of them
 join the queue: #153 as item 20, because msPAF now waits for it, then #148 as
@@ -37,7 +40,7 @@ the run as items 25 to 31: #130, of which RF accepted items 1, 2, 3 and 5, and
 #25, the NEC and the model-averaged N(S)EC. Each of these items adds an
 exported function or argument, so each waits for RF's review before it merges.
 Item 30 merged as #172 on 2026-12-21. Item 31, which waited for it because both
-edit the `bayesnec` case study, is the only item of the queue still to be done.
+edit the `bayesnec` case study, merged as #177 on the same day.
 #171, opened on 2026-12-19, was not in the queue. #174 fixed it by setting the
 version of `predev` to 2.0.0.9000, and merged on 2026-12-21.
 None of the open issues is a phase of the refactor set out in
@@ -158,7 +161,7 @@ gives the pull request that merged each finished item into `predev`.
 | 28 | #130 | `plot()` and `autoplot()` of a prediction can draw chosen realisations, a zero control at a chosen position on a log axis, and labels on the NSEC references | | merged, #170 |
 | 29 | #130 | `new_toxval_pred()` works out the fields that follow from the grid and the curves, and becomes a function for users | | merged, #169 |
 | 30 | #25 | `nec()` on a `bayesnec` model set or a set of `drc` fits gives the model-averaged N(S)EC, under `anchor = "component"` only; the `bayesnec` case study compares the two N(S)ECs | 26 | merged, #172 |
-| 31 | #130 | the vignettes and case studies use items 25 and 27 to 29 in place of their own helpers | 25, 27–29 | |
+| 31 | #130 | the vignettes and case studies use items 25 and 27 to 29 in place of their own helpers | 25, 27–29 | merged, #177 |
 
 ## Work added during the run
 
