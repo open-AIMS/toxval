@@ -1,6 +1,7 @@
 # The backlog run into `predev`
 
-Written 2026-11-27 and revised 2026-12-14 and 2026-12-17. This file sets which open issues of
+Written 2026-11-27, revised 2026-12-14 and 2026-12-17, and brought up to date
+2026-12-21. This file sets which open issues of
 `open-AIMS/toxval` are worked on, in what order, and how each fix is merged into
 `predev`. That work is called the run below. The rulings it relies on are T43 to
 T46 in `02_decisions.md`, and T47 to T53 there record rulings made during the
@@ -15,8 +16,10 @@ run were also fixed in `predev`, the last of them #153 as #156, and six pull
 requests made changes for which no issue was opened. On 2026-12-15 the
 remaining items merged: #148 as #159, #147 as #160, item 23 as #161 and #106 as
 #162, after #157 had recorded the rule for merging them. #158 merged as #164 on
-2026-12-17. In all, 43 pull requests have been merged into `predev` since
-2026-11-27.
+2026-12-17. After RF's review, items 25 to 29 merged on 2026-12-18 and
+2026-12-19: item 27 as #166, item 25 as #167, item 26 as #168, item 29 as #169
+and item 28 as #170. In all, 49 pull requests have been merged into `predev`
+since 2026-11-27.
 
 Six issues opened since 2026-11-23 were still open on 2026-12-14. Four of them
 join the queue: #153 as item 20, because msPAF now waits for it, then #148 as
@@ -33,6 +36,9 @@ Items 20 to 24 had merged by 2026-12-15. On 2026-12-17 RF added two issues to
 the run as items 25 to 31: #130, of which RF accepted items 1, 2, 3 and 5, and
 #25, the NEC and the model-averaged N(S)EC. Each of these items adds an
 exported function or argument, so each waits for RF's review before it merges.
+Item 30 is open as #172. Item 31 follows it, because both edit the `bayesnec`
+case study. #171, opened on 2026-12-19, sets the version of `predev` to
+2.0.0.9000 and is not in the queue.
 None of the open issues is a phase of the refactor set out in
 [REFACTOR-human.md](https://github.com/open-AIMS/toxval/blob/0dc5789f3d9da58ce0c4ff5c24505dd67e87c2f7/REFACTOR-human.md):
 phases 2 to 5 and 7 merged in #59 as toxval 2.0.0, #97 added the case studies as
@@ -145,12 +151,12 @@ gives the pull request that merged each finished item into `predev`.
 | 22 | #147 | `nsec()` on a `bayesnec` fit uses the `sig_val` recorded when the fit was made, as `bayesnec::nsec()` does; 0.01 stays the default for a fit with no record and for other classes, and a value given in the call overrides both | 15, 21 | merged, #160 |
 | 23 | none | nothing in the package; the local comparison of grouped, joint and hurdle `bayesnec` fits applies one tolerance to every setting, including the three it now exempts | | merged, #161 |
 | 24 | #106 | the bootstrap of a `drc` NEC fit draws `b` and `e` on the log scale, so that every realisation is an NEC curve with a finite control | 20 | merged, #162 |
-| 25 | #130 | `ecx()`, `nsec()` and `effect_at()` take `direction = "decreasing"` or `"increasing"` to return one direction; the default returns both, as before | | #167, waits for RF |
-| 26 | #25 | `nec()` gives the NEC of a single `brms`, `drc` NEC or `bayesnec` threshold fit, and `toxval_predict()` fills the threshold slot of the prediction | | #168, waits for RF |
-| 27 | #130 | `summary()` of a prediction gives quantiles of its curves at each concentration, one row per concentration and curve | | #166, waits for RF |
-| 28 | #130 | `plot()` and `autoplot()` of a prediction can draw chosen realisations, a zero control at a chosen position on a log axis, and labels on the NSEC references | | #170, waits for RF |
-| 29 | #130 | `new_toxval_pred()` works out the fields that follow from the grid and the curves, and becomes a function for users | | #169, waits for RF |
-| 30 | #25 | `nec()` on a `bayesnec` model set or a set of `drc` fits gives the model-averaged N(S)EC, under `anchor = "component"` only; the `bayesnec` case study compares the two N(S)ECs | 26 | ready, opens when #168 merges |
+| 25 | #130 | `ecx()`, `nsec()` and `effect_at()` take `direction = "decreasing"` or `"increasing"` to return one direction; the default returns both, as before | | merged, #167 |
+| 26 | #25 | `nec()` gives the NEC of a single `brms`, `drc` NEC or `bayesnec` threshold fit, and `toxval_predict()` fills the threshold slot of the prediction | | merged, #168 |
+| 27 | #130 | `summary()` of a prediction gives quantiles of its curves at each concentration, one row per concentration and curve | | merged, #166 |
+| 28 | #130 | `plot()` and `autoplot()` of a prediction can draw chosen realisations, a zero control at a chosen position on a log axis, and labels on the NSEC references | | merged, #170 |
+| 29 | #130 | `new_toxval_pred()` works out the fields that follow from the grid and the curves, and becomes a function for users | | merged, #169 |
+| 30 | #25 | `nec()` on a `bayesnec` model set or a set of `drc` fits gives the model-averaged N(S)EC, under `anchor = "component"` only; the `bayesnec` case study compares the two N(S)ECs | 26 | #172, waits for RF |
 | 31 | #130 | the vignettes and case studies use items 25 and 27 to 29 in place of their own helpers | 25, 27–29 | |
 
 ## Work added during the run
@@ -304,7 +310,10 @@ of a realisation only where that realisation's curve stays at its control value
 up to it; otherwise the realisation's NSEC is used. Item 30 combines these
 realisations across a model set into the N(S)EC. RF decided on 2026-12-17 that
 it is computed under `anchor = "component"` only, and that `anchor = "model"` is
-refused. Items 25 and 26 edit different parts of the code and are implemented at the same
+refused. During her review of item 26, RF changed two of its rules: a threshold
+above the grid is censored only where the realisation's curve is flat up to it,
+and `metric` is set by the included realisations. #172 applies the same rules
+to a model set. Items 25 and 26 edit different parts of the code and are implemented at the same
 time.
 
 ## Issues not in this run
