@@ -512,17 +512,16 @@ test_that("toxval_predict on a bayesnecfit records the required meta fields", {
   )
 })
 
-test_that("a two-part bayesnec threshold belongs only to its mu component", {
-  object <- list(
-    fit = list(
-      family = list(family = "hurdle_gamma"),
-      formula = list(pforms = list(nec = stats::as.formula("nec ~ 1")))
-    )
-  )
-  expect_null(toxval:::bnec_threshold(object, NULL, NULL, NA, dpar = "hu"))
-  expect_null(toxval:::bnec_threshold(object, NULL, NULL, NA))
-  object$fit$family$family <- "zero_inflated_beta"
-  expect_null(toxval:::bnec_threshold(object, NULL, NULL, NA, dpar = "zi"))
+test_that("a two-part bayesnec fit needs both thresholds for their minimum", {
+  fit <- bayesnec_two_part_nec
+  nd <- fit$fit$data
+  fit$fit$family$family <- "zero_inflated_beta"
+  expect_null(bnec_threshold(fit, nd, NULL, NA, dpar = "zi"))
+  fit$fit$family$family <- "hurdle_gamma"
+  fit$fit$formula$pforms$hunec <- NULL
+  absent <- list(rep(NA_real_, brms::ndraws(fit$fit)))
+  expect_null(bnec_threshold(fit, nd, NULL, NA, dpar = "hu"))
+  expect_identical(bnec_threshold(fit, nd, NULL, NA), absent)
 })
 
 test_that("toxval_predict on a bayesnecfit reports a crf(log(x)) predictor in x", {

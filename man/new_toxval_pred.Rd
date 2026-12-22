@@ -31,6 +31,7 @@ the response there is taken from the first column of each curve matrix.
 For an inline-transformed \code{bayesnec} predictor, its
 \code{fitted_axis} attribute is a list of increasing fitted-scale coordinates
 (\code{values}) and an \code{inverse} mapping them to recorded concentration. The
+optional flag \code{reversed} indicates a decreasing transformation. The
 inverse is a function for a closed form or a numeric lookup table for
 another monotone transformation. Crossings are interpolated on that axis.}
 
@@ -47,9 +48,12 @@ realisation from an equation without a threshold; \code{NaN} marks a \code{drc} 
 parameter whose position could not be identified, which \code{\link[=nec]{nec()}} refuses.
 Each element aligns with one
 curve in \code{keys} order, and each value aligns with the same numbered draw
-or bootstrap replicate in that curve. \code{NULL} means the fit has no
-threshold parameter. The parameter is not necessarily a no-effect
-concentration; \code{\link[=nec]{nec()}} checks each realisation against its curve.}
+or bootstrap replicate in that curve. For a two-part fit the threshold
+is the smaller one on the fitted scale, or \code{NA} if only one is present.
+For a decreasing transformation, \code{-Inf} and \code{Inf} mark thresholds
+below and above the recorded grid respectively.
+\code{NULL} means the prediction supplies no threshold vector. \code{\link[=nec]{nec()}}
+checks each realisation against its curve.}
 
 \item{control}{An unnamed list of numeric vectors, one per row of \code{keys},
 giving the control response for each realisation. When supplied, \code{\link[=ecx]{ecx()}}
@@ -206,6 +210,9 @@ already hold the aligned rows. Estimators reconstruct the full level
 posteriors before pooling.}
 \item{\code{component}}{A hurdle component selected by \code{which}, or a
 distributional block selected by \code{dpar}.}
+\item{\code{nec_set}}{For a hurdle growth model set, the \code{draw_model} and
+\code{model_control} values used by \code{\link[=nec]{nec()}} to calculate the reference
+for each equation.}
 \item{\code{relative_unavailable}}{Logical flag for a combined hurdle curve
 without a finite fitted asymptote.}
 \item{\code{mean_curve_lower}}{Logical flag that a pooled mean curve begins

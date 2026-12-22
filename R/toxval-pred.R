@@ -134,6 +134,9 @@
 #'     posteriors before pooling.}
 #'   \item{`component`}{A hurdle component selected by `which`, or a
 #'     distributional block selected by `dpar`.}
+#'   \item{`nec_set`}{For a hurdle growth model set, the `draw_model` and
+#'     `model_control` values used by [nec()] to calculate the reference
+#'     for each equation.}
 #'   \item{`relative_unavailable`}{Logical flag for a combined hurdle curve
 #'     without a finite fitted asymptote.}
 #'   \item{`mean_curve_lower`}{Logical flag that a pooled mean curve begins
@@ -158,6 +161,7 @@
 #'   For an inline-transformed `bayesnec` predictor, its
 #'   `fitted_axis` attribute is a list of increasing fitted-scale coordinates
 #'   (`values`) and an `inverse` mapping them to recorded concentration. The
+#'   optional flag `reversed` indicates a decreasing transformation. The
 #'   inverse is a function for a closed form or a numeric lookup table for
 #'   another monotone transformation. Crossings are interpolated on that axis.
 #' @param meta A named list of metadata to override the inferred fields.
@@ -172,9 +176,12 @@
 #'   parameter whose position could not be identified, which [nec()] refuses.
 #'   Each element aligns with one
 #'   curve in `keys` order, and each value aligns with the same numbered draw
-#'   or bootstrap replicate in that curve. `NULL` means the fit has no
-#'   threshold parameter. The parameter is not necessarily a no-effect
-#'   concentration; [nec()] checks each realisation against its curve.
+#'   or bootstrap replicate in that curve. For a two-part fit the threshold
+#'   is the smaller one on the fitted scale, or `NA` if only one is present.
+#'   For a decreasing transformation, `-Inf` and `Inf` mark thresholds
+#'   below and above the recorded grid respectively.
+#'   `NULL` means the prediction supplies no threshold vector. [nec()]
+#'   checks each realisation against its curve.
 #' @param control An unnamed list of numeric vectors, one per row of `keys`,
 #'   giving the control response for each realisation. When supplied, [ecx()]
 #'   and [nsec()] use it in place of the first column of `curves`. Each vector
@@ -390,6 +397,12 @@ validate_toxval_pred <- function(x) {
   }
   if (!is.null(x$meta$model_control)) {
     chk_model_control(x$meta$model_control, x$keys, x$meta)
+  }
+  if (!is.null(x$meta$nec_set)) {
+    set <- x$meta$nec_set
+    chk::chk_list(set, x_name = "`meta$nec_set`")
+    chk_draw_model(set$draw_model, x$meta)
+    chk_model_control(set$model_control, x$keys, set)
   }
 
   invisible(x)
@@ -609,6 +622,7 @@ meta_known <- function() {
     "mixture_seed",
     "full_parts",
     "component",
+    "nec_set",
     "relative_unavailable",
     "mean_curve_lower",
     "mean_curve_lower_groups"
@@ -1023,11 +1037,16 @@ chk_x_vec <- function(x_vec) {
   axis <- attr(x_vec, "fitted_axis")
   if (!is.null(axis)) {
     if (
-      !is.list(axis) || !identical(sort(names(axis)), c("inverse", "values"))
+      !is.list(axis) ||
+        !(identical(sort(names(axis)), c("inverse", "values")) ||
+          identical(sort(names(axis)), c("inverse", "reversed", "values")))
     ) {
       chk::abort_chk(
         "The `fitted_axis` attribute of `x_vec` must have `values` and `inverse`."
       )
+    }
+    if ("reversed" %in% names(axis)) {
+      chk::chk_flag(axis$reversed, x_name = "`fitted_axis$reversed`")
     }
     values <- axis$values
     if (

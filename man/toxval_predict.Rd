@@ -232,7 +232,12 @@ with \code{curves}. A model set uses \code{NA} for realisations drawn from equat
 without a threshold. A \code{drc} NEC equation with an unidentifiable threshold
 uses \code{NaN}, which \code{\link[=nec]{nec()}} refuses. \code{threshold} is \code{NULL} for multivariate
 fits and when the fitted curve has no threshold parameter that is constant
-across concentrations.
+across concentrations. Grouped and joint fits and hurdle components
+use \code{NA} for curves without a threshold. A two-part fit uses the smaller
+threshold on the fitted scale when both blocks have one, \code{NA} when
+only one does and \code{NULL} when neither does. The product prediction of
+a hurdle pair has no threshold vector. See \code{\link[=nec]{nec()}} for the component
+estimates.
 }
 \description{
 Evaluates a fitted concentration-response model over a grid of predictor

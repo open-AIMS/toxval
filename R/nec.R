@@ -2,17 +2,24 @@
 #'
 #' A threshold fit has a parameter named `nec`, or the fourth parameter of a
 #' `drc` mean function of class `NEC`. For each realisation, `nec()` uses that
-#' parameter only if the fitted curve equals its control at every grid point up
-#' to and including the parameter, within `1e-8 * max(abs(response))`.
-#' Otherwise it uses the NSEC of the same curve and reference as [nsec()].
+#' parameter only if the curve is flat from the lowest fitted predictor
+#' value up to and including the threshold. At each grid point in this
+#' interval the response must equal the response at the start of the
+#' interval within `1e-8 * max(abs(response))`. Otherwise `nec()` uses the
+#' NSEC of the same curve and reference as [nsec()]. For a decreasing
+#' transformation in `crf()`, the flatness check starts at the highest
+#' recorded concentration and includes all concentrations at or above
+#' the recorded threshold.
 #' The direction is chosen per curve by the majority of realisations' terminal
 #' departures after their parameters: increasing if more rise than fall, and
 #' decreasing otherwise. A parameter named `nec` must be on the scale of the
 #' predictor in the fitted formula and must be constant across concentrations.
 #'
 #' If the curve stays flat and the threshold exceeds the grid maximum,
-#' the estimate is censored at that maximum. A realisation with a non-finite
-#' control is excluded even if its parameter is finite. A realisation that
+#' the estimate is censored at that maximum. With a decreasing transformation
+#' a threshold at or beyond either grid endpoint is censored at that end.
+#' A realisation with a non-finite control is excluded even if its parameter
+#' is finite. A realisation that
 #' needs an NSEC is excluded if its reference is undefined. A threshold
 #' estimate does not require an NSEC reference. The result has one row
 #' per observed level. Levels are not pooled.
@@ -32,15 +39,56 @@
 #' The direction of a set is selected across all its realisations: each
 #' threshold equation contributes its terminal departure after its parameter,
 #' and each other equation contributes its terminal departure from control.
-#' Grouped, joint and hurdle `bayesnec` fits and model sets with predictions
-#' for individual observed levels are not supported.
+#' Model sets with predictions for individual observed levels are not
+#' supported.
+#'
+#' For a grouped `bayesnec` fit, each level uses its own fitted equation or
+#' model set. For a joint refit, the threshold is the `nec` parameter for
+#' that level. Both methods return one row per curve, including each observed
+#' level within a group. A level fitted to one smooth equation has an `NA`
+#' estimate and is named in a message. For that row, `metric = "nec"`
+#' identifies the requested metric and `nec_share` is `NA`. If all levels
+#' have a single smooth equation, use [nsec()]. The `no_effect` option of
+#' `bayesnec::nec()` for joint refits is unavailable here.
+#'
+#' For a single two-part fit, the threshold is the smaller of the two
+#' blocks' thresholds on the fitted predictor scale. A decreasing predictor
+#' transformation makes this the larger recorded concentration. If only one
+#' block has a threshold, or the combined curve departs from control before
+#' the threshold, the estimate is the NSEC of the combined curve. Unlike
+#' `bayesnec::nec()`, `nec()` accepts a smooth response block when the zero
+#' block has a threshold. Use `dpar = "mu"` for the response or `dpar = "hu"`
+#' or `"zi"` for the probability of a non-zero response. If neither block has
+#' a threshold, or if the selected block has none, use [nsec()].
+#'
+#' For a hurdle pair, `which = "growth"` and `which = "survival"` each
+#' select one component. A smooth component contributes its NSEC. The
+#' default, `which = "combined"`, pairs the draws in order up to the length
+#' of the shorter posterior, separately at each observed level. It takes
+#' the smaller component estimate on the fitted scale. On that scale, a
+#' finite estimate takes precedence over a draw censored above the grid,
+#' and a draw censored below the grid takes precedence over either.
+#' The minimum is approximate if either component uses an NSEC. For the
+#' NSEC of the product curve use [nsec()]. A prediction of the product
+#' alone cannot supply the component estimates, so call `nec()` on the
+#' hurdle fit itself.
+#'
+#' `bayesnec::nec()` labels a hurdle pair by the component equations.
+#' Here `metric` and `nec_share` depend on the estimates selected in each
+#' draw. A minimum equal to a threshold counts as a threshold. The flatness
+#' check also applies to hormesis equations, for which `bayesnec::nec()`
+#' uses the NSEC. When `bayesnec::nec()` returns stored NSECs, their grid
+#' has the resolution used at fitting, by default 1000 points. Here `nec()`
+#' computes NSECs on a grid of `resolution` points, by default 500.
 #'
 #' @inheritParams toxval_params
 #' @param object A single `brmsfit`, `drc` NEC fit or `bayesnecfit`, a
-#'   `bayesmanecfit`, a list of `drc` fits, or a [toxval_pred] from one of
+#'   `bayesmanecfit`, a grouped, joint or hurdle `bayesnec` fit, a list of
+#'   `drc` fits, or a [toxval_pred] from one of
 #'   these fits.
 #' @param ... Additional prediction arguments, such as `n_boot` for a `drc`
-#'   fit or `asymptote` for a `brmsfit`.
+#'   fit, `asymptote` for a `brmsfit`, `which` for a hurdle pair or `dpar` for
+#'   a two-part fit.
 #' @param sig_val The NSEC reference probability. The recorded
 #'   value of a `bayesnec` fit is used when available, and 0.01 otherwise.
 #' @param seed A whole number to seed the `drc` bootstrap, or `NULL`.
@@ -57,7 +105,9 @@
 #'   `sig_val` is the NSEC reference probability, `type` is `"absolute"`,
 #'   `anchor` is `"component"` and `pool` is `"none"`. `control` and
 #'   `reference` describe the response levels used, and `asymptote` is `NA`
-#'   for this absolute response metric.
+#'   for this absolute response metric. For a combined hurdle estimate,
+#'   `control` summarises the products of the paired controls and `reference`
+#'   is `NA` because each component has its own reference.
 #'   With `draws = TRUE`, the `draws` column contains each value in
 #'   `value.draw` and its aligned index in `.draw`.
 #' @examplesIf requireNamespace("drc", quietly = TRUE)
@@ -120,6 +170,18 @@ nec.bayesmanecfit <- function(object, ...) nec_set(object, ...)
 
 #' @rdname nec
 #' @export
+nec.bayesnecgroupfit <- function(object, ...) nec_single(object, ...)
+
+#' @rdname nec
+#' @export
+nec.bayesnecjointfit <- function(object, ...) nec_single(object, ...)
+
+#' @rdname nec
+#' @export
+nec.bayesnechurdlefit <- function(object, ...) nec_single(object, ...)
+
+#' @rdname nec
+#' @export
 nec.toxval_pred <- function(object, ...) {
   if (object$meta$source_class %in% c("bayesmanecfit", "drc_set")) {
     nec_set(object, ...)
@@ -137,16 +199,6 @@ nec.default <- function(object, ...) {
       all(vapply(object, inherits, logical(1), "drc"))
   ) {
     return(nec_set(object, ...))
-  }
-  if (
-    inherits(
-      object,
-      c("bayesnecgroupfit", "bayesnecjointfit", "bayesnechurdlefit")
-    )
-  ) {
-    chk::abort_chk(
-      "Grouped, joint and hurdle bayesnec fits are not supported by `nec()`."
-    )
   }
   chk::abort_chk(
     "This fit has no supported threshold constant across concentrations; use `nsec()`."
@@ -179,16 +231,6 @@ nec_single <- function(
   if (!is.null(anchor) && !identical(anchor, "component")) {
     chk::abort_chk(
       "The no-effect estimate uses the component anchor; use `anchor = 'component'`."
-    )
-  }
-  unsupported <- c("bayesnecgroupfit", "bayesnecjointfit", "bayesnechurdlefit")
-  if (
-    inherits(object, unsupported) ||
-      (inherits(object, "toxval_pred") &&
-        object$meta$source_class %in% unsupported)
-  ) {
-    chk::abort_chk(
-      "Grouped, joint and hurdle bayesnec fits are not supported by `nec()`."
     )
   }
   if (inherits(object, "drc") && !inherits(object$fct, "NEC")) {
@@ -242,9 +284,37 @@ nec_single <- function(
     if (inherits(object, "drc")) {
       args$seed <- seed
     }
+    if (inherits(object, "bayesnechurdlefit")) {
+      args$which <- match.arg(args$which, c("combined", "growth", "survival"))
+      if (args$which == "combined") {
+        return(nec_hurdle(args, sig_val, prob_vals, xform, draws))
+      }
+    }
     pred <- do.call(toxval_predict, args)
   }
+  if (
+    identical(pred$meta$source_class, "bayesnechurdlefit") &&
+      identical(pred$meta$component, "combined")
+  ) {
+    chk::abort_chk(
+      "A combined hurdle prediction contains only the product. Call `nec()` on the fit or on a prediction made with `which = 'growth'` or `which = 'survival'`."
+    )
+  }
+  if (pred$meta$source_class %in% c("bayesnecgroupfit", "bayesnecjointfit")) {
+    return(nec_levels(pred, sig_val, prob_vals, xform, draws))
+  }
   if (is.null(pred$threshold)) {
+    if (
+      inherits(object, "toxval_pred") &&
+        (identical(pred$meta$source_class, "bayesnechurdlefit") ||
+          (identical(pred$meta$source_class, "bayesnecfit") &&
+            (any(pred$meta$family %in% bnec_two_part_families()) ||
+              any(pred$meta$component %in% c("hu", "zi")))))
+    ) {
+      chk::abort_chk(
+        "This prediction has no supported threshold constant across concentrations; use `nsec()`. For an older prediction, recreate the prediction with `toxval_predict()`."
+      )
+    }
     if (
       identical(pred$meta$source_class, "brmsfit") &&
         "response" %in% names(pred$keys)
@@ -362,12 +432,23 @@ nec_set <- function(
   summarise_nec(pred, sig_val, prob_vals, xform, draws)
 }
 
-#' Summarise the selected direction for each curve of a fit or model set
+#' Select one direction per curve and substitute eligible thresholds
 #' @param pred A prediction with aligned thresholds.
 #' @inheritParams nec
-#' @return A `toxval` tibble.
+#' @return One row per curve with estimates and threshold flags per draw.
 #' @noRd
-summarise_nec <- function(pred, sig_val, prob_vals, xform, draws) {
+nec_rows <- function(pred, sig_val) {
+  # Copy the equation controls here so that nsec() and ecx() on a hurdle
+  # growth prediction keep their original references.
+  if (!is.null(pred$meta$nec_set)) {
+    if (isTRUE(pred$meta$observed_levels)) {
+      chk::abort_chk(
+        "Observed-level bayesnec model sets are not supported by `nec()`."
+      )
+    }
+    pred$meta$draw_model <- pred$meta$nec_set$draw_model
+    pred$meta$model_control <- pred$meta$nec_set$model_control
+  }
   if (is.null(sig_val)) {
     sig_val <- pred$meta$sig_val
   }
@@ -389,10 +470,25 @@ summarise_nec <- function(pred, sig_val, prob_vals, xform, draws) {
     character(1)
   )
   rows <- rows[rows$direction == selected[rows$.curve], , drop = FALSE]
-  used <- nec_use_threshold(rows, pred)
-  rows <- used$rows
   rows$ecnsec <- NULL
   rows$pool <- "none"
+  nec_use_threshold(rows, pred)
+}
+
+#' Summarise the selected direction for each curve of a fit or model set
+#' @param pred A prediction with aligned thresholds.
+#' @param rows Selected rows from `nec_rows()` or paired hurdle estimates.
+#' @inheritParams nec
+#' @return A `toxval` tibble with the metric and threshold share per curve.
+#' @noRd
+summarise_nec <- function(
+  pred,
+  sig_val,
+  prob_vals,
+  xform,
+  draws,
+  rows = nec_rows(pred, sig_val)
+) {
   result <- summarise_metric(
     rows,
     pred,
@@ -401,68 +497,87 @@ summarise_nec <- function(pred, sig_val, prob_vals, xform, draws) {
     xform = xform,
     draws = draws
   )
-  result$metric <- used$metric
-  result$nec_share <- used$share
+  result$metric <- vapply(
+    rows$threshold_used,
+    function(used) {
+      if (!any(used, na.rm = TRUE)) {
+        "nsec"
+      } else if (all(used, na.rm = TRUE)) {
+        "nec"
+      } else {
+        "n(s)ec"
+      }
+    },
+    character(1)
+  )
+  result$nec_share <- vapply(
+    rows$threshold_used,
+    function(used) mean(used %in% TRUE),
+    numeric(1)
+  )
   result <- dplyr::relocate(result, nec_share, .after = "conf.high")
   validate_toxval(result)
   result
 }
 
-#' Use each realisation's threshold where its curve is flat up to it
+#' Substitute thresholds where each curve is flat on the fitted scale
 #'
-#' A flat realisation whose threshold lies above the grid is censored there.
-#' A realisation with a non-finite control is excluded and does not count
-#' towards `metric`, but does count in the denominator of `share`.
-#' @param rows NSEC rows of the selected direction, with `.curve`.
-#' @param pred The prediction the rows were computed from.
-#' @return A list: `rows` with threshold draws substituted and `nec_outside`
-#'   added, and `share` and `metric` with one value per row.
+#' Excluded draws count in the denominator of `nec_share` but do not
+#' determine the metric. A censored threshold needs no NSEC reference.
+#' @param rows Selected NSEC rows with their curve indices in `.curve`.
+#' @param pred The prediction used to calculate `rows`.
+#' @return The rows with updated draws, threshold flags and censoring bounds.
 #' @noRd
 nec_use_threshold <- function(rows, pred) {
-  share <- numeric(nrow(rows))
-  metric <- character(nrow(rows))
-  rows$nec_outside <- vector("list", nrow(rows))
+  rows$threshold_used <- vector("list", nrow(rows))
+  rows$nec_outside <- rows$nec_below <- vector("list", nrow(rows))
   for (i in seq_len(nrow(rows))) {
     curve <- rows$.curve[i]
     response <- pred$curves[[curve]]
     grid <- curve_grid(pred, curve)
     threshold <- pred$threshold[[curve]]
     control <- rows$control[[i]]
+    reversed <- isTRUE(attr(grid, "fitted_axis")$reversed)
     flat <- vapply(
       seq_along(threshold),
       function(j) {
         y <- response[j, ]
         if (
-          !is.finite(threshold[j]) ||
+          is.na(threshold[j]) ||
+            (!reversed && is.infinite(threshold[j])) ||
             !is.finite(control[j]) ||
             !is.finite(y[1])
         ) {
           return(FALSE)
         }
-        checked <- y[grid <= threshold[j]]
+        checked <- if (reversed) {
+          y[grid >= threshold[j]]
+        } else {
+          y[grid <= threshold[j]]
+        }
+        plateau <- if (reversed) y[length(y)] else control[j]
         if (any(!is.finite(checked))) {
           return(FALSE)
         }
         tolerance <- 1e-8 * max(abs(y[is.finite(y)]))
-        all(abs(checked - control[j]) <= tolerance)
+        is.finite(plateau) && all(abs(checked - plateau) <= tolerance)
       },
       logical(1)
     )
-    outside <- flat & threshold > max(grid)
+    below <- flat & reversed & threshold <= min(grid)
+    rows$nec_below[[i]] <- below
+    outside <- below |
+      (flat & if (reversed) threshold >= max(grid) else threshold > max(grid))
     rows$nec_outside[[i]] <- outside
-    share[i] <- mean(flat)
-    uses_nsec <- !flat & is.finite(control) & !is.na(rows$reference[[i]])
-    metric[i] <- if (!any(flat)) {
-      "nsec"
-    } else if (!any(uses_nsec)) {
-      "nec"
-    } else {
-      "n(s)ec"
-    }
+    rows$threshold_used[[i]] <- ifelse(
+      flat | (is.finite(control) & !is.na(rows$reference[[i]])),
+      flat,
+      NA
+    )
     rows$draws[[i]][flat] <- threshold[flat]
     rows$draws[[i]][outside | !is.finite(control)] <- NA_real_
   }
-  list(rows = rows, share = share, metric = metric)
+  rows
 }
 
 #' Select the NSEC direction from terminal departures after the threshold
@@ -497,4 +612,176 @@ nec_departure_direction <- function(pred, curve) {
     numeric(1)
   )
   if (sum(departure > 0) > sum(departure < 0)) "increasing" else "decreasing"
+}
+
+#' Estimate grouped or joint curves without pooling levels
+#'
+#' Reconstruct complete level posteriors before computing references when
+#' the aligned prediction has truncated the longer posteriors.
+#' @param pred A grouped or joint prediction.
+#' @inheritParams nec
+#' @return A `toxval` tibble with missing estimates for single smooth levels.
+#' @noRd
+nec_levels <- function(pred, sig_val, prob_vals, xform, draws) {
+  missing <- vapply(
+    seq_along(pred$curves),
+    function(i) {
+      models <- curve_draw_model(pred$meta, i)
+      set <- any(models != "single")
+      if (set && isTRUE(pred$meta$observed_levels)) {
+        chk::abort_chk(
+          "Observed-level bayesnec model sets are not supported by `nec()`."
+        )
+      }
+      !set && all(is.na(pred$threshold[[i]]))
+    },
+    logical(1)
+  )
+  if (all(missing)) {
+    chk::abort_chk(
+      "Every level is fitted to one smooth equation, which has no `nec` parameter; use `nsec()`."
+    )
+  }
+  if (any(missing)) {
+    message(
+      "No NEC for smooth levels ",
+      paste(pred$keys$group[missing], collapse = ", "),
+      ". Returning NA."
+    )
+  }
+  if (length(sig_val) > 1 && length(sig_val) != length(pred$curves)) {
+    chk::abort_chk("`sig_val` must give one value per curve.")
+  }
+  if (is.null(pred$meta$full_parts)) {
+    rows <- nec_rows(pred, sig_val)
+  } else {
+    # The common draw count is for contrasts. Each level needs its full
+    # control distribution and all its threshold draws here.
+    rows <- dplyr::bind_rows(lapply(pred$meta$full_parts, function(packed) {
+      part <- unpack_bnec_part(packed, pred)
+      indices <- packed$indices
+      if (is.null(part$threshold)) {
+        part$threshold <- rep(
+          list(rep(NA_real_, part$meta$n_realisation)),
+          length(indices)
+        )
+      }
+      sig <- if (length(sig_val) > 1) sig_val[indices] else sig_val
+      level <- nec_rows(part, sig)
+      level$.curve <- indices
+      level$group <- pred$keys$group[indices]
+      level$reference <- as.list(level$reference)
+      level
+    }))
+  }
+  result <- summarise_nec(
+    pred,
+    sig_val,
+    prob_vals,
+    xform,
+    draws,
+    rows[!missing, ]
+  )
+  if (!any(missing)) {
+    return(result)
+  }
+  result <- result[match(seq_along(missing), which(!missing)), ]
+  result$group <- pred$keys$group
+  result$direction <- rows$direction
+  result$metric[missing] <- "nec"
+  result$sig_val <- rows$sig_val
+  result$pool <- rows$pool
+  result$anchor <- rows$anchor
+  result$type <- rows$type
+  if (draws) {
+    for (i in which(missing)) {
+      result$draws[[i]] <- tibble::tibble(
+        .draw = seq_along(rows$draws[[i]]),
+        value.draw = NA_real_
+      )
+    }
+  }
+  validate_toxval(result)
+  result
+}
+
+#' Combine hurdle component estimates within each observed level
+#'
+#' Pair draws by position up to the shorter posterior. Apply `xform`
+#' only after taking the minimum on the fitted predictor scale.
+#' @param args Prediction arguments including the original hurdle fit.
+#' @inheritParams nec
+#' @return A `toxval` tibble of paired minima.
+#' @noRd
+nec_hurdle <- function(args, sig_val, prob_vals, xform, draws) {
+  component <- function(which) {
+    args$which <- which
+    do.call(toxval_predict, args)
+  }
+  growth <- component("growth")
+  # Both predictions use the survival grid and report the same exclusions.
+  survival <- suppressMessages(component("survival"))
+  g <- nec_rows(growth, sig_val)
+  s <- nec_rows(survival, sig_val)
+  n <- min(growth$meta$n_realisation, survival$meta$n_realisation)
+  idx <- seq_len(n)
+  rows <- g
+  approximate <- FALSE
+  for (i in seq_len(nrow(rows))) {
+    grid <- curve_grid(growth, i)
+    # Place draws at control or beyond the grid before comparing them.
+    # Apply the caller's transformation only after selecting the minimum.
+    values <- function(part) {
+      summarise_row(
+        part[i, ],
+        min(grid),
+        max(grid),
+        prob_vals,
+        identity,
+        Inf
+      )$draws$value.draw[idx]
+    }
+    gu <- g$threshold_used[[i]][idx]
+    su <- s$threshold_used[[i]][idx]
+    approximate <- approximate || any(gu %in% FALSE | su %in% FALSE)
+    pair <- nec_pair(
+      values(g),
+      values(s),
+      gu,
+      su,
+      isTRUE(attr(grid, "fitted_axis")$reversed)
+    )
+    rows$nec_outside[[i]] <- is.infinite(pair$value)
+    rows$nec_below[[i]] <- pair$value %in% -Inf
+    pair$value[rows$nec_outside[[i]]] <- NA_real_
+    rows$draws[[i]] <- pair$value
+    rows$threshold_used[[i]] <- pair$used
+    rows$control[[i]] <- g$control[[i]][idx] * s$control[[i]][idx]
+    rows$asymptote[[i]] <- rep(NA_real_, n)
+    # The two component references do not define a product reference.
+    rows$reference[[i]] <- NA_real_
+    rows$first_change_away[[i]] <- rows$on_no_effect_side[[i]] <- rep(FALSE, n)
+  }
+  if (approximate) {
+    message(
+      "At least one component uses an NSEC, so the combined value is approximate."
+    )
+  }
+  growth$meta$n_realisation <- n
+  summarise_nec(growth, sig_val, prob_vals, xform, draws, rows)
+}
+
+#' Select the smaller fitted concentration from each pair of draws
+#' @param g,s Growth and survival estimates on the recorded scale. Signed
+#'   infinities denote censoring and `NA` denotes exclusion.
+#' @param gu,su Logical flags for draws that used a threshold in each part.
+#' @param reversed Whether increasing recorded values decrease the predictor.
+#' @return A list of selected values and flags. A tie with a threshold counts
+#'   as a threshold.
+#' @noRd
+nec_pair <- function(g, s, gu, su, reversed) {
+  value <- if (reversed) pmax(g, s) else pmin(g, s)
+  used <- (value == g & gu) | (value == s & su)
+  used[is.na(value)] <- NA
+  list(value = value, used = used)
 }

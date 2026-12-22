@@ -55,7 +55,12 @@
 #'   without a threshold. A `drc` NEC equation with an unidentifiable threshold
 #'   uses `NaN`, which [nec()] refuses. `threshold` is `NULL` for multivariate
 #'   fits and when the fitted curve has no threshold parameter that is constant
-#'   across concentrations.
+#'   across concentrations. Grouped and joint fits and hurdle components
+#'   use `NA` for curves without a threshold. A two-part fit uses the smaller
+#'   threshold on the fitted scale when both blocks have one, `NA` when
+#'   only one does and `NULL` when neither does. The product prediction of
+#'   a hurdle pair has no threshold vector. See [nec()] for the component
+#'   estimates.
 #' @order 1
 #'
 #' @examplesIf requireNamespace("drc", quietly = TRUE)
@@ -1063,25 +1068,12 @@ toxval_predict.bayesmanecfit <- function(
     curves = list(curve),
     keys = group_keys(),
     x_vec = unmark_prediction_grid(x_vec),
-    threshold = list(unlist(
-      lapply(model_set, function(m) {
-        selected <- index$rows[[m]]
-        if (!length(selected)) {
-          return(numeric())
-        }
-        value <- bnec_threshold(
-          mod_fits[[m]],
-          newdata,
-          x_vec,
-          if (is.null(object$re_formula)) NA else object$re_formula
-        )
-        if (is.null(value)) {
-          rep(NA_real_, length(selected))
-        } else {
-          value[[1]][selected]
-        }
-      }),
-      use.names = FALSE
+    threshold = list(bnec_set_threshold(
+      mod_fits,
+      index$rows,
+      newdata,
+      x_vec,
+      if (is.null(object$re_formula)) NA else object$re_formula
     )),
     asymptote = list(asymptote),
     meta = build_meta(
@@ -1500,34 +1492,96 @@ brms_threshold <- function(
   })
 }
 
-#' Read a bayesnec threshold on the recorded predictor scale
-#' @param object A single bayesnec fit.
-#' @param newdata The prediction data.
-#' @param x_vec The prediction grid, with its fitted axis if transformed.
-#' @param re_formula The selected group terms.
-#' @param dpar The component being predicted in a two-part fit.
-#' @return One threshold vector in a list, or `NULL`.
+#' Align equation thresholds with the draws selected for a model average
+#' @param fits The model fits in the order used to form the average.
+#' @param rows A list of draw indices in the same order as `fits`.
+#' @inheritParams bnec_threshold
+#' @return A vector in selection order, with `NA` for smooth equations.
 #' @noRd
-bnec_threshold <- function(object, newdata, x_vec, re_formula, dpar = NULL) {
-  if (
-    object$fit$family$family %in%
-      bnec_two_part_families() &&
-      !identical(dpar, "mu")
-  ) {
+bnec_set_threshold <- function(fits, rows, newdata, x_vec, re_formula) {
+  unlist(
+    Map(
+      function(fit, selected) {
+        if (!length(selected)) {
+          return(numeric())
+        }
+        value <- bnec_threshold(fit, newdata, x_vec, re_formula)
+        if (is.null(value)) {
+          rep(NA_real_, length(selected))
+        } else {
+          value[[1]][selected]
+        }
+      },
+      fits,
+      rows
+    ),
+    use.names = FALSE
+  )
+}
+
+#' Extract a bayesnec threshold on the recorded predictor scale
+#'
+#' For a combined curve take the minimum on the fitted scale before
+#' inverting the predictor. A tagged joint formula has only a mean block.
+#' @param object A single bayesnec fit or a joint refit.
+#' @param newdata Prediction data for the curve, including level indicators.
+#' @param x_vec The recorded grid with its fitted axis if transformed.
+#' @param re_formula The group terms to include in the prediction.
+#' @param dpar The selected block of a two-part fit, or `NULL` for both.
+#' @param level The name of a joint level, or `NULL` for a single fit.
+#' @return One vector in a list, or `NULL` when no selected block has a
+#'   threshold. A combined curve with just one threshold gets `NA` draws.
+#' @noRd
+bnec_threshold <- function(
+  object,
+  newdata,
+  x_vec,
+  re_formula,
+  dpar = NULL,
+  level = NULL
+) {
+  fit <- object$fit
+  family <- fit$family$family
+  two_part <- family %in% bnec_two_part_families()
+  # A joint refit tags the parameters when levels use different equations.
+  tag <- if (!is.null(level)) object$level_spec$tags[[level]]
+  parameter <- function(name) {
+    nlpar <- paste0(name, tag)
+    as.numeric(brms::posterior_linpred(
+      fit,
+      newdata = newdata[1, , drop = FALSE],
+      nlpar = nlpar,
+      re_formula = re_formula
+    )[, 1])
+  }
+  parameters <- "nec"
+  if (two_part && is.null(tag) && !identical(dpar, "mu")) {
+    zero <- paste0(bnec_zero_dpar(family), "nec")
+    parameters <- if (is.null(dpar)) c("nec", zero) else zero
+  }
+  present <- paste0(parameters, tag) %in% names(fit$formula$pforms)
+  if (!any(present)) {
     return(NULL)
   }
-  if (!"nec" %in% names(object$fit$formula$pforms)) {
-    return(NULL)
+  if (!all(present)) {
+    return(list(rep(NA_real_, brms::ndraws(fit))))
   }
-  value <- unname(brms::posterior_linpred(
-    object$fit,
-    newdata = newdata[1, , drop = FALSE],
-    nlpar = "nec",
-    re_formula = re_formula
-  )[, 1])
+  # Take the minimum before inversion. A decreasing transformation
+  # reverses the order of the two thresholds.
+  value <- Reduce(pmin, lapply(parameters, parameter))
   axis <- attr(x_vec, "fitted_axis")
   if (!is.null(axis)) {
-    value <- bnec_axis_inverse(axis, value)
+    if (isTRUE(axis$reversed)) {
+      value <- -value
+    }
+    recorded <- bnec_axis_inverse(axis, value)
+    if (isTRUE(axis$reversed)) {
+      # A numerical inverse ends at the grid bounds. Preserve which side
+      # an outlying draw falls on for the flatness and censoring checks.
+      recorded[value < min(axis$values)] <- -Inf
+      recorded[value > max(axis$values)] <- Inf
+    }
+    value <- recorded
   }
   list(as.numeric(value))
 }
