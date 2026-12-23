@@ -287,27 +287,28 @@ test_that("single fits without a threshold are refused", {
   )
 })
 
-test_that("composed bayesnec classes are refused", {
+test_that("smooth grouped and joint fits refuse NEC but a hurdle uses NSECs", {
   skip_if_not_installed("bayesnec")
-  for (fit in list(
-    bayesnec_group_log,
-    bayesnec_joint_log,
-    bayesnec_hurdle_log
-  )) {
-    expect_error(nec(fit), "not supported")
+  for (fit in list(bayesnec_group_log, bayesnec_joint_log)) {
+    expect_error(nec(fit, resolution = 20), "Every level.*smooth")
   }
+  expect_message(
+    result <- nec(bayesnec_hurdle_log, resolution = 30),
+    "approximate"
+  )
+  expect_identical(result$metric, "nsec")
 })
 
-test_that("composed predictions explain which bayesnec fits are unsupported", {
+test_that("composed predictions explain a missing threshold or component", {
   pred <- compute_pred(
     list(rbind(c(1, 1, 0))),
     0:2,
     source_class = "bayesnecgroupfit"
   )
-  expect_error(
-    nec(pred),
-    "Grouped, joint and hurdle bayesnec fits are not supported"
-  )
+  expect_error(nec(pred), "Recreate the prediction")
+  skip_if_not_installed("bayesnec")
+  product <- toxval_predict(bayesnec_hurdle_nec, resolution = 20)
+  expect_error(nec(product), "on the fit.*growth.*survival")
 })
 
 test_that("a bayesnec set uses the aligned threshold and component NSEC", {

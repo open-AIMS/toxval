@@ -141,6 +141,7 @@ pack_bnec_parts <- function(parts, n) {
       curves = lapply(part$curves, function(curve) {
         curve[extra, , drop = FALSE]
       }),
+      threshold = lapply(part$threshold, `[`, extra),
       control = if (is.null(part$control)) {
         NULL
       } else {
@@ -183,6 +184,9 @@ unpack_bnec_part <- function(packed, pred) {
   new_toxval_pred(
     curves = curves,
     keys = packed$keys,
+    threshold = if (length(packed$threshold)) {
+      Map(c, pred$threshold[indices], packed$threshold)
+    },
     x_vec = if (is.list(packed$meta$x_range)) grids else grids[[1L]],
     control = controls,
     asymptote = asymptote,
@@ -992,6 +996,9 @@ population_mixture_curves <- function(pred) {
   }
   meta$model_control <- NULL
   meta$draw_model <- NULL
+  meta$smooth_levels <- NULL
+  meta$nec_set <- NULL
+  meta$nec_observed_set <- NULL
   meta$draw_lengths <- NULL
   meta$full_parts <- NULL
   meta$mixture_seed <- NULL
@@ -1240,6 +1247,9 @@ pool_mean_curve <- function(pred, counts) {
   meta <- pred$meta
   meta$model_control <- NULL
   meta$draw_model <- NULL
+  meta$smooth_levels <- NULL
+  meta$nec_set <- NULL
+  meta$nec_observed_set <- NULL
   meta$draw_lengths <- NULL
   meta$full_parts <- NULL
   meta$mixture_seed <- NULL

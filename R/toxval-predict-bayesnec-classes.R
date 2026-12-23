@@ -203,6 +203,12 @@ assemble_bnec_levels <- function(object, parts, x_var, family) {
     observed_levels = nested,
     population_group = if (nested) population else NULL,
     population_owner = owners,
+    # A two-part fit with one threshold supplies an all-NA vector. Only
+    # a missing vector identifies a level fitted to a smooth equation.
+    smooth_levels = unname(rep(
+      vapply(parts, function(part) is.null(part$threshold), logical(1)),
+      lengths(lapply(parts, `[[`, "curves"))
+    )),
     model_control = model_control,
     draw_model = draw_model,
     draw_lengths = vapply(
@@ -273,6 +279,15 @@ assemble_bnec_levels <- function(object, parts, x_var, family) {
   new_toxval_pred(
     curves = curves,
     keys = group_keys(labels),
+    threshold = unname(unlist(
+      lapply(parts, function(part) {
+        if (is.null(part$threshold)) {
+          return(rep(list(rep(NA_real_, n)), length(part$curves)))
+        }
+        lapply(part$threshold, `[`, seq_len(n))
+      }),
+      recursive = FALSE
+    )),
     x_vec = grids,
     control = if (all(vapply(controls, is.null, logical(1)))) {
       NULL
@@ -485,6 +500,13 @@ bnec_joint_level_curve <- function(
     curves = list(curve),
     keys = group_keys(),
     x_vec = unmark_prediction_grid(x_vec),
+    threshold = bnec_threshold(
+      object,
+      newdata,
+      x_vec,
+      re_formula,
+      level = level
+    ),
     asymptote = list(bnec_joint_asymptote(
       object,
       level,
@@ -643,6 +665,9 @@ predict_bnec_joint <- function(
             curves = values,
             keys = group_keys(spec$labels),
             x_vec = unmark_prediction_grid(grids),
+            threshold = if (!is.null(curves[[1]]$threshold)) {
+              lapply(curves, function(curve) curve$threshold[[1]])
+            },
             asymptote = lapply(curves, function(curve) curve$asymptote[[1]]),
             meta = meta
           ))
@@ -885,7 +910,7 @@ bnec_hurdle_part <- function(fit, newdata, re_formula) {
     return(bnec_positive_count_mean(mu, family, shape))
   }
   brms::posterior_epred(
-    fit,
+    if (inherits(fit, "prebayesnecfit")) fit$fit else fit,
     newdata = newdata,
     re_formula = re_formula
   )
@@ -908,7 +933,7 @@ bnec_hurdle_curve <- function(
   observed_group = NULL,
   re_formula = NA
 ) {
-  part <- function(fit, values) {
+  prediction_data <- function(fit, values) {
     single <- length(values) == 1L
     span <- if (single) x_vec[1:2] else values
     newdata <- bayesnec::bnec_newdata(
@@ -925,39 +950,64 @@ bnec_hurdle_curve <- function(
         newdata[[name]] <- rep(observed_group[[name]], nrow(newdata))
       }
     }
-    bnec_hurdle_part(fit, newdata, re_formula)
+    newdata
   }
-  growth <- if (which == "survival") NULL else part(object$growth, x_vec)
-  survival <- if (which == "growth") NULL else part(object$survival, x_vec)
-  control_growth <- if (which == "survival") {
-    NULL
-  } else {
-    part(object$growth, x_vec[1L])[, 1L]
+  component <- function(fit) {
+    data <- prediction_data(fit, x_vec)
+    nd <- prediction_data(fit, x_vec[1])
+    list(
+      curve = bnec_hurdle_part(fit, data, re_formula),
+      control = bnec_hurdle_part(fit, nd, re_formula)[, 1],
+      nd = nd
+    )
   }
-  control_survival <- if (which == "growth") {
-    NULL
-  } else {
-    part(object$survival, x_vec[1L])[, 1L]
+  if (which == "combined") {
+    g <- component(object$growth)
+    s <- component(object$survival)
+    idx <- seq_len(min(nrow(g$curve), nrow(s$curve)))
+    curve <- g$curve[idx, , drop = FALSE] * s$curve[idx, , drop = FALSE]
+    chk_defined_grid(list(curve), x_vec)
+    return(list(curve = curve, control = g$control[idx] * s$control[idx]))
   }
-  curve <- if (which == "growth") {
-    growth
-  } else if (which == "survival") {
-    survival
-  } else {
-    n <- min(nrow(growth), nrow(survival))
-    growth[seq_len(n), , drop = FALSE] *
-      survival[seq_len(n), , drop = FALSE]
-  }
+  fit <- object[[which]]
+  selected <- component(fit)
+  curve <- selected$curve
+  control <- selected$control
+  nd <- selected$nd
   chk_defined_grid(list(curve), x_vec)
-  control <- if (which == "growth") {
-    control_growth
-  } else if (which == "survival") {
-    control_survival
-  } else {
-    n <- min(length(control_growth), length(control_survival))
-    control_growth[seq_len(n)] * control_survival[seq_len(n)]
+  if (inherits(fit, "bayesmanecfit")) {
+    models <- names(fit$mod_fits)
+    controls <- lapply(fit$mod_fits, function(model) {
+      bnec_hurdle_part(model, nd, re_formula)[, 1]
+    })
+    weights <- stats::setNames(fit$mod_stats[models, "wi"], models)
+    index <- bnec_draw_index(fit, models, weights, min(lengths(controls)))
+    return(list(
+      curve = curve,
+      control = control,
+      threshold = bnec_set_threshold(
+        fit$mod_fits,
+        index$rows,
+        nd,
+        x_vec,
+        re_formula
+      ),
+      nec_set = list(
+        draw_model = rep(models, lengths(index$rows)),
+        model_control = list(controls)
+      )
+    ))
   }
-  list(curve = curve, control = control)
+  threshold <- bnec_threshold(fit, nd, x_vec, re_formula)
+  list(
+    curve = curve,
+    control = control,
+    threshold = if (is.null(threshold)) {
+      rep(NA_real_, nrow(curve))
+    } else {
+      threshold[[1]]
+    }
+  )
 }
 
 #' Predict the paired parts of a bayesnec hurdle fit
@@ -1045,10 +1095,19 @@ predict_bnec_hurdle <- function(
       component = which,
       relative_unavailable = TRUE
     )
+    if (!is.null(parts[[1]]$nec_set)) {
+      meta$nec_set <- list(
+        draw_model = parts[[1]]$nec_set$draw_model,
+        model_control = lapply(parts, function(part) {
+          part$nec_set$model_control[[1]]
+        })
+      )
+    }
     return(new_toxval_pred(
       curves = curves,
       keys = group_keys(spec$labels),
       x_vec = unmark_prediction_grid(grids),
+      threshold = if (which != "combined") lapply(parts, `[[`, "threshold"),
       control = lapply(parts, `[[`, "control"),
       meta = meta
     ))
@@ -1069,11 +1128,21 @@ predict_bnec_hurdle <- function(
   )
   x_vec <- bnec_level_grid(object$survival, base, x_var, extrapolate)
   part <- bnec_hurdle_curve(object, x_vec, x_var, which)
+  # Survival determines the grid even for growth alone. A survival model
+  # set has no direct brms fit, so check its first equation for group terms.
+  observed_set <- function(fit) {
+    if (!inherits(fit, "bayesmanecfit")) {
+      return(FALSE)
+    }
+    first <- fit$mod_fits[[1]]$fit
+    !is.null(observed_level_spec(first, first$data, x_var))
+  }
   curve <- part$curve
   new_toxval_pred(
     curves = list(curve),
     keys = group_keys(),
     x_vec = unmark_prediction_grid(x_vec),
+    threshold = if (which != "combined") list(part$threshold),
     control = list(part$control),
     meta = build_meta(
       object,
@@ -1083,6 +1152,10 @@ predict_bnec_hurdle <- function(
       realisation = "draws",
       family = family,
       component = which,
+      nec_set = part$nec_set,
+      nec_observed_set = which != "combined" &&
+        (observed_set(object$survival) ||
+          (which == "growth" && observed_set(object$growth))),
       relative_unavailable = TRUE
     )
   )

@@ -6,6 +6,9 @@
 \alias{nec.drc}
 \alias{nec.bayesnecfit}
 \alias{nec.bayesmanecfit}
+\alias{nec.bayesnecgroupfit}
+\alias{nec.bayesnecjointfit}
+\alias{nec.bayesnechurdlefit}
 \alias{nec.toxval_pred}
 \alias{nec.default}
 \title{Estimate a no-effect concentration from threshold fits and model sets}
@@ -35,17 +38,25 @@ nec(
 
 \method{nec}{bayesmanecfit}(object, ...)
 
+\method{nec}{bayesnecgroupfit}(object, ...)
+
+\method{nec}{bayesnecjointfit}(object, ...)
+
+\method{nec}{bayesnechurdlefit}(object, ...)
+
 \method{nec}{toxval_pred}(object, ...)
 
 \method{nec}{default}(object, ...)
 }
 \arguments{
 \item{object}{A single \code{brmsfit}, \code{drc} NEC fit or \code{bayesnecfit}, a
-\code{bayesmanecfit}, a list of \code{drc} fits, or a \link{toxval_pred} from one of
+\code{bayesmanecfit}, a grouped, joint or hurdle \code{bayesnec} fit, a list of
+\code{drc} fits, or a \link{toxval_pred} from one of
 these fits.}
 
 \item{...}{Additional prediction arguments, such as \code{n_boot} for a \code{drc}
-fit or \code{asymptote} for a \code{brmsfit}.}
+fit, \code{asymptote} for a \code{brmsfit}, \code{which} for a hurdle pair or \code{dpar} for
+a two-part fit.}
 
 \item{sig_val}{The NSEC reference probability. The recorded
 value of a \code{bayesnec} fit is used when available, and 0.01 otherwise.}
@@ -118,16 +129,23 @@ and \code{conf.high} are the \code{prob_vals} quantiles after \code{xform}.
 \code{sig_val} is the NSEC reference probability, \code{type} is \code{"absolute"},
 \code{anchor} is \code{"component"} and \code{pool} is \code{"none"}. \code{control} and
 \code{reference} describe the response levels used, and \code{asymptote} is \code{NA}
-for this absolute response metric.
+for this absolute response metric. For a combined hurdle estimate,
+\code{control} summarises the products of the paired controls and \code{reference}
+is \code{NA} because each component has its own reference.
 With \code{draws = TRUE}, the \code{draws} column contains each value in
 \code{value.draw} and its aligned index in \code{.draw}.
 }
 \description{
 A threshold fit has a parameter named \code{nec}, or the fourth parameter of a
 \code{drc} mean function of class \code{NEC}. For each realisation, \code{nec()} uses that
-parameter only if the fitted curve equals its control at every grid point up
-to and including the parameter, within \code{1e-8 * max(abs(response))}.
-Otherwise it uses the NSEC of the same curve and reference as \code{\link[=nsec]{nsec()}}.
+parameter only if the curve is flat from the lowest fitted predictor
+value up to and including the threshold. At each grid point in this
+interval the response must equal the response at the start of the
+interval within \code{1e-8 * max(abs(response))}. Otherwise \code{nec()} uses the
+NSEC of the same curve and reference as \code{\link[=nsec]{nsec()}}. For a decreasing
+transformation in \code{crf()}, the flatness check starts at the highest
+recorded concentration and includes all concentrations at or above
+the recorded threshold.
 The direction is chosen per curve by the majority of realisations' terminal
 departures after their parameters: increasing if more rise than fall, and
 decreasing otherwise. A parameter named \code{nec} must be on the scale of the
@@ -135,8 +153,12 @@ predictor in the fitted formula and must be constant across concentrations.
 }
 \details{
 If the curve stays flat and the threshold exceeds the grid maximum,
-the estimate is censored at that maximum. A realisation with a non-finite
-control is excluded even if its parameter is finite. A realisation that
+the estimate is censored at that maximum. When numerical inversion of
+the predictor is limited to the grid, a threshold below the grid is
+censored at the minimum. With a decreasing transformation
+a threshold at or beyond either grid endpoint is censored at that end.
+A realisation with a non-finite control is excluded even if its parameter
+is finite. A realisation that
 needs an NSEC is excluded if its reference is undefined. A threshold
 estimate does not require an NSEC reference. The result has one row
 per observed level. Levels are not pooled.
@@ -156,8 +178,50 @@ the model anchor, so its value can differ from the N(S)EC.
 The direction of a set is selected across all its realisations: each
 threshold equation contributes its terminal departure after its parameter,
 and each other equation contributes its terminal departure from control.
-Grouped, joint and hurdle \code{bayesnec} fits and model sets with predictions
-for individual observed levels are not supported.
+Model sets with predictions for individual observed levels are not
+supported.
+
+For a grouped \code{bayesnec} fit, each level uses its own fitted equation or
+model set. For a joint refit, the threshold is the \code{nec} parameter for
+that level. Both methods return one row per curve, including each observed
+level within a group. A two-part fit at a grouped level follows the
+same rule as a single two-part fit. A level fitted to one smooth equation
+has an \code{NA} estimate and is named in a message. For that row, \code{metric = "nec"}
+identifies the requested metric and \code{nec_share} is \code{NA}. If all levels
+have a single smooth equation, use \code{\link[=nsec]{nsec()}}. The \code{no_effect} option of
+\code{bayesnec::nec()} for joint refits is unavailable here.
+
+For a single two-part fit, the threshold is the smaller of the two
+blocks' thresholds on the fitted predictor scale. A decreasing predictor
+transformation makes this the larger recorded concentration. If only one
+block has a threshold, or the combined curve departs from control before
+the threshold, the estimate is the NSEC of the combined curve. Unlike
+\code{bayesnec::nec()}, \code{nec()} accepts a smooth response block when the zero
+block has a threshold. Use \code{dpar = "mu"} for the response or \code{dpar = "hu"}
+or \code{"zi"} for the probability of a non-zero response. If neither block has
+a threshold, or if the selected block has none, use \code{\link[=nsec]{nsec()}}.
+
+For a hurdle pair, \code{which = "growth"} and \code{which = "survival"} each
+select one component. A smooth component contributes its NSEC. A
+survival model set with observed levels is unsupported even for growth
+alone because survival determines the grid for both components. The
+default, \code{which = "combined"}, pairs the draws in order up to the length
+of the shorter posterior, separately at each observed level. It takes
+the smaller component estimate on the fitted scale. On that scale, a
+finite estimate takes precedence over a draw censored above the grid,
+and a draw censored below the grid takes precedence over either.
+The minimum is approximate if either component uses an NSEC. For the
+NSEC of the product curve use \code{\link[=nsec]{nsec()}}. A prediction of the product
+alone cannot supply the component estimates, so call \code{nec()} on the
+hurdle fit itself.
+
+\code{bayesnec::nec()} labels a hurdle pair by the component equations.
+Here \code{metric} and \code{nec_share} depend on the estimates selected in each
+draw. A minimum equal to a threshold counts as a threshold. The flatness
+check also applies to hormesis equations, for which \code{bayesnec::nec()}
+uses the NSEC. When \code{bayesnec::nec()} returns stored NSECs, their grid
+has the resolution used at fitting, by default 1000 points. Here \code{nec()}
+computes NSECs on a grid of \code{resolution} points, by default 500.
 }
 \examples{
 \dontshow{if (requireNamespace("drc", quietly = TRUE)) withAutoprint(\{ # examplesIf}

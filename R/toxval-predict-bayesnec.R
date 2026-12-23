@@ -618,6 +618,9 @@ bnec_fitted_grid <- function(
     values <- sort(unique(c(values, at_values)))
   }
   axis <- list(values = values, inverse = inverse)
+  if (direction < 0) {
+    axis$reversed <- TRUE
+  }
   raw <- bnec_axis_inverse(axis, axis$values)
   if (length(at)) {
     raw[match(at_values, values)] <- at

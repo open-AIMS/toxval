@@ -265,8 +265,15 @@ summarise_row <- function(
     placed <- xform(placed)
   }
   placed[censored] <- censored_at
-  if ("pool_state" %in% names(row) && any(state$below)) {
-    placed[state$below] <- -censored_at
+  below <- if ("pool_state" %in% names(row)) {
+    state$below
+  } else if ("nec_below" %in% names(row)) {
+    row$nec_below[[1]] & censored
+  } else {
+    rep(FALSE, length(values))
+  }
+  if (any(below)) {
+    placed[below] <- -censored_at
   }
 
   quantiles <- rep(NA_real_, 3)
@@ -292,11 +299,17 @@ summarise_row <- function(
     at_lower <- if ("pool_state" %in% names(row)) {
       quantiles == -censored_at & is.finite(state$lower_limit)
     } else {
-      rep(FALSE, length(quantiles))
+      quantiles == -censored_at & any(below)
     }
     quantile_censored <- any(at_censored | at_lower)
     quantiles[at_censored] <- xform(x_max)
-    if (any(at_lower)) quantiles[at_lower] <- state$lower_limit
+    if (any(at_lower)) {
+      quantiles[at_lower] <- if ("pool_state" %in% names(row)) {
+        state$lower_limit
+      } else {
+        xform(x_control)
+      }
+    }
   }
 
   if (identical(row$type, "direct")) {
@@ -361,16 +374,8 @@ summarise_row <- function(
     censored = quantile_censored,
     lower_censored = any(at_lower),
     upper_censored = any(at_upper),
-    lower_share = if ("pool_state" %in% names(row)) {
-      sum(state$below & !excluded) / length(values)
-    } else {
-      0
-    },
-    upper_share = if ("pool_state" %in% names(row)) {
-      sum(censored & !state$below) / length(values)
-    } else {
-      sum(censored) / length(values)
-    },
+    lower_share = sum(below & !excluded) / length(values),
+    upper_share = sum(censored & !below) / length(values),
     lower_groups = if ("pool_state" %in% names(row)) {
       state$lower_groups
     } else {
@@ -529,7 +534,9 @@ warn_censored <- function(result, pair_cols, summaries, extrapolated = FALSE) {
             " did not cross within that range; see the "
           },
           "`censored` column. Consider ",
-          if (lower) {
+          if (lower && all(result$metric[affected] == "nec")) {
+            "a lower control concentration."
+          } else if (lower) {
             "`x_control = \"shared\"`, a numeric `x_control`, or `pool = \"none\"."
           } else if (extrapolated) {
             "a higher `extrapolate` limit."
