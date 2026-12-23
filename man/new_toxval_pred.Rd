@@ -50,7 +50,8 @@ Each element aligns with one
 curve in \code{keys} order, and each value aligns with the same numbered draw
 or bootstrap replicate in that curve. For a two-part fit the threshold
 is the smaller one on the fitted scale, or \code{NA} if only one is present.
-For a decreasing transformation, \code{-Inf} and \code{Inf} mark thresholds
+For a decreasing transformation or a numerical inverse limited to the
+grid, \code{-Inf} and \code{Inf} mark thresholds
 below and above the recorded grid respectively.
 \code{NULL} means the prediction supplies no threshold vector. \code{\link[=nec]{nec()}}
 checks each realisation against its curve.}
@@ -210,9 +211,13 @@ already hold the aligned rows. Estimators reconstruct the full level
 posteriors before pooling.}
 \item{\code{component}}{A hurdle component selected by \code{which}, or a
 distributional block selected by \code{dpar}.}
-\item{\code{nec_set}}{For a hurdle growth model set, the \code{draw_model} and
+\item{\code{smooth_levels}}{One logical value per grouped or joint curve.
+It is true for a single equation without a threshold in any block.}
+\item{\code{nec_set}}{For a hurdle component model set, the \code{draw_model} and
 \code{model_control} values used by \code{\link[=nec]{nec()}} to calculate the reference
 for each equation.}
+\item{\code{nec_observed_set}}{Logical flag for a hurdle component whose
+prediction or shared grid depends on a model set with observed levels.}
 \item{\code{relative_unavailable}}{Logical flag for a combined hurdle curve
 without a finite fitted asymptote.}
 \item{\code{mean_curve_lower}}{Logical flag that a pooled mean curve begins

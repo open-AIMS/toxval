@@ -150,11 +150,18 @@ tbl_sum.toxval <- function(x, ...) {
         paste0(" | extrapolate ", format(settings$extrapolate))
       },
       " | ",
-      format_realisations(
-        settings$n_realisation,
-        settings$realisation,
-        settings$source_class
-      )
+      if (!is.null(settings$draw_range)) {
+        paste(
+          paste(settings$draw_range, collapse = " to "),
+          "posterior draws per level"
+        )
+      } else {
+        format_realisations(
+          settings$n_realisation,
+          settings$realisation,
+          settings$source_class
+        )
+      }
     )
   )
 }

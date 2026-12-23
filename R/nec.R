@@ -16,7 +16,9 @@
 #' predictor in the fitted formula and must be constant across concentrations.
 #'
 #' If the curve stays flat and the threshold exceeds the grid maximum,
-#' the estimate is censored at that maximum. With a decreasing transformation
+#' the estimate is censored at that maximum. When numerical inversion of
+#' the predictor is limited to the grid, a threshold below the grid is
+#' censored at the minimum. With a decreasing transformation
 #' a threshold at or beyond either grid endpoint is censored at that end.
 #' A realisation with a non-finite control is excluded even if its parameter
 #' is finite. A realisation that
@@ -45,8 +47,9 @@
 #' For a grouped `bayesnec` fit, each level uses its own fitted equation or
 #' model set. For a joint refit, the threshold is the `nec` parameter for
 #' that level. Both methods return one row per curve, including each observed
-#' level within a group. A level fitted to one smooth equation has an `NA`
-#' estimate and is named in a message. For that row, `metric = "nec"`
+#' level within a group. A two-part fit at a grouped level follows the
+#' same rule as a single two-part fit. A level fitted to one smooth equation
+#' has an `NA` estimate and is named in a message. For that row, `metric = "nec"`
 #' identifies the requested metric and `nec_share` is `NA`. If all levels
 #' have a single smooth equation, use [nsec()]. The `no_effect` option of
 #' `bayesnec::nec()` for joint refits is unavailable here.
@@ -62,7 +65,9 @@
 #' a threshold, or if the selected block has none, use [nsec()].
 #'
 #' For a hurdle pair, `which = "growth"` and `which = "survival"` each
-#' select one component. A smooth component contributes its NSEC. The
+#' select one component. A smooth component contributes its NSEC. A
+#' survival model set with observed levels is unsupported even for growth
+#' alone because survival determines the grid for both components. The
 #' default, `which = "combined"`, pairs the draws in order up to the length
 #' of the shorter posterior, separately at each observed level. It takes
 #' the smaller component estimate on the fitted scale. On that scale, a
@@ -438,14 +443,17 @@ nec_set <- function(
 #' @return One row per curve with estimates and threshold flags per draw.
 #' @noRd
 nec_rows <- function(pred, sig_val) {
+  if (
+    isTRUE(pred$meta$nec_observed_set) ||
+      (!is.null(pred$meta$nec_set) && isTRUE(pred$meta$observed_levels))
+  ) {
+    chk::abort_chk(
+      "Observed-level bayesnec model sets are not supported by `nec()`."
+    )
+  }
   # Copy the equation controls here so that nsec() and ecx() on a hurdle
-  # growth prediction keep their original references.
+  # component prediction keep their original references.
   if (!is.null(pred$meta$nec_set)) {
-    if (isTRUE(pred$meta$observed_levels)) {
-      chk::abort_chk(
-        "Observed-level bayesnec model sets are not supported by `nec()`."
-      )
-    }
     pred$meta$draw_model <- pred$meta$nec_set$draw_model
     pred$meta$model_control <- pred$meta$nec_set$model_control
   }
@@ -515,7 +523,7 @@ summarise_nec <- function(
     function(used) mean(used %in% TRUE),
     numeric(1)
   )
-  result <- dplyr::relocate(result, nec_share, .after = "conf.high")
+  result <- dplyr::relocate(result, "nec_share", .after = "conf.high")
   validate_toxval(result)
   result
 }
@@ -537,14 +545,16 @@ nec_use_threshold <- function(rows, pred) {
     grid <- curve_grid(pred, curve)
     threshold <- pred$threshold[[curve]]
     control <- rows$control[[i]]
-    reversed <- isTRUE(attr(grid, "fitted_axis")$reversed)
+    axis <- attr(grid, "fitted_axis")
+    reversed <- isTRUE(axis$reversed)
+    bounded_inverse <- reversed || is.list(axis$inverse)
     flat <- vapply(
       seq_along(threshold),
       function(j) {
         y <- response[j, ]
         if (
           is.na(threshold[j]) ||
-            (!reversed && is.infinite(threshold[j])) ||
+            (!bounded_inverse && is.infinite(threshold[j])) ||
             !is.finite(control[j]) ||
             !is.finite(y[1])
         ) {
@@ -564,7 +574,7 @@ nec_use_threshold <- function(rows, pred) {
       },
       logical(1)
     )
-    below <- flat & reversed & threshold <= min(grid)
+    below <- flat & (threshold == -Inf | (reversed & threshold <= min(grid)))
     rows$nec_below[[i]] <- below
     outside <- below |
       (flat & if (reversed) threshold >= max(grid) else threshold > max(grid))
@@ -623,6 +633,11 @@ nec_departure_direction <- function(pred, curve) {
 #' @return A `toxval` tibble with missing estimates for single smooth levels.
 #' @noRd
 nec_levels <- function(pred, sig_val, prob_vals, xform, draws) {
+  if (is.null(pred$threshold)) {
+    chk::abort_chk(
+      "This prediction lacks threshold information for the levels. Recreate the prediction with `toxval_predict()`."
+    )
+  }
   missing <- vapply(
     seq_along(pred$curves),
     function(i) {
@@ -632,6 +647,9 @@ nec_levels <- function(pred, sig_val, prob_vals, xform, draws) {
         chk::abort_chk(
           "Observed-level bayesnec model sets are not supported by `nec()`."
         )
+      }
+      if (!is.null(pred$meta$smooth_levels)) {
+        return(pred$meta$smooth_levels[i])
       }
       !set && all(is.na(pred$threshold[[i]]))
     },
@@ -682,6 +700,10 @@ nec_levels <- function(pred, sig_val, prob_vals, xform, draws) {
     draws,
     rows[!missing, ]
   )
+  if (!is.null(pred$meta$full_parts)) {
+    # The aligned count describes only the shortest posterior.
+    attr(result, "settings")$draw_range <- range(lengths(rows$draws))
+  }
   if (!any(missing)) {
     return(result)
   }

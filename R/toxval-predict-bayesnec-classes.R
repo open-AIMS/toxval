@@ -203,6 +203,12 @@ assemble_bnec_levels <- function(object, parts, x_var, family) {
     observed_levels = nested,
     population_group = if (nested) population else NULL,
     population_owner = owners,
+    # A two-part fit with one threshold supplies an all-NA vector. Only
+    # a missing vector identifies a level fitted to a smooth equation.
+    smooth_levels = unname(rep(
+      vapply(parts, function(part) is.null(part$threshold), logical(1)),
+      lengths(lapply(parts, `[[`, "curves"))
+    )),
     model_control = model_control,
     draw_model = draw_model,
     draw_lengths = vapply(
@@ -1122,6 +1128,15 @@ predict_bnec_hurdle <- function(
   )
   x_vec <- bnec_level_grid(object$survival, base, x_var, extrapolate)
   part <- bnec_hurdle_curve(object, x_vec, x_var, which)
+  # Survival determines the grid even for growth alone. A survival model
+  # set has no direct brms fit, so check its first equation for group terms.
+  observed_set <- function(fit) {
+    if (!inherits(fit, "bayesmanecfit")) {
+      return(FALSE)
+    }
+    first <- fit$mod_fits[[1]]$fit
+    !is.null(observed_level_spec(first, first$data, x_var))
+  }
   curve <- part$curve
   new_toxval_pred(
     curves = list(curve),
@@ -1138,6 +1153,9 @@ predict_bnec_hurdle <- function(
       family = family,
       component = which,
       nec_set = part$nec_set,
+      nec_observed_set = which != "combined" &&
+        (observed_set(object$survival) ||
+          (which == "growth" && observed_set(object$growth))),
       relative_unavailable = TRUE
     )
   )

@@ -115,6 +115,10 @@ test_that("each grouped model set keeps all its selected draws", {
   fit$fits$b <- bayesnec_manec_example
   result <- nec(fit, draws = TRUE, resolution = 30)
   single <- nec(fit$fits$b, draws = TRUE, resolution = 30)
+  expect_match(
+    pillar::tbl_sum(result)[["Settings"]],
+    "40 to 100 posterior draws per level"
+  )
   expect_identical(result$draws[[2]], single$draws[[1]])
   expect_identical(result$nec_share[2], single$nec_share)
   expect_identical(result$draws[[1]]$value.draw, parameter_draws(fit$fits$a))
@@ -232,4 +236,68 @@ test_that("NEC draws match the pinned bayesnec references by level", {
       expect_identical(result$metric, rep("n(s)ec", 3))
     }
   }
+})
+
+test_that("numerical inversion preserves thresholds beyond either grid limit", {
+  fit <- bayesnec_two_part_nec
+  fit$bayesnecformula[[3]] <- quote(crf(I(1 * x), model = "nec4param"))
+  for (lower in c(FALSE, TRUE)) {
+    limits <- if (lower) c(1, 2) else c(0, 0.2)
+    grid <- bnec_level_grid(
+      fit,
+      seq(limits[1], limits[2], length.out = 20),
+      "x",
+      FALSE
+    )
+    threshold <- bnec_threshold(fit, fit$fit$data, grid, NA)
+    bound <- if (lower) -Inf else Inf
+    expect_identical(threshold[[1]], rep(bound, 50))
+    pred <- new_toxval_pred(
+      list(matrix(1, 50, length(grid))),
+      x_vec = grid,
+      threshold = threshold
+    )
+    expect_warning(result <- nec(pred, draws = TRUE), "censored")
+    expect_identical(result$draws[[1]]$value.draw, rep(bound, 50))
+    expect_identical(result$nec_share, 1)
+    expect_identical(result$censored, 1)
+    expect_equal(result$estimate, if (lower) 1 else 0.2)
+  }
+})
+
+test_that("a grouped two-part level with one threshold uses its combined NSEC", {
+  fit <- bayesnec_joint_hurdle_gamma
+  smooth <- toxval_predict(fit, resolution = 30)
+  one <- smooth
+  fit$fit$formula$pforms$hunec <- stats::as.formula("hunec ~ 1")
+  one$threshold <- bnec_threshold(fit, fit$fit$data, one$x_vec, NA)
+  pred <- assemble_bnec_levels(
+    bayesnec_group_nec,
+    list(one, smooth),
+    "x",
+    fit$fit$family$family
+  )
+  expect_identical(pred$meta$smooth_levels, c(FALSE, TRUE))
+  expect_message(result <- nec(pred, draws = TRUE), "smooth levels b")
+  expect_identical(result$metric, c("nsec", "nec"))
+  expect_identical(result$draws[[1]], nec(one, draws = TRUE)$draws[[1]])
+  expect_true(is.na(result$estimate[2]))
+  pred$meta$smooth_levels <- TRUE
+  expect_error(validate_toxval_pred(pred), "smooth_levels")
+})
+
+test_that("a hurdle model set with observed levels cannot give a single NEC", {
+  fit <- bayesnec_hurdle_nec
+  fit$survival <- bayesnec_ogl_manec
+  error <- "Observed-level bayesnec model sets"
+  pred <- toxval_predict(fit, which = "survival", resolution = 30)
+  expect_error(nec(pred), error)
+  expect_error(nec(fit, which = "survival", resolution = 30), error)
+  expect_error(nec(fit, resolution = 30), error)
+
+  fit$growth <- bayesnec_hurdle_plates$growth
+  fit$survival$mod_fits[[1]]$fit <- bayesnec_hurdle_plates$survival$fit
+  growth <- toxval_predict(fit, which = "growth", resolution = 30)
+  expect_error(nec(growth), error)
+  expect_error(nec(fit, which = "growth", resolution = 30), error)
 })

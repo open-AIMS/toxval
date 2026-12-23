@@ -996,7 +996,9 @@ population_mixture_curves <- function(pred) {
   }
   meta$model_control <- NULL
   meta$draw_model <- NULL
+  meta$smooth_levels <- NULL
   meta$nec_set <- NULL
+  meta$nec_observed_set <- NULL
   meta$draw_lengths <- NULL
   meta$full_parts <- NULL
   meta$mixture_seed <- NULL
@@ -1245,7 +1247,9 @@ pool_mean_curve <- function(pred, counts) {
   meta <- pred$meta
   meta$model_control <- NULL
   meta$draw_model <- NULL
+  meta$smooth_levels <- NULL
   meta$nec_set <- NULL
+  meta$nec_observed_set <- NULL
   meta$draw_lengths <- NULL
   meta$full_parts <- NULL
   meta$mixture_seed <- NULL

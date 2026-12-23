@@ -153,7 +153,9 @@ predictor in the fitted formula and must be constant across concentrations.
 }
 \details{
 If the curve stays flat and the threshold exceeds the grid maximum,
-the estimate is censored at that maximum. With a decreasing transformation
+the estimate is censored at that maximum. When numerical inversion of
+the predictor is limited to the grid, a threshold below the grid is
+censored at the minimum. With a decreasing transformation
 a threshold at or beyond either grid endpoint is censored at that end.
 A realisation with a non-finite control is excluded even if its parameter
 is finite. A realisation that
@@ -182,8 +184,9 @@ supported.
 For a grouped \code{bayesnec} fit, each level uses its own fitted equation or
 model set. For a joint refit, the threshold is the \code{nec} parameter for
 that level. Both methods return one row per curve, including each observed
-level within a group. A level fitted to one smooth equation has an \code{NA}
-estimate and is named in a message. For that row, \code{metric = "nec"}
+level within a group. A two-part fit at a grouped level follows the
+same rule as a single two-part fit. A level fitted to one smooth equation
+has an \code{NA} estimate and is named in a message. For that row, \code{metric = "nec"}
 identifies the requested metric and \code{nec_share} is \code{NA}. If all levels
 have a single smooth equation, use \code{\link[=nsec]{nsec()}}. The \code{no_effect} option of
 \code{bayesnec::nec()} for joint refits is unavailable here.
@@ -199,7 +202,9 @@ or \code{"zi"} for the probability of a non-zero response. If neither block has
 a threshold, or if the selected block has none, use \code{\link[=nsec]{nsec()}}.
 
 For a hurdle pair, \code{which = "growth"} and \code{which = "survival"} each
-select one component. A smooth component contributes its NSEC. The
+select one component. A smooth component contributes its NSEC. A
+survival model set with observed levels is unsupported even for growth
+alone because survival determines the grid for both components. The
 default, \code{which = "combined"}, pairs the draws in order up to the length
 of the shorter posterior, separately at each observed level. It takes
 the smaller component estimate on the fitted scale. On that scale, a

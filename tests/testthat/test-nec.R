@@ -305,7 +305,7 @@ test_that("composed predictions explain a missing threshold or component", {
     0:2,
     source_class = "bayesnecgroupfit"
   )
-  expect_error(nec(pred), "Every level.*smooth")
+  expect_error(nec(pred), "Recreate the prediction")
   skip_if_not_installed("bayesnec")
   product <- toxval_predict(bayesnec_hurdle_nec, resolution = 20)
   expect_error(nec(product), "on the fit.*growth.*survival")

@@ -1575,12 +1575,13 @@ bnec_threshold <- function(
       value <- -value
     }
     recorded <- bnec_axis_inverse(axis, value)
-    if (isTRUE(axis$reversed)) {
+    if (isTRUE(axis$reversed) || is.list(axis$inverse)) {
       # A numerical inverse ends at the grid bounds. Preserve which side
       # an outlying draw falls on for the flatness and censoring checks.
       recorded[value < min(axis$values)] <- -Inf
       recorded[value > max(axis$values)] <- Inf
     }
+    recorded[!is.finite(value)] <- NA_real_
     value <- recorded
   }
   list(as.numeric(value))
